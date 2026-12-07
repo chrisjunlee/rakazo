@@ -38,6 +38,8 @@ const result = await build({
     "process.env.RAKAZO_DESKTOP_RELEASE": JSON.stringify(process.env.RAKAZO_DESKTOP_RELEASE ?? ""),
     // Self-hosted builds associated with their own passkey domain (see src/main/auth/passkeys.ts).
     "process.env.RAKAZO_PASSKEY_RP_ID": JSON.stringify(process.env.RAKAZO_PASSKEY_RP_ID ?? ""),
+    // Fork builds can inject their own hosted server origin instead of https://app.rakazo.com.
+    "process.env.RAKAZO_CLOUD_URL": JSON.stringify(process.env.RAKAZO_CLOUD_URL ?? ""),
   },
 });
 

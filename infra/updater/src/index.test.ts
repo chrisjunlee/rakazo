@@ -871,3 +871,113 @@ describe("runHostCommand", () => {
     });
   });
 });
+
+describe("pinned GHCR fork tag updates and rollback", () => {
+  it("plans, applies, and rolls back a pinned fork GHCR tag without host builds", async () => {
+    const fixture = await deployment(
+      "RAKAZO_IMAGE=ghcr.io/chrisjunlee/rakazo/app\nRAKAZO_IMAGE_TAG=v0.20.0-fork.1\nRAKAZO_IMAGE_TAG_PREVIOUS=v0.20.0-fork.0\n",
+    );
+    const config = resolveUpdaterConfig({
+      RAKAZO_DEPLOY_DIR: fixture.deployDir,
+      RAKAZO_UPDATER_TOKEN: token,
+      RAKAZO_IMAGE: "ghcr.io/chrisjunlee/rakazo/app",
+      RAKAZO_COMPUTER_IMAGE: "ghcr.io/chrisjunlee/rakazo/computer",
+    });
+    expect(config.autoUpdateIntervalMs).toBe(0);
+
+    const calls: Array<{ command: string; args: string[]; env?: Record<string, string> }> = [];
+    const run: UpdaterCommandRunner = async (command, args, options) => {
+      calls.push({ command, args, env: options.env });
+      return ok();
+    };
+    const subject = createUpdaterApp(config, { run });
+
+    const planned = await request(subject, "/plan", { targetTag: "v0.20.0-fork.2" });
+    expect(planned.status).toBe(200);
+    await expect(planned.json()).resolves.toMatchObject({
+      strategy: "pull",
+      currentTag: "v0.20.0-fork.1",
+      previousTag: "v0.20.0-fork.0",
+      targetTag: "v0.20.0-fork.2",
+      upToDate: false,
+    });
+
+    const applied = await request(subject, "/apply", { targetTag: "v0.20.0-fork.2" });
+    expect(applied.status).toBe(200);
+    const applyBody = (await applied.json()) as ServerUpdateRun;
+    expect(applyBody).toMatchObject({
+      ok: true,
+      strategy: "pull",
+      fromTag: "v0.20.0-fork.1",
+      toTag: "v0.20.0-fork.2",
+      restart: "recreated",
+    });
+    expect(applyBody.restartAdvice).toMatch(/pre-update database backup/i);
+    expect(calls.every((call) => call.command === "docker")).toBe(true);
+    expect(calls.some((call) => call.args.includes("--build"))).toBe(false);
+
+    const envAfterApply = await readFile(path.join(fixture.deployDir, ".env"), "utf8");
+    expect(envAfterApply).toContain("RAKAZO_IMAGE_TAG=v0.20.0-fork.2");
+    expect(envAfterApply).toContain("RAKAZO_IMAGE_TAG_PREVIOUS=v0.20.0-fork.1");
+
+    calls.length = 0;
+    const rolledBack = await request(subject, "/rollback");
+    expect(rolledBack.status).toBe(200);
+    await expect(rolledBack.json()).resolves.toMatchObject({
+      ok: true,
+      strategy: "pull",
+      fromTag: "v0.20.0-fork.2",
+      toTag: "v0.20.0-fork.1",
+      restart: "recreated",
+    });
+    expect(calls.some((call) => call.args.includes("pull"))).toBe(false);
+    expect(calls.some((call) => call.args.includes("--no-build"))).toBe(true);
+    const envAfterRollback = await readFile(path.join(fixture.deployDir, ".env"), "utf8");
+    expect(envAfterRollback).toContain("RAKAZO_IMAGE_TAG=v0.20.0-fork.1");
+    expect(envAfterRollback).toContain("RAKAZO_IMAGE_TAG_PREVIOUS=v0.20.0-fork.2");
+  });
+
+  it("auto-recovers .env and recreates the previous tag when a pinned update fails recreate", async () => {
+    const fixture = await deployment(
+      "RAKAZO_IMAGE=ghcr.io/chrisjunlee/rakazo/app\nRAKAZO_IMAGE_TAG=v0.20.0-fork.1\nRAKAZO_IMAGE_TAG_PREVIOUS=v0.20.0-fork.0\n",
+    );
+    const config = resolveUpdaterConfig({
+      RAKAZO_DEPLOY_DIR: fixture.deployDir,
+      RAKAZO_UPDATER_TOKEN: token,
+      RAKAZO_IMAGE: "ghcr.io/chrisjunlee/rakazo/app",
+    });
+    let upCalls = 0;
+    const run: UpdaterCommandRunner = async (_command, args) => {
+      if (args.includes("up")) {
+        upCalls += 1;
+        return upCalls === 1 ? failed("migration container exited 1") : ok("recovered");
+      }
+      return ok();
+    };
+    const subject = createUpdaterApp(config, { run });
+    const shaTag = `sha-${targetCommit}`;
+    const response = await request(subject, "/apply", { targetTag: shaTag });
+    expect(response.status).toBe(200);
+    const runRecord = (await response.json()) as ServerUpdateRun;
+    expect(runRecord.ok).toBe(false);
+    expect(runRecord.restart).toBe("not-required");
+    expect(runRecord.steps.map((s) => `${s.id}:${s.ok}`)).toEqual([
+      "pull:true",
+      "recreate:false",
+      "recover:true",
+    ]);
+
+    const envAfterFailure = await readFile(path.join(fixture.deployDir, ".env"), "utf8");
+    expect(envAfterFailure).toContain("RAKAZO_IMAGE_TAG=v0.20.0-fork.1");
+    expect(envAfterFailure).toContain("RAKAZO_IMAGE_TAG_PREVIOUS=v0.20.0-fork.0");
+  });
+
+  it("rejects mutable, local, and invalid pinned tags", async () => {
+    const fixture = await deployment();
+    const subject = createUpdaterApp(fixture.config);
+    for (const targetTag of ["latest", "local", "local-abc", "", "bad tag", "../evil"]) {
+      const response = await request(subject, "/apply", { targetTag });
+      expect(response.status, targetTag).toBe(400);
+    }
+  });
+});

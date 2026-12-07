@@ -7,8 +7,17 @@ import { t } from "../i18n.js";
 
 /** Managed desktop origin; development keeps its usual web/API ports. */
 export const DEFAULT_LOCAL_WEB_URL = "http://127.0.0.1:45173";
+export const DEFAULT_RAKAZO_CLOUD_URL = "https://app.rakazo.com";
+
+/** Resolves the build-time cloud origin, falling back to Rakazo Cloud if unset or unusable. */
+export function resolveCloudUrl(raw: string | undefined = process.env.RAKAZO_CLOUD_URL): string {
+  const trimmed = raw?.trim();
+  if (!trimmed) return DEFAULT_RAKAZO_CLOUD_URL;
+  return normalizeServerUrl(trimmed) ?? DEFAULT_RAKAZO_CLOUD_URL;
+}
+
 /** Hosted Rakazo; setup saves it as an `existing` server so it opens like any other. */
-export const RAKAZO_CLOUD_URL = "https://app.rakazo.com";
+export const RAKAZO_CLOUD_URL = resolveCloudUrl();
 export const PROBE_RESPONSE_LIMIT_BYTES = 64 * 1024;
 
 export { normalizeServerUrl } from "@rakazo/contracts/network-host";

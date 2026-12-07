@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_LOCAL_WEB_URL,
+  DEFAULT_RAKAZO_CLOUD_URL,
   desktopStackImageTag,
   isLoopbackAliasOfManagedStack,
   isRakazoHealth,
@@ -14,6 +15,7 @@ import {
   probeFailureMessage,
   RAKAZO_CLOUD_URL,
   readProbeJson,
+  resolveCloudUrl,
   resolveStartupTarget,
   safeExternalUrl,
   serializeSetup,
@@ -386,6 +388,25 @@ describe("probe failures", () => {
     ["something else entirely", "Could not reach that address."],
   ])("explains %s", (message, expected) => {
     expect(probeFailureMessage(new Error(message))).toBe(expected);
+  });
+});
+
+describe("cloud URL override", () => {
+  it("falls back to Rakazo Cloud when unset, blank, or invalid", () => {
+    expect(resolveCloudUrl(undefined)).toBe(DEFAULT_RAKAZO_CLOUD_URL);
+    expect(resolveCloudUrl("")).toBe(DEFAULT_RAKAZO_CLOUD_URL);
+    expect(resolveCloudUrl("   ")).toBe(DEFAULT_RAKAZO_CLOUD_URL);
+    expect(resolveCloudUrl("http://rakazo.example.com")).toBe(DEFAULT_RAKAZO_CLOUD_URL);
+    expect(resolveCloudUrl("ftp://rakazo.example.com")).toBe(DEFAULT_RAKAZO_CLOUD_URL);
+    expect(resolveCloudUrl("not a url")).toBe(DEFAULT_RAKAZO_CLOUD_URL);
+  });
+
+  it("normalizes a valid build-time RAKAZO_CLOUD_URL override to its origin", () => {
+    expect(resolveCloudUrl("https://fork.example.com/")).toBe("https://fork.example.com");
+    expect(resolveCloudUrl("  https://fork.example.com:8443/app?x=1  ")).toBe(
+      "https://fork.example.com:8443",
+    );
+    expect(resolveCloudUrl("fork.example.com")).toBe("https://fork.example.com");
   });
 });
 

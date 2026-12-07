@@ -4,6 +4,7 @@ import type { ServerUpdateRun } from "@rakazo/contracts";
 import {
   DEFAULT_IMAGE_TAG,
   IMAGE_TAG_ENV,
+  isLocalImageTag,
   isValidImageName,
   isValidImageTag,
   OFFICIAL_SERVER_IMAGE,
@@ -215,6 +216,88 @@ export function scheduledImageEnvironment(
   return {
     [APPLICATION_IMAGE_ENV]: image,
     ...(managedComputer ? { [COMPUTER_IMAGE_ENV]: computer } : {}),
+  };
+}
+
+const PASSTHROUGH_ENV = [
+  "PATH",
+  "HOME",
+  "LANG",
+  "LC_ALL",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NO_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "no_proxy",
+  "SSL_CERT_FILE",
+  "SSL_CERT_DIR",
+  "DOCKER_HOST",
+  "DOCKER_CONFIG",
+  "DOCKER_TLS_VERIFY",
+  "DOCKER_CERT_PATH",
+] as const;
+
+/** Child processes get connectivity and Docker settings, never the application's secret-filled env. */
+export function commandEnvironment(
+  source: NodeJS.ProcessEnv,
+  overrides: Readonly<Record<string, string>> = {},
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const key of PASSTHROUGH_ENV) {
+    const value = source[key];
+    if (value !== undefined) env[key] = value;
+  }
+  // Root against a checkout the deploy user owns makes git exit 128 with "detected dubious
+  // ownership". It is declared here, not in Compose, because this allowlist drops the service
+  // environment; it is applied after `overrides` so a caller cannot widen it.
+  const deployDir = source.RAKAZO_DEPLOY_DIR?.trim();
+  const gitOwnership =
+    deployDir === undefined || deployDir === ""
+      ? {}
+      : {
+          GIT_CONFIG_COUNT: "1",
+          GIT_CONFIG_KEY_0: "safe.directory",
+          GIT_CONFIG_VALUE_0: deployDir,
+        };
+  return {
+    ...env,
+    ...overrides,
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_ASKPASS: "true",
+    CI: "1",
+    ...gitOwnership,
+  };
+}
+
+export function parsePinnedTagRequest(input: unknown): { targetTag: string } | null {
+  const source = (input ?? {}) as { targetTag?: unknown };
+  if (source.targetTag === undefined) return null;
+  if (typeof source.targetTag !== "string") {
+    throw new UpdateRefused("Target image tag must be a string.");
+  }
+  const targetTag = source.targetTag.trim();
+  if (!isValidImageTag(targetTag)) {
+    throw new UpdateRefused("Target image tag is not a valid image tag.");
+  }
+  if (targetTag === "latest" || isLocalImageTag(targetTag)) {
+    throw new UpdateRefused(
+      "Pinned updates require an immutable release or commit image tag (not latest or local).",
+    );
+  }
+  return { targetTag };
+}
+
+export function pinnedTagPlan<TCheckout>(targetTag: string, tags: TagState, checkout: TCheckout) {
+  return {
+    strategy: "pull" as const,
+    reason: `Pinned image tag ${targetTag} requested; the update pulls prebuilt images without host builds. Ensure a pre-update database backup exists before applying migrations.`,
+    currentTag: tags.currentTag,
+    previousTag: tags.previousTag,
+    targetTag,
+    targetCommit: null as string | null,
+    upToDate: targetTag === tags.currentTag,
+    checkout,
   };
 }
 

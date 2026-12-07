@@ -971,6 +971,26 @@ describe("updater owner gate", () => {
 });
 
 describe("server operation authorization", () => {
+  it("rejects unauthenticated requests to updater and deployment endpoints", async () => {
+    const prisma = { deploymentSettings: { update: vi.fn() }, $transaction: vi.fn() };
+    const client = createRouterClient(
+      createRouter({
+        prisma,
+        env: { webOrigin: "https://example.test" },
+      } as unknown as RouterDeps),
+      { context: { actor: null } as never },
+    );
+    for (const call of [
+      () => client.deployment.get(),
+      () => client.deployment.update({ signupsEnabled: true }),
+      () => client.updater.status(),
+      () => client.updater.check({}),
+      () => client.updater.apply({}),
+    ])
+      await expect(call()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    expect(prisma.deploymentSettings.update).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])(
     "rejects server administration even with legacy owner flag %s",
     async (isDeploymentOwner) => {

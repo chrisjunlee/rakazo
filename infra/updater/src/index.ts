@@ -60,7 +60,10 @@ export { applyStableUpdate } from "./schedule.js";
 
 import type { UpdaterConfig } from "./updater-logic.js";
 import {
+  commandEnvironment,
   missingSecretAssignments,
+  parsePinnedTagRequest,
+  pinnedTagPlan,
   readTagState,
   resolveUpdaterConfig,
   scheduledImageEnvironment,
@@ -68,6 +71,8 @@ import {
   UpdateRefused,
   upToDateRecord,
 } from "./updater-logic.js";
+
+export { commandEnvironment };
 
 const STEP_TIMEOUT_MS: Record<string, number> = {
   remote: 30_000,
@@ -96,57 +101,6 @@ export type UpdaterCommandRunner = (
   args: string[],
   options: { cwd: string; timeoutMs: number; env?: Record<string, string> },
 ) => Promise<CommandResult>;
-
-const PASSTHROUGH_ENV = [
-  "PATH",
-  "HOME",
-  "LANG",
-  "LC_ALL",
-  "HTTP_PROXY",
-  "HTTPS_PROXY",
-  "NO_PROXY",
-  "http_proxy",
-  "https_proxy",
-  "no_proxy",
-  "SSL_CERT_FILE",
-  "SSL_CERT_DIR",
-  "DOCKER_HOST",
-  "DOCKER_CONFIG",
-  "DOCKER_TLS_VERIFY",
-  "DOCKER_CERT_PATH",
-] as const;
-
-/** Child processes get connectivity and Docker settings, never the application's secret-filled env. */
-export function commandEnvironment(
-  source: NodeJS.ProcessEnv,
-  overrides: Readonly<Record<string, string>> = {},
-): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const key of PASSTHROUGH_ENV) {
-    const value = source[key];
-    if (value !== undefined) env[key] = value;
-  }
-  // Root against a checkout the deploy user owns makes git exit 128 with "detected dubious
-  // ownership". It is declared here, not in Compose, because this allowlist drops the service
-  // environment; it is applied after `overrides` so a caller cannot widen it.
-  const deployDir = source.RAKAZO_DEPLOY_DIR?.trim();
-  const gitOwnership =
-    deployDir === undefined || deployDir === ""
-      ? {}
-      : {
-          GIT_CONFIG_COUNT: "1",
-          GIT_CONFIG_KEY_0: "safe.directory",
-          GIT_CONFIG_VALUE_0: deployDir,
-        };
-  return {
-    ...env,
-    ...overrides,
-    GIT_TERMINAL_PROMPT: "0",
-    GIT_ASKPASS: "true",
-    CI: "1",
-    ...gitOwnership,
-  };
-}
 
 function directArguments(args: readonly string[]): string[] | undefined {
   if (!Array.isArray(args)) return undefined;
@@ -261,13 +215,17 @@ export function createUpdaterApp(
   app.post("/plan", async (c) => {
     try {
       if (planInFlight !== null) throw new UpdateRefused("A plan is already running.");
-      const request = parseRequest(await body(c.req.raw));
+      const rawBody = await body(c.req.raw);
+      const pinned = parsePinnedTagRequest(rawBody);
+      const request = pinned === null ? parseRequest(rawBody) : null;
       const work = (async () => {
         const tags = readTagState(await readEnvFile());
-        const decision = chooseUpdateStrategy(request);
         const checkout = await readCheckout();
+        if (pinned !== null) return pinnedTagPlan(pinned.targetTag, tags, checkout);
+        const verified = request!;
+        const decision = chooseUpdateStrategy(verified);
         if (decision.strategy === "build") {
-          const targetCommit = await resolveRemoteHead(request);
+          const targetCommit = await resolveRemoteHead(verified);
           return {
             strategy: decision.strategy,
             reason: decision.reason,
@@ -279,7 +237,7 @@ export function createUpdaterApp(
             checkout,
           };
         }
-        const target = await resolveRelease(request.repoUrl);
+        const target = await resolveRelease(verified.repoUrl);
         return {
           strategy: decision.strategy,
           reason: `${decision.reason} Latest stable release: ${target.releaseTag}.`,
@@ -302,7 +260,12 @@ export function createUpdaterApp(
 
   app.post("/apply", async (c) => {
     try {
-      const request = parseRequest(await body(c.req.raw));
+      const rawBody = await body(c.req.raw);
+      const pinned = parsePinnedTagRequest(rawBody);
+      if (pinned !== null) {
+        return c.json(await withRunLock(() => applyPinnedTag(pinned.targetTag)));
+      }
+      const request = parseRequest(rawBody);
       return c.json(await withRunLock(() => apply(request)));
     } catch (error) {
       return refusal(c, error);
@@ -644,6 +607,35 @@ export function createUpdaterApp(
           decision.strategy === "pull"
             ? `The updater deployed ${releaseTag ?? targetTag} from its full source-commit image tag and recreated the API, worker, and web containers. Migrations ran inside the new API container before it became healthy.`
             : "The updater built the fork and recreated the API, worker, and web containers. Migrations ran inside the new API container before it started serving.",
+      }),
+    );
+  }
+
+  async function applyPinnedTag(targetTag: string): Promise<ServerUpdateRun> {
+    const envContents = await readEnvFile();
+    const tags = readTagState(envContents);
+    const checkout = await readCheckout();
+    const computer = await readManualComputer(config, envContents, targetTag, run);
+    const computerCurrent = computer?.current ?? true;
+    if (targetTag === tags.currentTag && computerCurrent) {
+      return rememberRun(upToDateRecord({ repoUrl: "", branch: "" }, targetTag, "pull", null));
+    }
+    const steps = composeUpdatePlan({ strategy: "pull", target: composeTarget });
+    return rememberRun(
+      await execute({
+        request: { repoUrl: "", branch: "" },
+        recoveryAllowed: computer?.uniform ?? true,
+        computerTags: computer?.tags,
+        strategy: "pull",
+        fromTag: tags.currentTag,
+        originalPreviousTag: tags.previousTag,
+        toTag: targetTag,
+        fromCommit: checkout.commit,
+        fromBranch: checkout.branch,
+        toCommit: null,
+        restoreRemoteUrl: null,
+        steps,
+        restartAdvice: `The updater deployed pinned tag ${targetTag} from ${config.image} and recreated the services. Migrations ran forward-only; ensure a pre-update database backup exists before relying on rollback.`,
       }),
     );
   }
