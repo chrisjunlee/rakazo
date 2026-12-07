@@ -1,6 +1,10 @@
 import { Trans } from "@lingui/react/macro";
 import type { Bot, BotAvatarSet, BotSection, Group, Space } from "@rakazo/contracts";
-import { DEFAULT_NEW_BOT_AVATAR_SET } from "@rakazo/contracts";
+import {
+  BOT_NAME_MAX_LENGTH,
+  DEFAULT_NEW_BOT_AVATAR_SET,
+  GROUP_NAME_MAX_LENGTH,
+} from "@rakazo/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ComponentProps, RefObject } from "react";
 import { useDeferredValue, useState } from "react";
@@ -20,6 +24,7 @@ import {
   NewBotSectionDialog,
   NewSpaceDialog,
   RenameBotSectionDialog,
+  RenameChatDialog,
 } from "./create-delete-dialogs";
 import type { Panel } from "./right-panel-state";
 
@@ -30,6 +35,7 @@ type SectionTarget = { section: BotSection; spaceId: string };
 export function useShellDialogs() {
   const [deleteTarget, setDeleteTarget] = useState<Bot | null>(null);
   const [deleteGroupTarget, setDeleteGroupTarget] = useState<Group | null>(null);
+  const [renameTarget, setRenameTarget] = useState<ChatTarget | null>(null);
   const [clearTarget, setClearTarget] = useState<ChatTarget | null>(null);
   const [newSectionTarget, setNewSectionTarget] = useState<ChatTarget | null>(null);
   const [renameSectionTarget, setRenameSectionTarget] = useState<SectionTarget | null>(null);
@@ -42,6 +48,8 @@ export function useShellDialogs() {
     setDeleteTarget,
     deleteGroupTarget,
     setDeleteGroupTarget,
+    renameTarget,
+    setRenameTarget,
     clearTarget,
     setClearTarget,
     newSectionTarget,
@@ -107,6 +115,8 @@ export function ShellDialogs({
     setDeleteTarget,
     deleteGroupTarget,
     setDeleteGroupTarget,
+    renameTarget,
+    setRenameTarget,
     clearTarget,
     setClearTarget,
     newSectionTarget,
@@ -157,6 +167,28 @@ export function ShellDialogs({
             setDeleteGroupTarget(null);
             setPanel(null);
             await refreshBots(true);
+          }}
+        />
+      ) : null}
+
+      {renameTarget ? (
+        <RenameChatDialog
+          key={`${renameTarget.kind}:${renameTarget.chat.id}`}
+          item={renameTarget.chat}
+          noun={renameTarget.kind}
+          maxLength={renameTarget.kind === "group" ? GROUP_NAME_MAX_LENGTH : BOT_NAME_MAX_LENGTH}
+          onCancel={() => setRenameTarget(null)}
+          onConfirm={async (name) => {
+            if (renameTarget.kind === "bot") {
+              await rpc.bots.update(
+                { botId: renameTarget.chat.id, name },
+                { context: { spaceId: renameTarget.chat.spaceId } },
+              );
+            } else {
+              await rpc.groups.update({ groupId: renameTarget.chat.id, name });
+            }
+            setRenameTarget(null);
+            await refreshBots();
           }}
         />
       ) : null}

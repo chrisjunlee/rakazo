@@ -250,6 +250,76 @@ export function NewBotSectionDialog({
   );
 }
 
+export function RenameChatDialog({
+  item,
+  noun,
+  maxLength = 60,
+  onCancel,
+  onConfirm,
+}: {
+  item: { name: string };
+  noun: "bot" | "group";
+  maxLength?: number;
+  onCancel: () => void;
+  onConfirm: (name: string) => Promise<void>;
+}) {
+  const { t } = useLingui();
+  const nameId = useId();
+  const [name, setName] = useState(item.name);
+  const save = useSave({
+    save: (next: string) => onConfirm(next),
+    closesScreen: true,
+    failed: noun === "group" ? t`Could not rename group` : t`Could not rename bot`,
+  });
+  const saving = save.pending;
+  const trimmed = name.trim();
+  const unchanged = trimmed === item.name.trim();
+
+  return (
+    <Dialog open onOpenChange={closeUnlessBusy(saving, onCancel)}>
+      <DialogContent showCloseButton={false} aria-describedby={undefined}>
+        <form
+          className="contents"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!trimmed || saving || unchanged) return;
+            save.run(trimmed);
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{noun === "group" ? t`Rename group` : t`Rename bot`}</DialogTitle>
+          </DialogHeader>
+          <label htmlFor={nameId} className="block text-body text-foreground/75">
+            <Trans>Name</Trans>
+            <Input
+              id={nameId}
+              data-testid="rename-chat-input"
+              maxLength={maxLength}
+              value={name}
+              onFocus={(event) => event.currentTarget.select()}
+              onChange={(event) => setName(event.target.value)}
+              className="mt-2"
+              autoFocus
+            />
+          </label>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>
+              <Trans>Cancel</Trans>
+            </Button>
+            <Button
+              type="submit"
+              data-testid="rename-chat-submit"
+              disabled={saving || !trimmed || unchanged}
+            >
+              {saving ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function RenameBotSectionDialog({
   section,
   onCancel,

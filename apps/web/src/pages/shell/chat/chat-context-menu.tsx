@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, BotSection, Group } from "@rakazo/contracts";
 import { chatSnoozed } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { ContextMenu, toast } from "@rakazo/ui-web";
 import type { ComponentProps, Dispatch, ReactNode, SetStateAction } from "react";
 import { Suspense, useCallback, useEffect, useState } from "react";
@@ -9,11 +10,17 @@ import { downloadArtifactBytes } from "../../../lib/pages/artifact-open";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
 import type { ShellDialogsState } from "../shell-dialogs";
+import type { BulkBotTarget } from "../sidebar/bulk-bot-actions";
+import { runBulkBots } from "../sidebar/bulk-bot-actions";
+import type { BulkDialogState } from "../sidebar/bulk-bot-dialogs";
 import type { SnoozeChat } from "../sidebar/use-chat-snooze";
 import type { useChatRead } from "./use-chat-read";
 
 const BotContextMenu = lazyOverlay(() =>
   import("./bot-context-menu").then((module) => module.BotContextMenu),
+);
+const BulkBotContextMenu = lazyOverlay(() =>
+  import("../sidebar/bulk-bot-context-menu").then((module) => module.BulkBotContextMenu),
 );
 
 type ChatRead = ReturnType<typeof useChatRead>;
@@ -33,26 +40,41 @@ export type ChatMenuState = {
 export function useChatMenu({
   bots,
   groups,
+  bulkBots = [],
   ...menuProps
-}: { bots: Bot[]; groups: Group[] } & Omit<
+}: {
+  bots: Bot[];
+  groups: Group[];
+  bulkBots?: BulkBotTarget[];
+} & Omit<
   ComponentProps<typeof ChatContextMenu>,
-  "bot" | "group" | "onClose"
+  "bot" | "group" | "onClose" | "bulkBots"
 >): ChatMenuState {
   const [menu, setMenu] = useState<ChatMenuTarget | null>(null);
   const close = useCallback(() => setMenu(null), []);
-  const bot = menu?.kind === "bot" ? bots.find((item) => item.id === menu.id) : undefined;
+  const bot =
+    menu?.kind === "bot"
+      ? (bots.find((item) => item.id === menu.id) ?? bulkBots.find((item) => item.id === menu.id))
+      : undefined;
   const group = menu?.kind === "group" ? groups.find((item) => item.id === menu.id) : undefined;
   return {
     menu,
     setMenu,
     content:
       bot || group ? (
-        <ChatContextMenu {...menuProps} bot={bot} group={group} onClose={close} />
+        <ChatContextMenu
+          {...menuProps}
+          bot={bot}
+          group={group}
+          bulkBots={bulkBots}
+          onClose={close}
+        />
       ) : null,
     // Search can list a chat the roster doesn't hold; it has no menu to show.
     has: (target) =>
       target.kind === "bot"
-        ? bots.some((item) => item.id === target.id)
+        ? bots.some((item) => item.id === target.id) ||
+          bulkBots.some((item) => item.id === target.id)
         : groups.some((item) => item.id === target.id),
   };
 }
@@ -101,6 +123,8 @@ export function ChatContextMenu({
   rpc,
   bot,
   group,
+  bulkBots = [],
+  onOpenBulkDialog,
   sections,
   spaceId,
   onClose,
@@ -112,8 +136,10 @@ export function ChatContextMenu({
   navigate,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
-  bot: Bot | undefined;
+  bot: BulkBotTarget | undefined;
   group: Group | undefined;
+  bulkBots?: BulkBotTarget[];
+  onOpenBulkDialog?: (dialog: NonNullable<BulkDialogState>) => void;
   sections: BotSection[];
   spaceId: string | undefined;
   onClose: () => void;
@@ -125,10 +151,98 @@ export function ChatContextMenu({
   navigate: (path: string) => void;
 }) {
   const { t } = useLingui();
-  const chat = bot ?? group;
+  if (bot && bulkBots.length >= 1 && bulkBots.some((item) => item.id === bot.id)) {
+    const runQuickBulk = (
+      label: string,
+      targets: readonly BulkBotTarget[],
+      action: (target: BulkBotTarget) => Promise<unknown>,
+      refresh = true,
+    ) => {
+      onClose();
+      if (targets.length === 0) return;
+      void runBulkBots(targets, action, undefined, label).then(async (outcome) => {
+        if (refresh) await bestEffort("refresh bots after bulk action", refreshBots());
+        if (outcome.failed.length > 0) {
+          const names = outcome.failed.map((item) => item.bot.name).join(", ");
+          toast.error(`${label} failed for ${names}.`);
+        }
+      });
+    };
+    return (
+      <BulkBotContextMenu
+        bots={bulkBots}
+        sections={sections}
+        activeSpaceId={spaceId}
+        onClose={onClose}
+        onChangeModel={() => {
+          onClose();
+          onOpenBulkDialog?.({ kind: "model", bots: bulkBots });
+        }}
+        onSendPrompt={() => {
+          onClose();
+          onOpenBulkDialog?.({ kind: "prompt", bots: bulkBots });
+        }}
+        onTogglePinned={(pinned) =>
+          runQuickBulk(
+            "Pin update",
+            bulkBots.filter((target) => target.pinned !== pinned),
+            (target) =>
+              rpc.bots.update(
+                { botId: target.id, pinned },
+                { context: { spaceId: target.spaceId } },
+              ),
+          )
+        }
+        onMoveToSection={(sectionId) =>
+          runQuickBulk(
+            "Move to section",
+            bulkBots.filter((target) => target.sectionId !== sectionId),
+            (target) =>
+              rpc.bots.update(
+                { botId: target.id, sectionId },
+                { context: { spaceId: target.spaceId } },
+              ),
+          )
+        }
+        onToggleUnread={(unread) => {
+          const targets = bulkBots.filter((target) => Boolean(target.unread) !== unread);
+          const hasOtherSpace = targets.some((target) => target.spaceId !== spaceId);
+          runQuickBulk(
+            unread ? "Mark as unread" : "Mark as read",
+            targets,
+            (target) => {
+              if (target.spaceId === spaceId) {
+                return unread ? read.markBotUnread(target.id) : read.markBotRead(target.id);
+              }
+              return unread
+                ? rpc.threads.markUnread(
+                    { botId: target.id },
+                    { context: { spaceId: target.spaceId } },
+                  )
+                : rpc.threads.markRead(
+                    { botId: target.id },
+                    { context: { spaceId: target.spaceId } },
+                  );
+            },
+            hasOtherSpace,
+          );
+        }}
+        onArchive={() => {
+          onClose();
+          onOpenBulkDialog?.({ kind: "archive", bots: bulkBots });
+        }}
+        onDelete={() => {
+          onClose();
+          onOpenBulkDialog?.({ kind: "delete", bots: bulkBots });
+        }}
+      />
+    );
+  }
+  const singleBot = bot && "archivedAt" in bot ? (bot as Bot) : undefined;
+  const chat = singleBot ?? group;
   if (!chat) return null;
-  const target = bot
-    ? { kind: "bot" as const, chat: bot }
+  const target = singleBot
+    ? { kind: "bot" as const, chat: singleBot }
     : { kind: "group" as const, chat: group! };
   return (
     <BotContextMenu
@@ -137,8 +251,8 @@ export function ChatContextMenu({
       sections={sections}
       onTogglePinned={() => {
         onClose();
-        const request = bot
-          ? rpc.bots.update({ botId: bot.id, pinned: !bot.pinned })
+        const request = singleBot
+          ? rpc.bots.update({ botId: singleBot.id, pinned: !singleBot.pinned })
           : rpc.groups.update({
               groupId: group!.id,
               pinned: !group!.pinned,
@@ -148,8 +262,10 @@ export function ChatContextMenu({
       onToggleUnread={() => {
         const unread = !chat.unread;
         onClose();
-        if (bot) {
-          const request = unread ? read.markBotUnread(bot.id) : read.markBotRead(bot.id);
+        if (singleBot) {
+          const request = unread
+            ? read.markBotUnread(singleBot.id)
+            : read.markBotRead(singleBot.id);
           void request.catch(() => undefined);
         } else {
           read.toggleGroupUnread(group!.id, unread);
@@ -163,8 +279,8 @@ export function ChatContextMenu({
       onMoveToSection={(sectionId) => {
         onClose();
         if (sectionId === chat.sectionId) return;
-        const request = bot
-          ? rpc.bots.update({ botId: bot.id, sectionId })
+        const request = singleBot
+          ? rpc.bots.update({ botId: singleBot.id, sectionId })
           : rpc.groups.update({ groupId: group!.id, sectionId });
         void request.then(() => refreshBots());
       }}
@@ -177,25 +293,29 @@ export function ChatContextMenu({
         if (section && spaceId) dialogs.setRenameSectionTarget({ section, spaceId });
         onClose();
       }}
+      onRename={() => {
+        dialogs.setRenameTarget(target);
+        onClose();
+      }}
       onEdit={() => {
-        openChatSettings(bot ? "bot" : "group", chat.id);
+        openChatSettings(singleBot ? "bot" : "group", chat.id);
         onClose();
       }}
       onDuplicate={() => {
         onClose();
-        const request = bot
-          ? rpc.bots.duplicate({ botId: bot.id })
+        const request = singleBot
+          ? rpc.bots.duplicate({ botId: singleBot.id })
           : rpc.groups.duplicate({ groupId: group!.id });
         void request.then(async (copy) => {
           await refreshBots();
-          navigate(bot ? `/app/${copy.id}` : `/app/g/${copy.id}`);
+          navigate(singleBot ? `/app/${copy.id}` : `/app/g/${copy.id}`);
         });
       }}
       onExportChat={() => {
         onClose();
         const toastId = toast.loading(t`Exporting chat…`);
         rpc.threads
-          .exportMarkdown(bot ? { botId: bot.id } : { groupId: group!.id })
+          .exportMarkdown(singleBot ? { botId: singleBot.id } : { groupId: group!.id })
           .then(({ fileName, markdown }) => {
             toast.dismiss(toastId);
             downloadArtifactBytes(
@@ -214,13 +334,13 @@ export function ChatContextMenu({
       }}
       onArchive={() => {
         onClose();
-        const request = bot
-          ? rpc.bots.archive({ botId: bot.id })
+        const request = singleBot
+          ? rpc.bots.archive({ botId: singleBot.id })
           : rpc.groups.archive({ groupId: group!.id });
         void request.then(() => refreshBots(true));
       }}
       onDelete={() => {
-        if (bot) dialogs.setDeleteTarget(bot);
+        if (singleBot) dialogs.setDeleteTarget(singleBot);
         else dialogs.setDeleteGroupTarget(group!);
         onClose();
       }}

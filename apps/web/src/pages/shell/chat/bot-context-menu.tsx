@@ -23,6 +23,7 @@ import {
   FolderPlus,
   Pencil,
   Pin,
+  Settings,
   Trash2,
 } from "lucide-react";
 
@@ -41,6 +42,7 @@ export function BotContextMenu({
   onToggleUnread,
   snoozed,
   onSnooze,
+  onRename,
   onEdit,
   onDuplicate,
   onExportChat,
@@ -60,6 +62,7 @@ export function BotContextMenu({
   snoozed: boolean;
   /** An ISO wake time, or null to unsnooze. */
   onSnooze: (until: string | null) => void;
+  onRename?: () => void;
   onEdit: () => void;
   onDuplicate: () => void;
   onExportChat: () => void;
@@ -153,8 +156,14 @@ export function BotContextMenu({
         </ContextMenuSub>
       )}
       <ContextMenuSeparator />
-      <ContextMenuItem onClick={onEdit}>
-        <Pencil />
+      {onRename ? (
+        <ContextMenuItem data-testid="bot-menu-rename" onClick={onRename}>
+          <Pencil />
+          {t`Rename…`}
+        </ContextMenuItem>
+      ) : null}
+      <ContextMenuItem data-testid="bot-menu-edit-profile" onClick={onEdit}>
+        <Settings />
         {t`Edit Profile`}
       </ContextMenuItem>
       <ContextMenuItem onClick={onDuplicate}>

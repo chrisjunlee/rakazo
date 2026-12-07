@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web";
-import { Bell, PanelLeft, PanelLeftClose, Plus, Search } from "lucide-react";
+import { Bell, CheckCheck, PanelLeft, PanelLeftClose, Plus, Search } from "lucide-react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
@@ -22,6 +22,8 @@ export function SidebarHeader({
   toggleActivityMode,
   searchOpen = false,
   onSearch,
+  allSelected = false,
+  onToggleSelectAll,
   setBotsSidebarCollapsedPref,
   bots,
   setMobileSidebarOpen,
@@ -38,6 +40,8 @@ export function SidebarHeader({
   toggleActivityMode: () => void;
   searchOpen?: boolean;
   onSearch?: () => void;
+  allSelected?: boolean;
+  onToggleSelectAll?: () => void;
   setBotsSidebarCollapsedPref: (collapsed: boolean) => void;
   bots: Bot[];
   setMobileSidebarOpen: (open: boolean) => void;
@@ -88,6 +92,21 @@ export function SidebarHeader({
       </div>
       {/* Fits beside the macOS window controls at the narrowest sidebar width. */}
       <div className={`relative flex items-center gap-1 ${mini ? "flex-col" : ""}`}>
+        {onToggleSelectAll && !mini ? (
+          <IconTooltip label={allSelected ? t`Clear selection` : t`Select all`} side={labelSide}>
+            <Button
+              variant="floating"
+              size="icon-lg"
+              aria-label={allSelected ? t`Clear selection` : t`Select all`}
+              aria-pressed={allSelected}
+              data-testid="sidebar-select-all"
+              onClick={onToggleSelectAll}
+              className={`app-no-drag ${allSelected ? "text-primary" : ""}`}
+            >
+              <CheckCheck className={ICON} strokeWidth={STROKE} aria-hidden="true" />
+            </Button>
+          </IconTooltip>
+        ) : null}
         {onSearch && !mini ? (
           <IconTooltip label={t`Search`} side={labelSide}>
             <Button
