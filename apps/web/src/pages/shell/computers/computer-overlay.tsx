@@ -7,6 +7,7 @@ import { BotAvatar, Button } from "@rakazo/ui-web";
 import { Loader2, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { SaveScreenshotButton } from "../../../components/computers/SaveScreenshotButton";
+import { ScreenBackdrop } from "../../../components/screen-backdrop/ScreenBackdrop";
 import { TeachCaptureOverlay } from "../../../components/teach/TeachCaptureOverlay";
 import { TeachComputerOverlayControl } from "../../../components/teach/TeachComputerOverlay";
 import {
@@ -234,6 +235,7 @@ export function ComputerOverlay({
             <DesktopKindEmptyState className="grid h-full place-items-center px-8 text-center text-body text-muted-foreground/80" />
           ) : computer?.state === "running" && embeddedScreenUrl && !computerScreenError ? (
             <>
+              <ScreenBackdrop botColor={bot.color} computer={computer} working={composerRunning} />
               {screenFrames(screenFrameKey, embeddedScreenUrl, heldScreen).map((frame) => (
                 <iframe
                   key={frame.key}
@@ -243,7 +245,7 @@ export function ComputerOverlay({
                   ref={frame.held ? undefined : screenFrameRef}
                   src={frame.url}
                   sandbox={screenIframeSandbox(frame.url)}
-                  className={`h-full w-full border-0 bg-black [color-scheme:normal] ${frame.held ? "absolute inset-0 z-[2]" : "relative z-[1]"}`}
+                  className={`h-full w-full border-0 [color-scheme:normal] ${frame.held ? "absolute inset-0 z-[2] bg-black" : "relative z-[1] bg-transparent"}`}
                   allow="clipboard-read; clipboard-write; fullscreen"
                   style={{
                     pointerEvents: frame.held || recordingSkill || !hasControl ? "none" : "auto",

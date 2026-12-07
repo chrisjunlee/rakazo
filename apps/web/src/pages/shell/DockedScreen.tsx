@@ -7,6 +7,7 @@ import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { Maximize2, MessageSquare, RefreshCw, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ScreenBackdrop } from "../../components/screen-backdrop/ScreenBackdrop";
 import { screenFrames, screenIframeSandbox } from "../../lib/computers/computer-screen";
 import {
   clampDockHeight,
@@ -45,6 +46,7 @@ export function DockedScreen({
   computerScreenError,
   computerBooting,
   booting,
+  working = false,
   onWake,
   onRefresh,
   hasControl = false,
@@ -64,6 +66,7 @@ export function DockedScreen({
   computerScreenError: ReactNode;
   computerBooting: ReactNode;
   booting: boolean;
+  working?: boolean;
   onWake: () => void;
   /** One press brings the screen back where it is: wakes a stopped computer, reconnects a running one. */
   onRefresh?: () => Promise<void> | void;
@@ -368,6 +371,7 @@ export function DockedScreen({
             data-zoom="1"
             className="absolute inset-0 origin-top-left"
           >
+            <ScreenBackdrop botColor={bot.color} computer={owned.computer} working={working} />
             {screenFrames(screenFrameKey, owned.embeddedScreenUrl as string, owned.heldScreen).map(
               (frame) => (
                 <iframe

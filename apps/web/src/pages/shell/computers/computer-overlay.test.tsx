@@ -13,6 +13,7 @@ vi.mock("@lingui/react/macro", () => ({
 }));
 vi.mock("@rakazo/ui-web", () => ({
   BotAvatar: () => null,
+  defaultBotAvatarValue: (color: string) => color,
   Button: ({
     variant: _variant,
     size: _size,

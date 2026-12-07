@@ -3,6 +3,7 @@ import { chatAlertNeedsAttention } from "@rakazo/contracts";
 import { chatSnoozed } from "@rakazo/core";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
+import { chatIsWatched } from "../../lib/chat/watched-chats";
 import { computerUpdates } from "../../lib/computers/computer-updates";
 import {
   browserNotificationTag,
@@ -122,7 +123,8 @@ export function useBrowserNotifications(
         !alert.externalConversationId &&
         (alert.groupId
           ? alert.groupId === activeGroupId.current
-          : !activeGroupId.current && alert.botId === activeBotId.current);
+          : (!activeGroupId.current && alert.botId === activeBotId.current) ||
+            Boolean(alert.botId && chatIsWatched(alert.botId)));
       const desktop = Boolean(desktopBridge());
       const playSound = desktop && soundEnabled.current && chatAlertNeedsAttention(alert.kind);
       // Leave the open chat to its thread stream, except for takeovers and opted-in sounds

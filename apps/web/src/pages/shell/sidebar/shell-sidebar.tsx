@@ -100,6 +100,8 @@ export function ShellSidebar({
   openSpaceChat,
   bulk,
   hasSelectableBots,
+  multiviewOpen = false,
+  onToggleMultiview,
 }: {
   scrollRef: Ref<HTMLDivElement>;
   isMobile: boolean;
@@ -134,6 +136,8 @@ export function ShellSidebar({
   openSpaceChat: (spaceId: string, path: string) => void;
   bulk?: BulkBotSelection;
   hasSelectableBots?: boolean;
+  multiviewOpen?: boolean;
+  onToggleMultiview?: () => void;
 }) {
   const { t } = useLingui();
   const rail = useAppRail();
@@ -197,6 +201,15 @@ export function ShellSidebar({
           onToggleSelectAll={
             bulk && hasSelectableBots && !activityMode && !showSpaceSearch
               ? bulk.toggleSelectAll
+              : undefined
+          }
+          multiviewOpen={multiviewOpen}
+          onToggleMultiview={
+            onToggleMultiview
+              ? () => {
+                  setMobileOpen(false);
+                  onToggleMultiview();
+                }
               : undefined
           }
           onSearch={() => {

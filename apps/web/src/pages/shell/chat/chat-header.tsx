@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
 import { MEETING_CALENDAR_RETURN_PARAM } from "@rakazo/contracts";
 import { BotAvatar, Button, GroupAvatar } from "@rakazo/ui-web";
-import { Gift, Menu, Monitor, Phone, Video } from "lucide-react";
+import { Gift, LayoutGrid, Menu, Monitor, Phone, Video } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
@@ -30,6 +30,8 @@ export function ChatHeader({
   onCall,
   screenDocked = false,
   onToggleScreenDock,
+  multiviewOpen = false,
+  onToggleMultiview,
 }: {
   inGroup: boolean;
   active: Bot | undefined;
@@ -46,6 +48,8 @@ export function ChatHeader({
   onCall: (bot: Bot) => void;
   screenDocked?: boolean;
   onToggleScreenDock?: () => void;
+  multiviewOpen?: boolean;
+  onToggleMultiview?: () => void;
 }) {
   const { t } = useLingui();
   const referral = useBilling().status?.referral;
@@ -117,6 +121,21 @@ export function ChatHeader({
               className={`app-no-drag ${screenDocked ? "text-success ring-1 ring-success/60" : ""}`}
             >
               <Monitor strokeWidth={1.75} className="size-4.5" />
+            </Button>
+          </IconTooltip>
+        ) : null}
+        {onToggleMultiview ? (
+          <IconTooltip label={t`Multiview`}>
+            <Button
+              variant="floating"
+              size="icon-lg"
+              data-testid="multiview-toggle"
+              aria-label={t`Multiview`}
+              aria-pressed={multiviewOpen}
+              onClick={onToggleMultiview}
+              className={`app-no-drag ${multiviewOpen ? "text-foreground ring-1 ring-border" : ""}`}
+            >
+              <LayoutGrid strokeWidth={1.75} className="size-4.5" />
             </Button>
           </IconTooltip>
         ) : null}

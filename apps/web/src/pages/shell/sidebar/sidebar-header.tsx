@@ -1,7 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web";
-import { Bell, CheckCheck, PanelLeft, PanelLeftClose, Plus, Search } from "lucide-react";
+import {
+  Bell,
+  CheckCheck,
+  LayoutGrid,
+  PanelLeft,
+  PanelLeftClose,
+  Plus,
+  Search,
+} from "lucide-react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
@@ -24,6 +32,8 @@ export function SidebarHeader({
   onSearch,
   allSelected = false,
   onToggleSelectAll,
+  multiviewOpen = false,
+  onToggleMultiview,
   setBotsSidebarCollapsedPref,
   bots,
   setMobileSidebarOpen,
@@ -42,6 +52,8 @@ export function SidebarHeader({
   onSearch?: () => void;
   allSelected?: boolean;
   onToggleSelectAll?: () => void;
+  multiviewOpen?: boolean;
+  onToggleMultiview?: () => void;
   setBotsSidebarCollapsedPref: (collapsed: boolean) => void;
   bots: Bot[];
   setMobileSidebarOpen: (open: boolean) => void;
@@ -92,6 +104,21 @@ export function SidebarHeader({
       </div>
       {/* Fits beside the macOS window controls at the narrowest sidebar width. */}
       <div className={`relative flex items-center gap-1 ${mini ? "flex-col" : ""}`}>
+        {onToggleMultiview ? (
+          <IconTooltip label={t`Multiview`} side={labelSide}>
+            <Button
+              variant={mini ? "ghost" : "floating"}
+              size="icon-lg"
+              aria-label={t`Multiview`}
+              aria-pressed={multiviewOpen}
+              data-testid="sidebar-multiview-trigger"
+              onClick={onToggleMultiview}
+              className={`app-no-drag ${railTile} ${multiviewOpen ? "text-foreground ring-1 ring-border" : ""}`}
+            >
+              <LayoutGrid className={ICON} strokeWidth={STROKE} aria-hidden="true" />
+            </Button>
+          </IconTooltip>
+        ) : null}
         {onToggleSelectAll && !mini ? (
           <IconTooltip label={allSelected ? t`Clear selection` : t`Select all`} side={labelSide}>
             <Button

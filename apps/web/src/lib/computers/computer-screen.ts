@@ -154,6 +154,15 @@ export function screenFrameMessage(data: unknown): ScreenFrameMessage | null {
   return { rakazoScreen: rakazoScreen as ScreenFrameState, ...(text ? { detail: text } : {}) };
 }
 
+/** A frame-rate report posted by a proxied screen page, or null for any other message. */
+export function screenFrameFps(data: unknown): number | null {
+  if (!data || typeof data !== "object") return null;
+  const { rakazoScreenFps } = data as Record<string, unknown>;
+  return typeof rakazoScreenFps === "number" && Number.isFinite(rakazoScreenFps)
+    ? Math.min(240, Math.max(0, Math.round(rakazoScreenFps)))
+    : null;
+}
+
 /** Whether a report shows the page got past loading; a page stalled there is still silent. */
 export function screenFrameStarted(message: ScreenFrameMessage): boolean {
   return message.rakazoScreen !== "loading";
