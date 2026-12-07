@@ -31,6 +31,11 @@ export function computerControlEndpoint(info: Docker.ContainerInspectInfo) {
   });
 }
 
+function controlOriginUrl(endpointUrl: string, suffixPath: string): string {
+  const base = endpointUrl.replace(/\/v1\/desktop$/, "");
+  return `${base}${suffixPath}`;
+}
+
 export const MAX_COMPUTER_CONTROL_RESPONSE_BYTES = 16 * 1024 * 1024;
 
 export async function controlDesktop(
@@ -81,4 +86,56 @@ export async function controlDesktop(
     completed: payload.completed,
     ...(payload.observation ? { observation: payload.observation } : {}),
   };
+}
+
+/**
+ * Invoke the persistent in-container CDP/page-browser endpoint on `control.py` (`POST /v1/browser`).
+ * Returns `null` when the container image does not expose `/v1/browser` (404) or control is unreachable,
+ * allowing the caller to fall back cleanly to `rakazo-page-browser` via docker exec.
+ */
+export async function controlBrowser(
+  endpoint: { url: string; token: string },
+  input: {
+    command: string;
+    payload: Record<string, unknown>;
+    display: string;
+    cdpPort: number;
+    uploadMaxBytes?: string;
+    signal?: AbortSignal;
+  },
+): Promise<{ code: number; result: unknown } | null> {
+  const timeout = AbortSignal.timeout(25_000);
+  const signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
+  let response: Response;
+  try {
+    response = await fetch(controlOriginUrl(endpoint.url, "/v1/browser"), {
+      method: "POST",
+      redirect: "error",
+      headers: {
+        authorization: `Bearer ${endpoint.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        command: input.command,
+        payload: input.payload,
+        display: input.display,
+        cdpPort: input.cdpPort,
+        ...(input.uploadMaxBytes !== undefined ? { uploadMaxBytes: input.uploadMaxBytes } : {}),
+      }),
+      signal,
+    });
+  } catch (error) {
+    if (isComputerControlUnavailable(error)) return null;
+    throw error;
+  }
+  if (response.status === 404) return null;
+  const body = await readBoundedJsonResponse<{ code?: unknown; result?: unknown; error?: unknown }>(
+    response,
+    512 * 1024,
+    signal,
+  );
+  if (!response.ok || typeof body.code !== "number") {
+    throw new Error(String(body.error ?? "computer browser daemon failed"));
+  }
+  return { code: body.code, result: body.result };
 }

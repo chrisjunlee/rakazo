@@ -2,7 +2,7 @@ import { Readable } from "node:stream";
 import { createLogger, createTestSink, installLogger, runWithLogContext } from "@rakazo/logging";
 import type Docker from "dockerode";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { warnNearLimits } from "./computer-limits.js";
+import { computerUsage, warnNearLimits } from "./computer-limits.js";
 import { runContainerCommand } from "./exec.js";
 
 function computer(id: string, reading: object = {}) {
@@ -84,5 +84,32 @@ describe("computer limits", () => {
       "memory.current": 2_100_000_000,
       "memory.limit": limit,
     });
+  });
+
+  it("computes resident memory and cpuPercent against nanoCpus allowance", () => {
+    const stats = {
+      memory_stats: {
+        usage: 1_500_000_000,
+        limit: 4_000_000_000,
+        stats: { inactive_file: 500_000_000 },
+      },
+      cpu_stats: {
+        cpu_usage: { total_usage: 200_000_000 },
+        system_cpu_usage: 1_000_000_000,
+        online_cpus: 4,
+      },
+      precpu_stats: {
+        cpu_usage: { total_usage: 100_000_000 },
+        system_cpu_usage: 600_000_000,
+      },
+    } as unknown as Docker.ContainerStats;
+
+    // 100M / 400M * 4 cores = 1 core; against 2 vCPU allowance => 50%.
+    expect(computerUsage(stats, 2_000_000_000)).toEqual({
+      memoryBytes: 1_000_000_000,
+      memoryLimitBytes: 4_000_000_000,
+      cpuPercent: 50,
+    });
+    expect(computerUsage({ memory_stats: {} } as unknown as Docker.ContainerStats)).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-import type { ComputerSize } from "@rakazo/contracts";
+import type { ComputerSize, ComputerStats } from "@rakazo/contracts";
 import type {
   AgentRunRequest,
   AgentRuntimeCapabilities,
@@ -190,6 +190,8 @@ export interface SandboxProvider {
    * throws when it cannot tell.
    */
   isRunning?(computer: ComputerRef, context: AdapterContext): Promise<boolean>;
+  /** Read-only resource usage reading; null when stopped or unsupported. */
+  stats?(computer: ComputerRef, context: AdapterContext): Promise<ComputerStats | null>;
   /**
    * Read-only probe: true only when the provider already holds this reference stopped with its
    * disk kept, so it resumes as it was without anything running now.

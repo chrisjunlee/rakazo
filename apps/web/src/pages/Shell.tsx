@@ -28,7 +28,9 @@ import type { RpcClient } from "../lib/query/rpc";
 import { createSpaceRpc, selectedSpaceId } from "../lib/query/rpc";
 import { SpaceRpcProvider } from "../lib/query/space-rpc";
 import { InboundOriginProvider } from "../lib/routines/inbound-url";
+import { screenDockPreference } from "../lib/screen-dock";
 import { useRailSpaceSwitch } from "./shell/app-rail";
+import { BotUsageLine } from "./shell/bots/bot-usage-line";
 import type { CreateBotDialogInput } from "./shell/bots/create-bot-dialog";
 import { createBotInSpace } from "./shell/bots/create-bot-in-space";
 import { useTeaching } from "./shell/bots/use-teaching";
@@ -50,6 +52,7 @@ import { useComposerModelShortcuts } from "./shell/composer/use-composer-model-s
 import { ComputerOverlay } from "./shell/computers/computer-overlay";
 import { ComputerPanel } from "./shell/computers/computer-panel";
 import { useComputerControls, useComputerState } from "./shell/computers/use-computer";
+import { DockedScreen } from "./shell/DockedScreen";
 import { HostComputerPrompt } from "./shell/host-computer-prompt";
 import { KeyboardShortcutsDialog } from "./shell/keyboard-shortcuts-dialog";
 import { rightPanelStorageKey } from "./shell/right-panel-state";
@@ -212,7 +215,15 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     },
     [navigate, setMobileSidebarOpen],
   );
-  const computerState = useComputerState({ rpc, panel, activeId: active?.id, activeBotId });
+  const screenDockOn = screenDockPreference.use();
+  const screenDockActive = screenDockOn && !inGroup && Boolean(active);
+  const computerState = useComputerState({
+    rpc,
+    panel,
+    activeId: active?.id,
+    activeBotId,
+    docked: screenDockActive,
+  });
   const { computerOpen, setComputerOpen, commitComputer } = computerState;
   useReportedUiLocale(rpc, bootstrapMe?.locale);
   const dialogs = useShellDialogs();
@@ -476,6 +487,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     sandboxProvider: bootstrapMe?.sandboxProvider,
     refreshThread,
     refreshGroupThread: (id) => refreshGroupThreadRef.current(id),
+    docked: screenDockActive,
     onUpgrade: () => openSettings("billing"),
     onSendError: (message) => composer.setSendError(message),
   });
@@ -749,20 +761,47 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           focusComposer();
         }}
         header={
-          <ChatHeader
-            inGroup={inGroup}
-            active={active}
-            activeGroup={activeGroup}
-            activeSnapshot={activeSnapshot}
-            phoneCallsEnabled={Boolean(bootstrapMe?.phoneCallsEnabled)}
-            meetingsEnabled={Boolean(bootstrapMe?.meetingsEnabled)}
-            voiceReady={Boolean(voiceStatus?.ready)}
-            inCall={Boolean(active) && call?.botId === active?.id}
-            panelOpen={chatPanelOpen}
-            onOpenNavigation={() => setMobileSidebarOpen(true)}
-            onTogglePanel={toggleChatPanel}
-            onCall={openCall}
-          />
+          <>
+            <ChatHeader
+              inGroup={inGroup}
+              active={active}
+              activeGroup={activeGroup}
+              activeSnapshot={activeSnapshot}
+              phoneCallsEnabled={Boolean(bootstrapMe?.phoneCallsEnabled)}
+              meetingsEnabled={Boolean(bootstrapMe?.meetingsEnabled)}
+              voiceReady={Boolean(voiceStatus?.ready)}
+              inCall={Boolean(active) && call?.botId === active?.id}
+              panelOpen={chatPanelOpen}
+              onOpenNavigation={() => setMobileSidebarOpen(true)}
+              onTogglePanel={toggleChatPanel}
+              onCall={openCall}
+              screenDocked={screenDockActive}
+              onToggleScreenDock={() => screenDockPreference.set(!screenDockOn)}
+            />
+            {screenDockActive && active && !computerOpen ? (
+              <DockedScreen
+                bot={active}
+                computer={computerState.computer}
+                embeddedScreenUrl={computerControls.embeddedScreenUrl}
+                screenBotId={computerState.screenBotId ?? null}
+                screenFrameKey={computerState.screenFrameKey}
+                heldScreen={computerState.heldScreen}
+                screenFrameRef={
+                  chatPanelOpen && isMobileSidebar ? undefined : computerState.setScreenFrame
+                }
+                computerScreenError={computerControls.computerScreenError}
+                computerBooting={computerControls.computerBooting}
+                booting={computerState.booting}
+                onWake={() => void openComputer(undefined, false, true)}
+                onRefresh={computerControls.refreshDockedComputer}
+                hasControl={computerControls.hasControl}
+                onTakeControl={computerControls.takeDockedControl}
+                onRelease={() => computerControls.releaseComputer()}
+                onOpenFullWindow={() => void openComputer(active.id)}
+                onClose={() => screenDockPreference.set(false)}
+              />
+            ) : null}
+          </>
         }
         composer={
           <ChatComposerArea
@@ -803,47 +842,51 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             </Button>
           </div>
         ) : (
-          <Transcript
-            key={activeSnapshot?.threadId}
-            meId={userId}
-            scrollRef={thread.messageScroll}
-            scrollRequest={scrollRequest}
-            onScrollRequestHandled={clearScrollRequest}
-            {...view.transcriptProps}
-            {...composer.transcriptProps}
-            markedUnreadMessageId={read.markedUnreadMessageId}
-            showToolActivity={showToolActivity}
-            unreadAfterSeq={read.unreadAfterSeq}
-            loadingOlder={loadingOlder}
-            userBubble={userBubble}
-            onCallBack={
-              bootstrapMe?.phoneCallsEnabled && !inGroup && active
-                ? () => callBot(active)
-                : undefined
-            }
-            onLoadOlder={loadOlder}
-            onOpenBot={openBot}
-            onAnswer={composer.answerMessage}
-            onReply={replyToMessage}
-            onMarkUnread={markMessageUnread}
-            onQuote={quoteMessage}
-            onQuoteShortcutChange={registerQuoteShortcut}
-            onReact={composer.reactToMessage}
-            onJumpToMessage={jumpToReplyMessage}
-            onOpenPeerMessages={openPeerMessages}
-            onRefresh={refreshActiveThread}
-            onBotChanged={refreshBots}
-            onAddRoutine={addSkillRoutine}
-            voiceReady={Boolean(voiceStatus?.ready)}
-            speakingMessageId={speakingMessageId}
-            callHoldsSpeaker={callHoldsSpeaker}
-            onSpeak={speakMessage}
-            onOpenComputer={computerControls.onOpenComputer}
-            onReleaseComputer={computerControls.onReleaseComputer}
-            onOpenImportSetup={openImportSetup}
-            onOpenAgentImport={openAgentImport}
-            rpc={rpc}
-          />
+          <div
+            className={`flex min-h-0 min-w-0 flex-1 flex-col ${screenDockActive ? "-mt-20" : ""}`}
+          >
+            <Transcript
+              key={activeSnapshot?.threadId}
+              meId={userId}
+              scrollRef={thread.messageScroll}
+              scrollRequest={scrollRequest}
+              onScrollRequestHandled={clearScrollRequest}
+              {...view.transcriptProps}
+              {...composer.transcriptProps}
+              markedUnreadMessageId={read.markedUnreadMessageId}
+              showToolActivity={showToolActivity}
+              unreadAfterSeq={read.unreadAfterSeq}
+              loadingOlder={loadingOlder}
+              userBubble={userBubble}
+              onCallBack={
+                bootstrapMe?.phoneCallsEnabled && !inGroup && active
+                  ? () => callBot(active)
+                  : undefined
+              }
+              onLoadOlder={loadOlder}
+              onOpenBot={openBot}
+              onAnswer={composer.answerMessage}
+              onReply={replyToMessage}
+              onMarkUnread={markMessageUnread}
+              onQuote={quoteMessage}
+              onQuoteShortcutChange={registerQuoteShortcut}
+              onReact={composer.reactToMessage}
+              onJumpToMessage={jumpToReplyMessage}
+              onOpenPeerMessages={openPeerMessages}
+              onRefresh={refreshActiveThread}
+              onBotChanged={refreshBots}
+              onAddRoutine={addSkillRoutine}
+              voiceReady={Boolean(voiceStatus?.ready)}
+              speakingMessageId={speakingMessageId}
+              callHoldsSpeaker={callHoldsSpeaker}
+              onSpeak={speakMessage}
+              onOpenComputer={computerControls.onOpenComputer}
+              onReleaseComputer={computerControls.onReleaseComputer}
+              onOpenImportSetup={openImportSetup}
+              onOpenAgentImport={openAgentImport}
+              rpc={rpc}
+            />
+          </div>
         )}
       </ChatColumn>
 
@@ -872,10 +915,14 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         onCoversChat={setPanelCoversChat}
         onOverlays={setPanelOverlays}
         computerOpen={computerOpen}
+        computerUsage={
+          active ? <BotUsageLine botId={active.id} computer={computerState.computer} /> : null
+        }
         computerPanel={
           active ? (
             <ComputerPanel
               {...computerControls.panelProps(active)}
+              shownAbove={screenDockActive && !isMobileSidebar}
               sandboxProvider={bootstrapMe?.sandboxProvider}
               onRecovered={(sandboxProvider) => {
                 setBootstrapMe((prev) => (prev ? { ...prev, sandboxProvider } : prev));

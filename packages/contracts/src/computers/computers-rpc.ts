@@ -12,6 +12,7 @@ import {
   ComputerSignInCompleteSchema,
   ComputerSizeSchema,
   ComputerSizeSettingSchema,
+  ComputerStatsSchema,
   ComputerStatusSchema,
   ComputerUpdateSchema,
 } from "./computer.js";
@@ -58,6 +59,8 @@ export const computersRpc = {
     status: oc.input(botId).output(ComputerStatusSchema),
     boot: oc.input(botId).output(ComputerStatusSchema),
     stop: oc.input(botId).output(ComputerStatusSchema),
+    /** Null where the computer is off or its provider reports no usage. */
+    stats: oc.input(botId).output(ComputerStatsSchema.nullable()),
     recover: oc.input(repairTarget).output(ComputerUpdateSchema),
     reset: oc.input(repairTarget).output(ComputerStatusSchema),
     update: oc.input(botId).output(ComputerUpdateSchema),

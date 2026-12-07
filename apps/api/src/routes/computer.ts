@@ -118,6 +118,22 @@ export function computerRoutes(ctx: RouterContext) {
       status: authed.computer.status.handler(async ({ context, input }) =>
         computerStatus(deps, context.actor, input.botId),
       ),
+      // A reading only: it never wakes the computer, delays its idle sleep, or marks it gone.
+      stats: authed.computer.stats.handler(async ({ context, input }) => {
+        const bot = await repos.getBot(context.actor, input.botId);
+        const computer = bot.computer;
+        if (computer?.state !== "running" || !computer.providerRef) return null;
+        try {
+          const reading = await deps.sandbox.stats?.(
+            toComputerRef(computer),
+            computerContext(context.actor, bot.id, "stats"),
+          );
+          return reading ?? null;
+        } catch (error) {
+          getLogger().warn("computer.stats_failed", { "computer.id": computer.id, error });
+          return null;
+        }
+      }),
       boot: authed.computer.boot.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
