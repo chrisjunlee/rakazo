@@ -3,13 +3,19 @@
 import { COMPUTER_ALLOWANCE_USED_ERROR } from "@rakazo/contracts";
 import { SCREEN_RECONNECT_STABLE_MS } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SCREEN_FRAME_LOAD_TIMEOUT_MS, screenFrames } from "../../../lib/computers/computer-screen";
 
+vi.mock("@lingui/react/macro", () => ({
+  Trans: ({ children }: { children: ReactNode }) => children,
+  useLingui: () => ({
+    t: (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values),
+  }),
+}));
 vi.mock("@rakazo/ui-web", () => ({
   Button: (props: ComponentProps<"button">) => <button type="button" {...props} />,
   Spinner: () => null,
@@ -843,6 +849,117 @@ it("reads a running computer's screen for the bot panel without keeping it awake
   expect(rpc.computer.boot).not.toHaveBeenCalled();
 });
 
+it("wakes from the bot panel in place, and again once the run that refused it ends", async () => {
+  const stopped = { botId: "bot-1", state: "stopped" };
+  const boot = vi
+    .fn(async () => ({ botId: "bot-1", state: "running" }))
+    .mockRejectedValueOnce(new Error("busy"));
+  const rpc = {
+    computer: { boot, screenUrl: vi.fn(async () => ({ url: null })) },
+  } as never;
+  const bot = { id: "bot-1" } as never;
+  let controls!: ReturnType<typeof useComputerControls>;
+  function Controls({ runStatus }: { runStatus: "running" | undefined }) {
+    state = useComputerState({
+      rpc,
+      panel: "settings",
+      activeId: "bot-1",
+      activeBotId: { current: "bot-1" },
+    });
+    controls = useComputerControls({
+      rpc,
+      state,
+      panel: "settings",
+      active: bot,
+      bots: [bot],
+      botsRef: { current: [bot] },
+      activeBotId: { current: "bot-1" },
+      activeGroupId: { current: undefined },
+      runStatus,
+      sandboxProvider: undefined,
+      refreshThread: vi.fn(async () => ({}) as never),
+      refreshGroupThread: vi.fn(),
+      onUpgrade: vi.fn(),
+      onSendError: vi.fn(),
+    });
+    return null;
+  }
+  await act(async () => root.render(<Controls runStatus="running" />));
+  await act(async () => state.commitComputer({ ...stopped, busyBotName: "Ada" } as never));
+  await act(async () => controls.panelProps(bot).onWake());
+  expect(boot).toHaveBeenCalledOnce();
+  expect(controls.panelProps(bot).computerOpen).toBe(false);
+
+  await act(async () => root.render(<Controls runStatus={undefined} />));
+  expect(boot).toHaveBeenCalledTimes(2);
+  expect(controls.panelProps(bot).computerOpen).toBe(false);
+});
+
+it("panelProps.onTakeControl takes control in place without opening the full window", async () => {
+  const held = {
+    botId: "bot-1",
+    state: "running",
+    controlHolder: "user",
+    controlBotId: "bot-1",
+    controlLeaseId: "lease-panel",
+  } as never;
+  const takeover = vi.fn(async () => ({ leaseId: "lease-panel", expiresAt: "" }));
+  const release = vi.fn(async () => ({ ok: true }));
+  const rpc = {
+    computer: {
+      release,
+      heartbeat: vi.fn(async () => ({ ok: true })),
+      boot: vi.fn(async () => held),
+      takeover,
+      screenUrl: vi.fn(async () => ({ url: "https://screen.example.test/control" })),
+    },
+  } as never;
+  const bot = { id: "bot-1" } as never;
+  let controls!: ReturnType<typeof useComputerControls>;
+  function Controls({ panelOpen = true }: { panelOpen?: boolean }) {
+    state = useComputerState({
+      rpc,
+      panel: panelOpen ? "settings" : null,
+      activeId: "bot-1",
+      activeBotId: { current: "bot-1" },
+    });
+    controls = useComputerControls({
+      rpc,
+      state,
+      panel: panelOpen ? "settings" : null,
+      active: bot,
+      bots: [bot],
+      botsRef: { current: [bot] },
+      activeBotId: { current: "bot-1" },
+      activeGroupId: { current: undefined },
+      runStatus: undefined,
+      sandboxProvider: undefined,
+      refreshThread: vi.fn(async () => {
+        state.commitComputer(held);
+        return {} as never;
+      }),
+      refreshGroupThread: vi.fn(),
+      onUpgrade: vi.fn(),
+      onSendError: vi.fn(),
+    });
+    return null;
+  }
+  await act(async () => root.render(<Controls panelOpen />));
+  await act(async () =>
+    state.commitComputer({ botId: "bot-1", state: "running", controlHolder: "none" } as never),
+  );
+  await act(async () => controls.panelProps(bot).onTakeControl());
+  expect(takeover).toHaveBeenCalledWith({ botId: "bot-1" });
+  expect(controls.panelProps(bot).computerOpen).toBe(false);
+  expect(controls.panelProps(bot).hasControl).toBe(true);
+
+  await act(async () => root.render(<Controls panelOpen={false} />));
+  expect(release).toHaveBeenCalledWith(
+    { botId: "bot-1", leaseId: "lease-panel" },
+    { context: { keepalive: true } },
+  );
+});
+
 /** Renders the computer controls for bot-1 with a running computer this page can take. */
 async function renderTakingControl(
   takeover: () => Promise<{ leaseId: string; expiresAt: string }> = async () => ({
@@ -1176,4 +1293,98 @@ it("offers Recover for a computer that failed to boot", async () => {
   await act(async () => state.commitComputer({ state: "error", kind: "browser" } as never));
   const buttons = [...container.querySelectorAll("button")].map((button) => button.textContent);
   expect(buttons).toEqual(["Restart computer", "Restore last save"]);
+});
+
+it("scopes cached computer state, screen URL, and iframe keys to the selected bot in the docked screen", async () => {
+  const botScreenRequests: string[] = [];
+  const bot1ScreenFirst = deferred<{ url: string }>();
+  const bot1ScreenSecond = deferred<{ url: string }>();
+  let bot1Calls = 0;
+  const botRpc = {
+    computer: {
+      screenUrl: vi.fn(({ botId }: { botId: string }) => {
+        botScreenRequests.push(botId);
+        if (botId === "bot-1") {
+          bot1Calls += 1;
+          return (bot1Calls === 1 ? bot1ScreenFirst : bot1ScreenSecond).promise;
+        }
+        return Promise.resolve({ url: `https://screen.test/${botId}` });
+      }),
+    },
+  };
+  let activeId = "bot-1";
+  const activeBotIdRef = { current: "bot-1" };
+  function PanelSwitchHarness({ currentBotId }: { currentBotId: string }) {
+    activeBotIdRef.current = currentBotId;
+    state = useComputerState({
+      rpc: botRpc as never,
+      panel: null,
+      docked: true,
+      activeId: currentBotId,
+      activeBotId: activeBotIdRef,
+    });
+    return null;
+  }
+
+  await act(async () => root.render(<PanelSwitchHarness currentBotId={activeId} />));
+  // With the screen docked, switching to bot-1 reads its screen even without opening the overlay.
+  await act(async () => {
+    state.commitComputer({ botId: "bot-1", state: "running", kind: "browser" } as never);
+    state.cacheComputerFor("bot-1", {
+      computer: { botId: "bot-1", state: "running", kind: "browser" } as never,
+    });
+  });
+  expect(botScreenRequests).toContain("bot-1");
+
+  // Switch to uncached bot-2 before bot-1's screen response resolves: bot-1 state is cleared and rejected.
+  activeId = "bot-2";
+  await act(async () => {
+    state.showCachedComputer("bot-2");
+    root.render(<PanelSwitchHarness currentBotId={activeId} />);
+  });
+  expect(state.computer).toBeNull();
+  expect(state.screenUrl).toBeNull();
+  expect(state.screenBotId).toBe("bot-2");
+
+  await act(async () => {
+    bot1ScreenFirst.resolve({ url: "https://screen.test/bot-1-late" });
+    await Promise.resolve();
+  });
+  // Late response for bot-1 must not overwrite bot-2's screen.
+  expect(state.screenUrl).toBeNull();
+  expect(state.screenBotId).toBe("bot-2");
+
+  // Running bot-2 in the dock loads its own screen and gets a bot-scoped frame key.
+  await act(async () => {
+    state.commitComputer({ botId: "bot-2", state: "running", kind: "browser" } as never);
+    state.cacheComputerFor("bot-2", {
+      computer: { botId: "bot-2", state: "running", kind: "browser" } as never,
+    });
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(state.screenUrl).toBe("https://screen.test/bot-2");
+  expect(state.screenBotId).toBe("bot-2");
+  const bot2Key = state.screenFrameKey;
+  expect(bot2Key.startsWith("bot-2:")).toBe(true);
+
+  // Switch back to bot-1: bot-2's frame key and URL do not linger, and fresh key differs.
+  activeId = "bot-1";
+  await act(async () => {
+    state.showCachedComputer("bot-1");
+    root.render(<PanelSwitchHarness currentBotId={activeId} />);
+  });
+  expect(state.computer?.botId).toBe("bot-1");
+  expect(state.screenBotId).toBe("bot-1");
+  expect(state.screenUrl).toBeNull();
+  expect(state.screenFrameKey.startsWith("bot-1:")).toBe(true);
+  expect(state.screenFrameKey).not.toBe(bot2Key);
+
+  await act(async () => {
+    bot1ScreenSecond.resolve({ url: "https://screen.test/bot-1-fresh" });
+    await Promise.resolve();
+  });
+  expect(state.screenUrl).toBe("https://screen.test/bot-1-fresh");
+  expect(state.screenBotId).toBe("bot-1");
 });

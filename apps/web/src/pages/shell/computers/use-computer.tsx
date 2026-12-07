@@ -7,6 +7,7 @@ import {
   screenProbeUrl,
   waitForScreenPage,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComputerScreenResult } from "../../../lib/computers/computer-screen";
@@ -47,11 +48,14 @@ export function useComputerState({
   panel,
   activeId,
   activeBotId,
+  docked = false,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   panel: Panel;
   activeId: string | undefined;
   activeBotId: RefObject<string | undefined>;
+  /** The phone's docked screen is showing, so the screen must load without the bot panel. */
+  docked?: boolean;
 }) {
   const { t } = useLingui();
   const [computer, setComputer] = useState<ComputerStatus | null>(null);
@@ -82,6 +86,7 @@ export function useComputerState({
   );
   const ownAnswers = useRef(new Map<string, number>());
   const [screen, setScreen] = useState<Screen>({ url: null });
+  const screenBotId = screen.botId;
   const screenRef = useRef(screen);
   // A caller holding only a URL shows a cached screen or none; the shown URL keeps its sign-in.
   // No URL leaves the owner as it was.
@@ -141,6 +146,9 @@ export function useComputerState({
   const [shownScreen, setShownScreen] = useState<{ botId?: string; url: string | null }>({
     url: null,
   });
+  const activeFrameKey = screen.singleUseSignIn
+    ? `${frameBotId ?? ""}:${screenFrameKey}:${screenUrl}`
+    : `${frameBotId ?? ""}:${screenFrameKey}:${screenGeneration}`;
   if (shownScreen.url !== screenUrl || shownScreen.botId !== frameBotId) {
     const before = embeddableScreenUrl(shownScreen.url);
     const after = embeddableScreenUrl(screenUrl);
@@ -151,11 +159,7 @@ export function useComputerState({
       proxiedScreenCapability(before) !== null &&
       proxiedScreenCapability(after) !== null;
     // A frame that never connected shows nothing, so an earlier held frame stays instead.
-    setHeldScreen(
-      replaced
-        ? (heldScreen ?? { url: before!, key: `${screenFrameKey}:${screenGeneration}` })
-        : null,
-    );
+    setHeldScreen(replaced ? (heldScreen ?? { url: before!, key: activeFrameKey }) : null);
     if (replaced) setScreenGeneration((generation) => generation + 1);
     setShownScreen({ botId: frameBotId, url: screenUrl });
   }
@@ -375,21 +379,21 @@ export function useComputerState({
   }, [screenFrame, screenUrl]);
   useEffect(() => {
     // Each single-use frame is keyed by its URL, so it loads exactly one sign-in.
-    const { url: frameUrl, singleUseSignIn } = screenRef.current;
+    const { url: frameUrl, singleUseSignIn, botId: frameBot } = screenRef.current;
     if (!screenFrame || !frameUrl || !singleUseSignIn) return;
     liveSingleUseUrl.current = frameUrl;
     return () => {
       if (liveSingleUseUrl.current === frameUrl) liveSingleUseUrl.current = null;
-      // A frame replaced by a fresh sign-in leaves that one alone.
-      if (screenRef.current.url !== frameUrl) return;
-      setScreenUrl(null);
+      // A frame replaced by a fresh sign-in or another bot switch leaves that one alone.
+      if (screenRef.current.url !== frameUrl || screenRef.current.botId !== frameBot) return;
+      setScreenUrl(null, frameBot);
       if (screenErrorShown.current) {
         screenAwaitsRetry.current = true;
         return;
       }
       // Another frame may still show this computer, such as the panel once the overlay closes.
       const botId = computerBotIdRef.current;
-      if (botId && computerVisible.current) {
+      if (botId && (!frameBot || botId === frameBot) && computerVisible.current) {
         setScreenUrlLoadedBotId(null);
         void refreshComputerScreen(botId);
       }
@@ -407,12 +411,30 @@ export function useComputerState({
   useEventListener(viewport, "scroll", syncViewport);
   const screenRequest = useRef(0);
   const computerVisible = useRef(false);
-  // The bot panel shows the screen too; only the full window keeps the computer awake.
-  computerVisible.current = computerOpen || panel === "settings";
+  // The bot panel and the docked screen show the screen too; only the full window and a docked
+  // take-over keep the computer awake.
+  computerVisible.current = computerOpen || panel === "settings" || (docked && Boolean(activeId));
   computerOpenRef.current = computerOpen;
-  computerBotIdRef.current = computerBotId ?? activeId;
+  computerBotIdRef.current = frameBotId;
+  useEffect(() => {
+    if (computerOpen || !docked || panel === "settings" || !activeId) return;
+    if (computerRef.current?.botId !== activeId || computerRef.current.state !== "running") return;
+    if (screenUrlLoadedBotId === activeId || screenAwaitsRetry.current || screenErrorShown.current)
+      return;
+    if (screenRef.current.botId === activeId && screenRef.current.url) return;
+    void bestEffort("refresh the docked computer screen", refreshComputerScreen(activeId));
+  }, [
+    panel,
+    docked,
+    activeId,
+    computerOpen,
+    computer?.botId,
+    computer?.state,
+    screenUrlLoadedBotId,
+  ]);
 
   function cacheComputerFor(botId: string, patch: Partial<CachedComputer>) {
+    if (patch.computer?.botId && patch.computer.botId !== botId) return;
     const cache = computerCacheRef.current;
     const prev = cache.get(botId) ?? { computer: null, screenUrl: null };
     // Re-inserting on every update keeps Map iteration order as least-recently-used first,
@@ -437,15 +459,14 @@ export function useComputerState({
     screenRequest.current += 1;
     screenAwaitsRetry.current = false;
     setScreenUrlLoadedBotId(null);
+    setHeldScreen(null);
     setComputerError(null);
     setComputerErrorFromScreen(false);
     const cached = computerCacheRef.current.get(botId);
-    if (cached) {
-      setScreenUrl(cached.screenUrl, botId);
-      commitComputer(cached.computer);
-    } else {
-      setScreenUrl(null, botId);
-    }
+    // The cache is keyed by bot, so its screen is this bot's even before a status is cached. An
+    // uncached bot clears both, so the previous bot's status never stands in for it.
+    setScreenUrl(cached?.screenUrl ?? null, botId);
+    commitComputer(cached?.computer?.botId === botId ? cached.computer : null);
   }
 
   async function refreshComputerScreen(id: string, request?: number) {
@@ -469,6 +490,7 @@ export function useComputerState({
           // A failed single-use screen waits for Retry, and a connected one keeps the sign-in it
           // holds while the server still names the same screen.
           if (
+            current.botId === id &&
             answer.singleUseSignIn &&
             (screenAwaitsRetry.current ||
               (current.url === liveSingleUseUrl.current &&
@@ -584,6 +606,7 @@ export function useComputerState({
     booting,
     bootsInFlight,
     screenUrl,
+    screenBotId,
     setScreenUrl,
     screenUrlLoadedBotId,
     setScreenUrlLoadedBotId,
@@ -599,10 +622,9 @@ export function useComputerState({
     computerErrorFromScreen,
     setComputerErrorFromScreen,
     setScreenFrame,
-    // A fresh single-use sign-in may change only the URL fragment, which would not reload the frame.
-    screenFrameKey: screen.singleUseSignIn
-      ? `${screenFrameKey}:${screenUrl}`
-      : `${screenFrameKey}:${screenGeneration}`,
+    // Keyed by the shown bot so a bot switch always remounts the frame; a fresh single-use sign-in
+    // may change only the URL fragment.
+    screenFrameKey: activeFrameKey,
     heldScreen,
     screenLoadError,
     setScreenLoadError,

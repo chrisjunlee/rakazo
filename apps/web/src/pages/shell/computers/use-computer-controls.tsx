@@ -1,6 +1,13 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { Bot, ComputerReleaseReason, Me, Run, ThreadSnapshot } from "@rakazo/contracts";
+import type {
+  Bot,
+  ComputerReleaseReason,
+  ComputerStatus,
+  Me,
+  Run,
+  ThreadSnapshot,
+} from "@rakazo/contracts";
 import { COMPUTER_BUSY_ERROR, isComputerAllowanceUsed } from "@rakazo/contracts";
 import {
   COMPUTER_CONTROL_HEARTBEAT_MS,
@@ -26,7 +33,26 @@ import {
 import { errorText } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { Panel } from "../right-panel-state";
+import { resolveOwnedComputerScreen } from "./computer-view";
 import type { ComputerState } from "./use-computer";
+
+function cachedComputerTarget(
+  botId: string,
+  live: { computer: ComputerStatus | null; screenUrl: string | null; screenBotId?: string },
+  cached: { computer: ComputerStatus | null; screenUrl: string | null } | undefined,
+) {
+  if (live.computer?.botId === botId) {
+    return {
+      computer: live.computer,
+      screenUrl:
+        live.screenBotId === undefined || live.screenBotId === botId ? live.screenUrl : null,
+    };
+  }
+  return {
+    computer: cached?.computer?.botId === botId ? cached.computer : null,
+    screenUrl: cached?.screenUrl ?? null,
+  };
+}
 
 /** Booting, opening, taking over and releasing the computer, and what its views show. */
 export function useComputerControls({
@@ -34,6 +60,7 @@ export function useComputerControls({
   state,
   panel,
   active,
+  docked = false,
   bots,
   botsRef,
   activeBotId,
@@ -49,6 +76,7 @@ export function useComputerControls({
   state: ComputerState;
   panel: Panel;
   active: Bot | undefined;
+  docked?: boolean;
   bots: Bot[];
   botsRef: RefObject<Bot[]>;
   activeBotId: RefObject<string | undefined>;
@@ -74,6 +102,7 @@ export function useComputerControls({
     booting,
     bootsInFlight,
     screenUrl,
+    screenBotId,
     setScreenUrl,
     screenUrlLoadedBotId,
     setScreenUrlLoadedBotId,
@@ -111,14 +140,20 @@ export function useComputerControls({
     // The recovery hint shows in the bot panel; leaving it lets the hint go.
     if (panel !== "settings") releaseComputerRecovery();
   }, [panel, releaseComputerRecovery]);
+  const effectiveOverlayBotId =
+    active?.id && (!computerOpen || computerBotId === active.id) ? active.id : computerBotId;
   const computerBot =
-    (computerBotId ? bots.find((bot) => bot.id === computerBotId) : undefined) ?? active;
+    (effectiveOverlayBotId ? bots.find((bot) => bot.id === effectiveOverlayBotId) : undefined) ??
+    active;
   useEffect(() => {
     setScreenLoadError(null);
   }, [computerBot?.id, screenUrl]);
   const computerBootEpoch = useRef(0);
   const [refusedBootBotId, setRefusedBootBotId] = useState<string | null>(null);
   const controlRequests = useRef(new Set<string>());
+  const [takingControlBotIds, setTakingControlBotIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
 
   async function bootComputer({
     botId: targetBotId,
@@ -130,16 +165,26 @@ export function useComputerControls({
     force?: boolean;
   }) {
     if (takeControl && controlRequests.current.has(targetBotId)) return;
-    if (takeControl) controlRequests.current.add(targetBotId);
+    if (takeControl) {
+      controlRequests.current.add(targetBotId);
+      setTakingControlBotIds((prev) => {
+        if (prev.has(targetBotId)) return prev;
+        const next = new Set(prev);
+        next.add(targetBotId);
+        return next;
+      });
+    }
     setScreenUrlLoadedBotId(null);
     screenAwaitsRetry.current = false;
     const epoch = ++computerBootEpoch.current;
     const stillThisBoot = () => computerBootEpoch.current === epoch;
     const stillThisBot = () =>
       computerBotIdRef.current === targetBotId || activeBotId.current === targetBotId;
-    const cached = computerCacheRef.current.get(targetBotId);
-    const targetComputer = computer?.botId === targetBotId ? computer : (cached?.computer ?? null);
-    const targetScreen = computer?.botId === targetBotId ? screenUrl : (cached?.screenUrl ?? null);
+    const { computer: targetComputer, screenUrl: targetScreen } = cachedComputerTarget(
+      targetBotId,
+      { computer, screenUrl, screenBotId },
+      computerCacheRef.current.get(targetBotId),
+    );
     const needsBoot = force || targetComputer?.state !== "running" || !targetScreen;
     if (needsBoot) setBootingBotId(targetBotId);
     setComputerError(null);
@@ -190,7 +235,15 @@ export function useComputerControls({
       setComputerErrorFromScreen(false);
       throw error;
     } finally {
-      if (takeControl) controlRequests.current.delete(targetBotId);
+      if (takeControl) {
+        controlRequests.current.delete(targetBotId);
+        setTakingControlBotIds((prev) => {
+          if (!prev.has(targetBotId)) return prev;
+          const next = new Set(prev);
+          next.delete(targetBotId);
+          return next;
+        });
+      }
       if (stillThisBoot()) setBootingBotId(null);
     }
   }
@@ -250,6 +303,7 @@ export function useComputerControls({
   }
 
   useEffect(() => {
+    wakeRequest.current = null;
     setComputerOpen(false);
     setComputerError(null);
     setComputerErrorFromScreen(false);
@@ -275,15 +329,26 @@ export function useComputerControls({
     }
   }, [computer?.busyBotName]);
 
-  // Opening the computer while its bot was running was refused as busy; boot it once the run
-  // ends, or the open window is left on a stopped computer with nothing to press.
+  // The bot whose computer was asked to wake in place and has not started yet.
+  const wakeRequest = useRef<string | null>(null);
+  const previousPanel = useRef(panel);
+  useEffect(() => {
+    // Closing the bot panel drops its pending wake.
+    if (previousPanel.current === "settings" && panel !== "settings") wakeRequest.current = null;
+    previousPanel.current = panel;
+  }, [panel]);
+
+  // Opening or waking the computer while its bot was running was refused as busy; boot it once
+  // the run ends, or the screen is left on a stopped computer the user already asked to start.
   const computerBlockedByRun = computerBusyWithRun(computer, runStatus);
   useEffect(() => {
     if (computerBlockedByRun) return;
     const botId = computer?.botId;
-    if (!botId || !computerOpenRef.current || computerBotIdRef.current !== botId) return;
-    if (activeBotId.current !== botId) return;
+    const woken = wakeRequest.current === botId;
+    if (!botId || (!computerOpenRef.current && !woken)) return;
+    if (computerBotIdRef.current !== botId || activeBotId.current !== botId) return;
     if (computer.state !== "stopped" && computer.state !== "suspended") return;
+    wakeRequest.current = null;
     void bootComputer({
       botId,
       takeControl: false,
@@ -304,9 +369,21 @@ export function useComputerControls({
   });
 
   const hasControl = userHoldsComputerControl(computer, computerBot?.id);
+  // Local change (BondBot, 2026-11-23): control taken from an in-place view (the docked screen or
+  // the side panel preview), which never opens the full window. It keeps the same check-ins and
+  // hand-back as the window does, and releases when that in-place view closes.
+  const [dockedControlBotId, setDockedControlBotId] = useState<string | null>(null);
+  const panelOpen = panel === "settings";
+  useEffect(() => {
+    if (!docked && !panelOpen) setDockedControlBotId(null);
+  }, [docked, panelOpen]);
+  const dockedControl = Boolean(
+    (docked || panelOpen) && hasControl && dockedControlBotId === computerBot?.id,
+  );
   useEffect(() => {
     const heartbeatBotId = computerBot?.id ?? active?.id;
-    if (!computerOpen || !heartbeatBotId || computer?.state !== "running") return;
+    if ((!computerOpen && !dockedControl) || !heartbeatBotId || computer?.state !== "running")
+      return;
     // Only a visible page checks in: a forgotten tab neither keeps the computer awake nor holds
     // control, which lapses about a minute and a half after it was hidden.
     const ping = () => {
@@ -326,12 +403,12 @@ export function useComputerControls({
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", ping);
     };
-  }, [computerOpen, computerBot?.id, active?.id, computer?.state, hasControl]);
+  }, [computerOpen, dockedControl, computerBot?.id, active?.id, computer?.state, hasControl]);
 
   // Control ends with the screen: closing it, switching chats, or leaving the page hands it back.
   // The server tells the holder their lease, from Take control or teaching alike; the hand back
   // names it, so a late one from an old page never ends newer control.
-  const heldBotId = hasControl && computerOpen ? computerBot?.id : undefined;
+  const heldBotId = hasControl && (computerOpen || dockedControl) ? computerBot?.id : undefined;
   const heldLeaseId = heldBotId ? computer?.controlLeaseId : undefined;
   const handBack = (botId: string, leaseId: string) =>
     void rpc.computer
@@ -352,21 +429,23 @@ export function useComputerControls({
       ? computer.botId
       : undefined;
   useEffect(() => {
-    if (!controlBotNeedsRead || !computerOpen) return;
+    if (!controlBotNeedsRead || (!computerOpen && !dockedControl)) return;
     void refreshComputerFor(controlBotNeedsRead, false).catch(() => undefined);
-  }, [controlBotNeedsRead, computerOpen]);
+  }, [controlBotNeedsRead, computerOpen, dockedControl]);
 
   /** Open the computer view. Only an explicit Take control asks for the lease. */
-  async function openComputer(botId?: string, takeControl = false) {
+  async function openComputer(botId?: string, takeControl = false, inPlace = false) {
     const id = botId ?? active?.id;
     if (!id) return false;
     const bot = botsRef.current.find((candidate) => candidate.id === id);
     if (!bot) return false;
     computerBotIdRef.current = id;
     setComputerBotId(id);
-    const cached = computerCacheRef.current.get(id);
-    const targetComputer = computer?.botId === id ? computer : (cached?.computer ?? null);
-    const targetScreen = computer?.botId === id ? screenUrl : (cached?.screenUrl ?? null);
+    const { computer: targetComputer, screenUrl: targetScreen } = cachedComputerTarget(
+      id,
+      { computer, screenUrl, screenBotId },
+      computerCacheRef.current.get(id),
+    );
     if (computer?.botId !== id) {
       setScreenUrlLoadedBotId(null);
       commitComputer(targetComputer);
@@ -374,21 +453,27 @@ export function useComputerControls({
     }
     // Reopening during a boot shows it; a second boot would be refused as busy.
     const bootInFlight = bootsInFlight.current.has(id) || targetComputer?.state === "booting";
-    setComputerOpen(true);
-    computerOpenRef.current = true;
-    computerVisible.current = true;
+    // The docked screen wakes the computer where it is, without opening the full window.
+    if (!inPlace) {
+      setComputerOpen(true);
+      computerOpenRef.current = true;
+      computerVisible.current = true;
+    }
     if (bootInFlight && !takeControl) {
       // An external boot may have finished since this snapshot was cached.
       if (!bootsInFlight.current.has(id)) await refreshComputerFor(id).catch(() => undefined);
       return true;
     }
     const needsTakeover = takeControl && !userHoldsComputerControl(targetComputer, id);
+    // A wake refused while the bot runs is retried when the run ends, as for the open window.
+    if (inPlace && !takeControl) wakeRequest.current = id;
     try {
       await bootComputer({
         botId: id,
         takeControl: needsTakeover,
         force: targetComputer?.state !== "running",
       });
+      if (wakeRequest.current === id) wakeRequest.current = null;
       return true;
     } catch {
       // computerError already set in bootComputer
@@ -401,9 +486,46 @@ export function useComputerControls({
     void openComputerRef.current(botId, takeControl);
   }, []);
 
+  /**
+   * Local change (BondBot, 2026-11-21): one press brings the docked screen back in place. A computer
+   * that is not running boots; a running one reconnects its screen. Never opens the full window.
+   */
+  async function refreshDockedComputer() {
+    const id = active?.id;
+    if (!id) return;
+    const current = computerRef.current;
+    if (current?.botId !== id || current.state !== "running") {
+      await openComputer(id, false, true);
+      return;
+    }
+    setScreenLoadError(null);
+    setScreenUrlLoadedBotId(null);
+    screenAwaitsRetry.current = false;
+    resetScreenReconnect();
+    setComputerError(null);
+    setComputerErrorFromScreen(false);
+    await bestEffort("refresh the computer screen", refreshComputerScreen(id));
+  }
+
+  /** Local change: one tap on the docked screen takes control of it, without opening the window. */
+  async function takeDockedControl() {
+    const id = active?.id;
+    if (!id) return false;
+    return takeInPlaceControl(id);
+  }
+
+  /** Takes control of `botId` directly inside its inline preview or docked view. */
+  async function takeInPlaceControl(botId: string) {
+    setDockedControlBotId(botId);
+    const ok = await openComputer(botId, true, true);
+    if (!ok) setDockedControlBotId(null);
+    return ok;
+  }
+
   async function releaseComputer(reason?: ComputerReleaseReason) {
     const botId = computerBotIdRef.current ?? activeBotId.current;
     if (!botId) return;
+    setDockedControlBotId(null);
     // Hand back and I'm done end whatever control this person holds on the bot's screen. Nothing
     // changes here until the server answers; the screen then follows its state.
     try {
@@ -460,8 +582,11 @@ export function useComputerControls({
     [],
   );
 
-  const embeddedScreenUrl = embeddableScreenUrl(screenUrl);
-  const running = computer?.state === "running";
+  // Status and screen only ever describe the bot being drawn.
+  const { computer: ownedComputer, embeddedScreenUrl } = computerBot?.id
+    ? resolveOwnedComputerScreen(computerBot.id, computer, embeddableScreenUrl(screenUrl))
+    : { computer, embeddedScreenUrl: embeddableScreenUrl(screenUrl) };
+  const running = ownedComputer?.state === "running";
   const frameError = running && !booting ? screenLoadError : null;
   const hideScreenReadError =
     computerErrorFromScreen && (!running || booting || Boolean(embeddedScreenUrl));
@@ -469,8 +594,8 @@ export function useComputerControls({
     Boolean(frameError) ||
     Boolean(computerError && !hideScreenReadError && computerErrorFromScreen) ||
     screenMissing({
-      state: computer?.state,
-      runsOnUserMachine: runsOnUserMachine(computer),
+      state: ownedComputer?.state,
+      runsOnUserMachine: runsOnUserMachine(ownedComputer),
       booting,
       screenUrlLoaded: Boolean(computerBot?.id && screenUrlLoadedBotId === computerBot.id),
       embeddedUrl: embeddedScreenUrl,
@@ -481,13 +606,67 @@ export function useComputerControls({
       : (frameError ??
         (screenFailure
           ? t`Could not connect to the computer screen`
-          : !booting && computer?.state === "error"
+          : !booting && ownedComputer?.state === "error"
             ? t`Computer failed to boot`
             : null));
   // Retrying cannot help once the hours are spent; only a plan change can.
-  const allowanceUsed = computer?.state !== "running" && isComputerAllowanceUsed(computerFailure);
+  const allowanceUsed =
+    ownedComputer?.state !== "running" && isComputerAllowanceUsed(computerFailure);
+  // A docked screen that lost its connection while the phone was asleep reconnects by itself when
+  // the app returns, the network comes back, or on a short backoff, instead of waiting for Retry.
+  // Only a RUNNING computer is retried; a stopped one is never woken.
+  const autoReconnectBotId = computerBot?.id;
+  const autoReconnectWanted =
+    Boolean(computerFailure) && !allowanceUsed && ownedComputer?.state === "running";
+  // Counts across the error clearing and returning on each attempt, so a dead server cannot loop;
+  // the app coming back to the foreground or the network returning starts it over.
+  const autoReconnectAttempts = useRef({ botId: autoReconnectBotId, count: 0 });
+  if (autoReconnectAttempts.current.botId !== autoReconnectBotId) {
+    autoReconnectAttempts.current = { botId: autoReconnectBotId, count: 0 };
+  }
+  const [autoReconnectTick, setAutoReconnectTick] = useState(0);
+  const retryDockedComputer = () => {
+    if (document.visibilityState !== "visible" || !docked) return;
+    bestEffort("computer.autoReconnect", refreshDockedComputer());
+  };
+  const autoReconnectDelay =
+    autoReconnectWanted && autoReconnectBotId && autoReconnectAttempts.current.count < 5
+      ? 2_000 * 2 ** autoReconnectAttempts.current.count
+      : null;
+  useTimeout(
+    () => {
+      autoReconnectAttempts.current.count += 1;
+      setAutoReconnectTick((tick) => tick + 1);
+      retryDockedComputer();
+    },
+    autoReconnectDelay,
+    `${autoReconnectBotId ?? ""}:${autoReconnectTick}`,
+  );
+  const resumeAutoReconnect = () => {
+    if (!autoReconnectWanted || !autoReconnectBotId || document.visibilityState !== "visible") {
+      return;
+    }
+    autoReconnectAttempts.current.count = 0;
+    setAutoReconnectTick((tick) => tick + 1);
+    retryDockedComputer();
+  };
+  useEventListener(
+    autoReconnectWanted && autoReconnectBotId ? document : null,
+    "visibilitychange",
+    resumeAutoReconnect,
+  );
+  useEventListener(
+    autoReconnectWanted && autoReconnectBotId ? window : null,
+    "online",
+    resumeAutoReconnect,
+  );
+  useEventListener(
+    autoReconnectWanted && autoReconnectBotId ? window : null,
+    "pageshow",
+    resumeAutoReconnect,
+  );
   const busyBotName =
-    !running && refusedBootBotId === computer?.botId ? computer?.busyBotName : null;
+    !running && refusedBootBotId === ownedComputer?.botId ? ownedComputer?.busyBotName : null;
   const computerScreenError = computerFailure ? (
     <div role="alert" className="flex flex-col items-center gap-3 px-6 text-center text-body">
       {screenFailure ? (
@@ -512,7 +691,7 @@ export function useComputerControls({
             // background screen reads clear only their own error.
             screenAwaitsRetry.current = false;
             resetScreenReconnect();
-            if (computer?.state === "running") {
+            if (ownedComputer?.state === "running") {
               setComputerError(null);
               setComputerErrorFromScreen(false);
               void refreshComputerScreen(computerBot.id);
@@ -534,11 +713,11 @@ export function useComputerControls({
       {computerBot &&
       // A screen that will not load on a running computer offers Recover, never a Reset that
       // wipes unsaved work; a failed computer offers whichever repair it has.
-      ((screenFailure && computer?.state === "running" && computer.canUpdate) ||
-        (computer?.state === "error" && !allowanceUsed)) ? (
+      ((screenFailure && ownedComputer?.state === "running" && ownedComputer.canUpdate) ||
+        (ownedComputer?.state === "error" && !allowanceUsed)) ? (
         <ComputerMaintenanceActions
           botId={computerBot.id}
-          computer={computer}
+          computer={ownedComputer}
           onChanged={async () => {
             await refreshComputerFor(computerBot.id);
           }}
@@ -552,7 +731,7 @@ export function useComputerControls({
   ) : null;
   // Booting shows inline with the screen's own Close; leaving it lets the boot finish.
   const computerBooting =
-    booting || computer?.state === "booting" ? (
+    booting || ownedComputer?.state === "booting" ? (
       <span className="flex flex-col items-center gap-3">
         <Spinner aria-hidden className="size-5 motion-reduce:animate-none" />
         {t`Booting live desktop…`}
@@ -560,8 +739,8 @@ export function useComputerControls({
     ) : null;
   const computerPreviewScreen =
     !computerOpen &&
-    !runsOnUserMachine(computer) &&
-    computer?.state === "running" &&
+    !runsOnUserMachine(ownedComputer) &&
+    ownedComputer?.state === "running" &&
     Boolean(embeddedScreenUrl) &&
     !computerScreenError;
   const showingRecoveryHint =
@@ -570,11 +749,14 @@ export function useComputerControls({
     !computerPreviewScreen &&
     !computerScreenError &&
     showComputerRecoveryHint;
+  const takingControl = Boolean(computerBot?.id && takingControlBotIds.has(computerBot.id));
   /** The screen as both the bot panel and the full-screen computer show it. */
   const screenProps = {
     computer,
     booting,
+    takingControl,
     embeddedScreenUrl,
+    screenBotId,
     screenFrameKey: state.screenFrameKey,
     heldScreen: state.heldScreen,
     screenFrameRef: state.setScreenFrame,
@@ -587,11 +769,16 @@ export function useComputerControls({
       ...screenProps,
       bot,
       computerOpen,
+      hasControl: hasControl && computerBot?.id === bot.id,
+      takingControl: takingControlBotIds.has(bot.id),
       embeddedScreenUrl: panel === "settings" ? embeddedScreenUrl : null,
       showingRecoveryHint,
       showComputerRecoveryHint,
       onRecoveryDismissed: releaseComputerRecovery,
+      onWake: () => void refreshDockedComputer(),
       onOpen: () => void openComputer(),
+      onTakeControl: () => void takeInPlaceControl(bot.id),
+      onRelease: () => void releaseComputer(),
       cleaningUpDisk,
       onCleanUpDisk: () => cleanUpDisk(bot.id),
       onDismissDiskWarning: () => void dismissDiskWarning(bot.id),
@@ -601,6 +788,8 @@ export function useComputerControls({
   return {
     computerBot,
     openComputer,
+    refreshDockedComputer,
+    takeDockedControl,
     onOpenComputer,
     onReleaseComputer,
     releaseComputer,
@@ -611,6 +800,7 @@ export function useComputerControls({
     showingRecoveryHint,
     embeddedScreenUrl,
     hasControl,
+    takingControl,
     computerScreenError,
     computerBooting,
     screenProps,

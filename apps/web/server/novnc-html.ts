@@ -134,9 +134,17 @@ export function injectNovncStorageShim(
 ) {
   // The app shows the screen's state itself, and noVNC's status bar names the provider's host.
   // Its side panel only has controls to offer while the user has control.
-  const chrome = `<style>#noVNC_status{display:none!important}${
-    viewOnly ? "#noVNC_control_bar_anchor{display:none!important}" : ""
-  }</style>`;
+  // Local addition: a see-through page when the app draws a backdrop behind the scaled screen.
+  const seeThrough =
+    ".rakazo-see-through,.rakazo-see-through body,.rakazo-see-through #screen,.rakazo-see-through #noVNC_container,.rakazo-see-through div:has(>canvas){background:transparent!important}";
+  // High-contrast 32px white+black pointer with an emerald control dot when the user holds control,
+  // overriding noVNC's tiny/dark X11 bitmap cursors without blocking hardware cursor compositing.
+  const controlCursorSvg =
+    "%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M3 2L3 24L8.8 18.4L13.2 27.2L16.8 25.4L12.4 16.6L20.5 16.6Z' fill='%23ffffff' stroke='%2309090b' stroke-width='2.2' stroke-linejoin='round'/%3E%3Ccircle cx='22' cy='23' r='4.5' fill='%2310b981' stroke='%2309090b' stroke-width='1.5'/%3E%3C/svg%3E";
+  const controlStyle = viewOnly
+    ? "#noVNC_control_bar_anchor{display:none!important}"
+    : `#screen,#screen *,#noVNC_container,#noVNC_container *,canvas{cursor:url("data:image/svg+xml,${controlCursorSvg}") 3 2,auto!important}@keyframes rkClickPulse{from{opacity:.95;transform:translate(-50%,-50%) scale(.4)}to{opacity:0;transform:translate(-50%,-50%) scale(1.7)}}.rk-click-ring{position:fixed;left:0;top:0;width:26px;height:26px;border-radius:9999px;border:2px solid #34d399;box-shadow:0 0 8px rgba(52,211,153,.75);pointer-events:none;z-index:2147483001;animation:rkClickPulse 280ms ease-out forwards}`;
+  const chrome = `<style>#noVNC_status{display:none!important}${seeThrough}${controlStyle}</style>`;
   const shim = `${chrome}<script>
 (() => {
   const memoryStorage = () => {
@@ -167,17 +175,17 @@ export function injectNovncStorageShim(
       window.ReactNativeWebView?.postMessage(JSON.stringify({ rakazoScreen }));
     } catch {}
   };
-  // A reconnected screen takes the keyboard back when the app asks; nothing else is accepted.
+  // A reconnected screen takes the keyboard back when the app asks, and the page turns see-through
+  // when the app draws a backdrop; nothing else is accepted.
   window.addEventListener("message", (event) => {
     const data = event.data;
-    if (
-      event.source !== window.parent ||
-      !data ||
-      typeof data !== "object" ||
-      Object.keys(data).length !== 1 ||
-      data.rakazoScreenFocus !== true
-    )
+    if (event.source !== window.parent || !data || typeof data !== "object" || Object.keys(data).length !== 1)
       return;
+    if (typeof data.rakazoScreenBackdrop === "boolean") {
+      document.documentElement.classList.toggle("rakazo-see-through", data.rakazoScreenBackdrop);
+      return;
+    }
+    if (data.rakazoScreenFocus !== true) return;
     const canvas = canvasOf();
     try {
       canvas?.focus();
@@ -269,6 +277,94 @@ export function injectNovncStorageShim(
       subtree: true,
     });
   };
+  // Local addition: a tiny LIVE / fps badge, so a frozen picture is never mistaken for a live screen.
+  try {
+    const NativeWebSocket = window.WebSocket;
+    let current = null;
+    let everOpen = false;
+    const frames = [];
+    let queued = false;
+    if (NativeWebSocket) {
+      // noVNC checks the prototype of the socket it is given, so hand back a genuine WebSocket (no subclass).
+      const Tracked = function (...args) {
+        const ws = new NativeWebSocket(...args);
+        current = ws;
+        ws.addEventListener("open", () => { if (current === ws) everOpen = true; });
+        return ws;
+      };
+      Tracked.prototype = NativeWebSocket.prototype;
+      for (const key of ["CONNECTING", "OPEN", "CLOSING", "CLOSED"]) Tracked[key] = NativeWebSocket[key];
+      window.WebSocket = Tracked;
+    }
+    const proto = window.CanvasRenderingContext2D && window.CanvasRenderingContext2D.prototype;
+    if (proto) {
+      for (const name of ["drawImage", "putImageData"]) {
+        const original = proto[name];
+        if (typeof original !== "function") continue;
+        proto[name] = function (...args) {
+          try {
+            if (!document.hidden && !queued && this.canvas && this.canvas.isConnected) {
+              queued = true;
+              requestAnimationFrame(() => { queued = false; frames.push(performance.now()); });
+            }
+          } catch {}
+          return original.apply(this, args);
+        };
+      }
+    }
+    const initBadge = () => {
+      const el = document.createElement("div");
+      const dot = document.createElement("span");
+      const label = document.createElement("span");
+      el.setAttribute("data-rakazo-live-badge", "");
+      el.style.cssText = "position:fixed;right:8px;bottom:8px;z-index:2147483000;display:flex;align-items:center;gap:5px;padding:2px 8px 2px 6px;border-radius:999px;background:rgba(0,0,0,.62);color:#e5e7eb;font:10px/12px ui-monospace,Menlo,Consolas,monospace;pointer-events:none;user-select:none;white-space:nowrap";
+      dot.style.cssText = "width:6px;height:6px;border-radius:50%;background:#22c55e";
+      el.append(dot, label);
+      document.body.appendChild(el);
+      // The app's screen backdrop moves with the screen's frame rate.
+      let sentFps = -1;
+      const paint = () => {
+        if (document.hidden) return;
+        const now = performance.now();
+        while (frames.length && now - frames[0] > 1000) frames.shift();
+        const root = document.documentElement;
+        const retrying = root.classList.contains("noVNC_reconnecting") || root.classList.contains("noVNC_connecting");
+        let color = "#22c55e";
+        let text;
+        const live = current !== null && current.readyState === 1;
+        const fps = live ? frames.length : 0;
+        if (fps !== sentFps) {
+          sentFps = fps;
+          try { window.parent.postMessage({ rakazoScreenFps: fps }, "*"); } catch {}
+        }
+        if (live) text = (${viewOnly} ? "LIVE " : "IN CONTROL · ") + frames.length + " fps";
+        else if (current === null || current.readyState === 0 || retrying) { color = "#f59e0b"; text = everOpen ? "RECONNECTING" : "CONNECTING"; }
+        else { color = "#ef4444"; text = "OFFLINE"; }
+        dot.style.background = color;
+        label.textContent = text;
+      };
+      paint();
+      setInterval(paint, 500);${
+        viewOnly
+          ? ""
+          : `
+      el.style.border = "1px solid rgba(52,211,153,0.45)";
+      document.addEventListener("pointerdown", (event) => {
+        if (event.pointerType === "touch") return;
+        const target = event.target;
+        if (!(target instanceof Element) || !target.closest("#screen, #noVNC_container, canvas")) return;
+        const ring = document.createElement("span");
+        ring.className = "rk-click-ring";
+        ring.style.left = event.clientX + "px";
+        ring.style.top = event.clientY + "px";
+        document.body.appendChild(ring);
+        setTimeout(() => ring.remove(), 300);
+      }, true);`
+      }
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initBadge);
+    else initBadge();
+  } catch {}
   report("loading");
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", observe);
   else observe();

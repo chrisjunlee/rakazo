@@ -2,12 +2,15 @@
 
 import { i18n } from "@lingui/core";
 import type { Bot, ComputerStatus } from "@rakazo/contracts";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+vi.mock("@lingui/react/macro", () => ({
+  Trans: ({ children }: { children: ReactNode }) => children,
+}));
 vi.mock("@rakazo/ui-web", () => ({
   BotAvatar: () => null,
   Button: ({
@@ -63,7 +66,14 @@ function computer(state: ComputerStatus["state"]): ComputerStatus {
 async function render(
   state: ComputerStatus["state"],
   onStart = vi.fn(),
-  options: { hasControl?: boolean; shared?: boolean; error?: string; ownMachine?: boolean } = {},
+  options: {
+    hasControl?: boolean;
+    takingControl?: boolean;
+    shared?: boolean;
+    error?: string;
+    ownMachine?: boolean;
+    embeddedScreenUrl?: string | null;
+  } = {},
 ) {
   await act(async () => {
     root.render(
@@ -81,8 +91,9 @@ async function render(
         composerRunning={false}
         sending={false}
         booting={false}
+        takingControl={options.takingControl ?? false}
         sendError={null}
-        embeddedScreenUrl={null}
+        embeddedScreenUrl={options.embeddedScreenUrl ?? null}
         screenFrameRef={() => undefined}
         computerScreenError={options.error ?? null}
         computerBooting={null}
@@ -156,6 +167,27 @@ it("offers to save a screenshot of a running computer, whatever its frame is doi
   expect(save()).toBeNull();
   await render("stopped");
   expect(save()).toBeNull();
+});
+
+it("shows clear control transfer and active control indicators", async () => {
+  await render("running", vi.fn(), {
+    takingControl: true,
+    embeddedScreenUrl: "https://screen.example.test/",
+  });
+  expect(
+    container.querySelector('[data-testid="computer-overlay-taking-control"]')?.textContent,
+  ).toContain("Taking control…");
+  await render("running", vi.fn(), {
+    hasControl: true,
+    embeddedScreenUrl: "https://screen.example.test/",
+  });
+  expect(
+    container.querySelector('[data-testid="computer-overlay-control-status"]')?.textContent,
+  ).toContain("You're in control");
+  expect(container.querySelector('[data-testid="computer-overlay-control-ring"]')).not.toBeNull();
+  expect(
+    container.querySelector('[data-testid="computer-overlay-control-badge"]')?.textContent,
+  ).toContain("You're in control");
 });
 
 it("offers no screenshot of the user's own machine, which has no screen in the app", async () => {

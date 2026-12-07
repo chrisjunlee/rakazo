@@ -67,8 +67,12 @@ describe("noVNC storage shim gate", () => {
     const control = injectNovncStorageShim("<head>");
     expect(view).toContain("#noVNC_status{display:none!important}");
     expect(view).toContain("#noVNC_control_bar_anchor{display:none!important}");
+    expect(view).not.toContain("rk-click-ring");
     expect(control).toContain("#noVNC_status{display:none!important}");
     expect(control).not.toContain("noVNC_control_bar_anchor");
+    expect(control).toContain("data:image/svg+xml");
+    expect(control).toContain("rk-click-ring");
+    expect(control).toContain("IN CONTROL");
   });
 
   it("adds the clipboard bridge only to the interactive stock viewer", () => {
@@ -409,7 +413,10 @@ describe("noVNC frame state report", () => {
       textContent: "",
     };
     const root = {
-      classList: { contains: (name: string) => classes.has(name) },
+      classList: {
+        contains: (name: string) => classes.has(name),
+        toggle: (name: string, on: boolean) => (on ? classes.add(name) : classes.delete(name)),
+      },
       getAttribute: (name: string) => attributes.get(name) ?? null,
     };
     const listeners: Record<string, () => void> = {};
@@ -507,6 +514,19 @@ describe("noVNC frame state report", () => {
     expect(p.canvas.focused).toBe(0);
     message({ source: p.parent, data: { rakazoScreenFocus: true } });
     expect(p.canvas.focused).toBe(1);
+  });
+
+  it("turns see-through only while the app asks for its backdrop", () => {
+    const p = page({ canvas: true });
+    const message = p.windowListeners.message!;
+    message({ source: {}, data: { rakazoScreenBackdrop: true } });
+    message({ source: p.parent, data: { rakazoScreenBackdrop: true, extra: "x" } });
+    expect(p.classes.has("rakazo-see-through")).toBe(false);
+    message({ source: p.parent, data: { rakazoScreenBackdrop: true } });
+    expect(p.classes.has("rakazo-see-through")).toBe(true);
+    message({ source: p.parent, data: { rakazoScreenBackdrop: false } });
+    expect(p.classes.has("rakazo-see-through")).toBe(false);
+    expect(p.canvas.focused).toBe(0);
   });
 
   it("reports noVNC's status bar error with its text", () => {
