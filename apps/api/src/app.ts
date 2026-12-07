@@ -142,6 +142,7 @@ import {
   requestClientIp,
   withClientIp,
 } from "./http/client-ip.js";
+import { mountFleetRoutes } from "./http/fleet-routes.js";
 import { databaseProbe, healthRoutes } from "./http/health.js";
 import { startHourlySweep } from "./http/hourly-sweep.js";
 import { trackInFlightRequests } from "./http/in-flight-requests.js";
@@ -866,6 +867,15 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   }
   if (messagingInstallations) mountSlackInstallCallback(app, env.webOrigin);
   mountRpcRoute(app, router, requestSession, env);
+  mountFleetRoutes(app, {
+    prisma,
+    sandbox,
+    events,
+    jobs,
+    env,
+    routerDeps,
+    sessionActor,
+  });
   await mountBotAccess(app, { ...routerDeps, router, encryptionKey: env.encryptionKey }, mcpAuth);
   mountExportRoutes(app, { prisma, auth, artifacts, home, sessionActor, env });
   mountArtifactHttpRoutes(app, routerDeps, sessionActor, env);

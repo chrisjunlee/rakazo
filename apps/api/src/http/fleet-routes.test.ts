@@ -1,0 +1,455 @@
+import type { JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
+import type { Actor } from "@rakazo/contracts";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { Hono } from "hono";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { RouterDeps } from "../router.js";
+import { mountFleetRoutes } from "./fleet-routes.js";
+
+const answerComputerRequestMock = vi.fn();
+const answerToolQuestionMock = vi.fn();
+const wakeRunMock = vi.fn();
+
+vi.mock("../computers/computer-control.js", () => ({
+  answerComputerRequest: (...args: unknown[]) => answerComputerRequestMock(...args),
+}));
+
+vi.mock("@rakazo/db", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@rakazo/db")>();
+  return {
+    ...actual,
+    runAsSystem: async <T>(_reason: string, fn: () => Promise<T>) => fn(),
+    answerToolQuestion: (...args: unknown[]) => answerToolQuestionMock(...args),
+  };
+});
+
+vi.mock("@rakazo/adapters", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@rakazo/adapters")>();
+  return {
+    ...actual,
+    wakeRun: (...args: unknown[]) => wakeRunMock(...args),
+  };
+});
+
+const ACTOR: Actor = {
+  userId: "user-1",
+  spaceId: "space-1",
+  email: "owner@example.com",
+  isDeploymentOwner: true,
+};
+
+const TRUSTED_ENV = {
+  webOrigin: "http://localhost:5173",
+  apiUrl: "http://localhost:3100",
+  authUrl: "http://localhost:3100",
+};
+
+function createTestApp(overrides?: {
+  sessionActor?: (request: Request) => Promise<Actor | null>;
+  prisma?: Record<string, unknown>;
+  sandbox?: Partial<SandboxProvider>;
+  events?: Partial<ThreadEvents>;
+}) {
+  const app = new Hono();
+  const prisma = {
+    spaceMember: {
+      findMany: vi
+        .fn()
+        .mockResolvedValue([{ spaceId: "space-1", space: { id: "space-1", name: "Main Space" } }]),
+    },
+    bot: {
+      findMany: vi.fn().mockResolvedValue([]),
+      findFirst: vi.fn().mockResolvedValue(null),
+    },
+    run: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    usageRecord: {
+      groupBy: vi.fn().mockResolvedValue([]),
+    },
+    threadRead: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    message: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    ...overrides?.prisma,
+  };
+  const sandbox = {
+    observe: vi.fn().mockResolvedValue({
+      image: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]),
+      mimeType: "image/jpeg",
+    }),
+    ...overrides?.sandbox,
+  };
+  const events = {
+    answerRunInput: vi.fn().mockResolvedValue(true),
+    notify: vi.fn().mockResolvedValue(undefined),
+    ...overrides?.events,
+  };
+  const jobs = {} as JobPublisher;
+
+  mountFleetRoutes(app, {
+    prisma: prisma as unknown as PrismaClient,
+    sandbox: sandbox as unknown as SandboxProvider,
+    events: events as unknown as ThreadEvents,
+    jobs,
+    env: TRUSTED_ENV,
+    routerDeps: {} as RouterDeps,
+    sessionActor: overrides?.sessionActor ?? (async () => ACTOR),
+  });
+
+  return { app, prisma, sandbox, events };
+}
+
+describe("mountFleetRoutes", () => {
+  beforeEach(() => {
+    answerComputerRequestMock.mockReset();
+    answerToolQuestionMock.mockReset();
+    wakeRunMock.mockReset();
+  });
+
+  describe("authentication", () => {
+    it("returns 401 for unauthenticated requests on all fleet endpoints", async () => {
+      const { app } = createTestApp({ sessionActor: async () => null });
+
+      const overview = await app.request("/api/fleet/overview");
+      expect(overview.status).toBe(401);
+
+      const inbox = await app.request("/api/fleet/inbox");
+      expect(inbox.status).toBe(401);
+
+      const resolve = await app.request("/api/fleet/inbox/resolve", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ items: [] }),
+      });
+      expect(resolve.status).toBe(401);
+
+      const preview = await app.request("/api/fleet/computers/bot-1/preview");
+      expect(preview.status).toBe(401);
+    });
+  });
+
+  describe("CSRF origin enforcement on POST /api/fleet/inbox/resolve", () => {
+    it("rejects cross-site cookie-authenticated requests with 403", async () => {
+      const { app, events } = createTestApp();
+      const response = await app.request("/api/fleet/inbox/resolve", {
+        method: "POST",
+        headers: {
+          cookie: "rakazo.session_token=secret",
+          origin: "https://evil.example",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          kind: "approval",
+          spaceId: "space-1",
+          threadId: "thread-1",
+          runId: "run-1",
+          messageId: "msg-1",
+          action: "approve",
+        }),
+      });
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ error: "Request origin is not allowed." });
+      expect(events.answerRunInput).not.toHaveBeenCalled();
+    });
+
+    it("allows trusted-origin cookie-authenticated requests", async () => {
+      const { app, events } = createTestApp();
+      const response = await app.request("/api/fleet/inbox/resolve", {
+        method: "POST",
+        headers: {
+          cookie: "rakazo.session_token=secret",
+          origin: "http://localhost:5173",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          kind: "approval",
+          spaceId: "space-1",
+          threadId: "thread-1",
+          runId: "run-1",
+          messageId: "msg-1",
+          action: "approve",
+        }),
+      });
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ resolved: 1, failed: [] });
+      expect(events.answerRunInput).toHaveBeenCalledTimes(1);
+    });
+
+    it("allows bearer-authenticated requests regardless of Origin", async () => {
+      const { app } = createTestApp();
+      const response = await app.request("/api/fleet/inbox/resolve", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer token-123",
+          cookie: "rakazo.session_token=secret",
+          origin: "https://external-client.example",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          kind: "approval",
+          spaceId: "space-1",
+          threadId: "thread-1",
+          runId: "run-1",
+          messageId: "msg-1",
+          action: "approve",
+        }),
+      });
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ resolved: 1, failed: [] });
+    });
+  });
+
+  describe("GET /api/fleet/overview", () => {
+    it("returns aggregated fleet summary and bot rows with optional VPN fields null", async () => {
+      const updatedAt = new Date("2026-12-07T20:00:00.000Z");
+      const { app } = createTestApp({
+        prisma: {
+          bot: {
+            findMany: vi.fn().mockResolvedValue([
+              {
+                id: "bot-1",
+                spaceId: "space-1",
+                name: "Researcher",
+                description: "Web research",
+                color: "blue",
+                modelId: "gpt-5",
+                updatedAt,
+                thread: { id: "thread-1", nextMessageSeq: 5 },
+                computer: { id: "comp-1", scope: "dedicated", homeKey: "hk-1", state: "running" },
+              },
+              {
+                id: "bot-2",
+                spaceId: "space-1",
+                name: "Approver",
+                description: null,
+                color: "amber",
+                modelId: null,
+                updatedAt,
+                thread: { id: "thread-2", nextMessageSeq: 2 },
+                computer: null,
+              },
+            ]),
+          },
+          run: {
+            findMany: vi.fn().mockResolvedValue([
+              { id: "run-1", botId: "bot-1", status: "running", trigger: "user" },
+              { id: "run-2", botId: "bot-2", status: "waiting_input", trigger: "user" },
+            ]),
+          },
+          usageRecord: {
+            groupBy: vi.fn().mockResolvedValue([{ botId: "bot-1", _sum: { costUsd: 0.42 } }]),
+          },
+          threadRead: {
+            findMany: vi.fn().mockResolvedValue([{ threadId: "thread-1", lastReadSeq: 1 }]),
+          },
+        },
+      });
+
+      const response = await app.request("/api/fleet/overview");
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        summary: Record<string, number>;
+        bots: Array<Record<string, unknown>>;
+      };
+
+      expect(body.summary).toEqual({
+        totalBots: 2,
+        workingCount: 1,
+        needsAttentionCount: 1,
+        vpnAlertsCount: 0,
+        todayCostUsd: 0.42,
+      });
+      expect(body.bots).toHaveLength(2);
+      expect(body.bots[0]).toMatchObject({
+        botId: "bot-1",
+        name: "Researcher",
+        modelId: "gpt-5",
+        runStatus: "working",
+        unreadCount: 3,
+        todayCostUsd: 0.42,
+        vpnState: null,
+        vpnProfile: null,
+        vpnCountry: null,
+        vpnExitIp: null,
+        vpnLocked: false,
+      });
+      expect(body.bots[1]).toMatchObject({
+        botId: "bot-2",
+        runStatus: "waiting_input",
+        pendingApprovalsCount: 1,
+      });
+    });
+  });
+
+  describe("GET /api/fleet/inbox & POST /api/fleet/inbox/resolve", () => {
+    it("returns approval and takeover items sorted newest first", async () => {
+      const { app } = createTestApp({
+        prisma: {
+          run: {
+            findMany: vi.fn().mockResolvedValue([
+              {
+                id: "run-ask",
+                spaceId: "space-1",
+                botId: "bot-1",
+                threadId: "thread-1",
+                status: "waiting_input",
+                createdAt: new Date("2026-12-07T20:00:00.000Z"),
+                bot: { name: "Researcher" },
+              },
+              {
+                id: "run-takeover",
+                spaceId: "space-1",
+                botId: "bot-2",
+                threadId: "thread-2",
+                status: "waiting_takeover",
+                createdAt: new Date("2026-12-07T20:05:00.000Z"),
+                bot: { name: "BrowserBot" },
+              },
+            ]),
+          },
+          message: {
+            findMany: vi.fn().mockResolvedValue([
+              {
+                id: "msg-1",
+                runId: "run-ask",
+                threadId: "thread-1",
+                createdAt: new Date("2026-12-07T20:01:00.000Z"),
+                blocks: [
+                  {
+                    kind: "ask",
+                    text: "Approve sending email?",
+                    detail: "To: team@example.com",
+                    status: "pending",
+                    approvalEffectId: "eff-1",
+                    actions: [
+                      { id: "allow", label: "Allow" },
+                      { id: "deny", label: "Deny" },
+                    ],
+                  },
+                ],
+              },
+            ]),
+          },
+        },
+      });
+
+      const response = await app.request("/api/fleet/inbox");
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as { items: Array<{ id: string; kind: string }> };
+      expect(body.items.map((item) => [item.id, item.kind])).toEqual([
+        ["takeover:run-takeover", "takeover"],
+        ["ask:msg-1", "approval"],
+      ]);
+    });
+
+    it("resolves batch items and reports forbidden spaces or disabled VPN gracefully", async () => {
+      answerComputerRequestMock.mockResolvedValue({ ok: true });
+      const { app, events } = createTestApp();
+
+      const response = await app.request("/api/fleet/inbox/resolve", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          items: [
+            {
+              id: "ask:msg-1",
+              kind: "approval",
+              spaceId: "space-1",
+              threadId: "thread-1",
+              runId: "run-1",
+              messageId: "msg-1",
+              action: "approve",
+            },
+            {
+              id: "takeover:run-2",
+              kind: "takeover",
+              spaceId: "space-1",
+              botId: "bot-2",
+              runId: "run-2",
+              action: "done",
+            },
+            {
+              id: "ask:forbidden",
+              kind: "approval",
+              spaceId: "space-other",
+              threadId: "thread-9",
+              runId: "run-9",
+              messageId: "msg-9",
+              action: "approve",
+            },
+            {
+              id: "vpn_switch:prompt-1",
+              kind: "vpn_switch",
+              spaceId: "space-1",
+              promptId: "prompt-1",
+              action: "switch",
+            },
+          ],
+        }),
+      });
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        resolved: 2,
+        failed: [
+          { id: "ask:forbidden", error: "Forbidden space" },
+          { id: "vpn_switch:prompt-1", error: "VPN manager is not enabled" },
+        ],
+      });
+      expect(events.answerRunInput).toHaveBeenCalledTimes(1);
+      expect(wakeRunMock).toHaveBeenCalledTimes(1);
+      expect(answerComputerRequestMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("GET /api/fleet/computers/:botId/preview", () => {
+    it("returns 404 when bot is not found, 204 when idle, and caches JPEG when running", async () => {
+      const findFirst = vi
+        .fn()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          id: "bot-1",
+          spaceId: "space-1",
+          computer: {
+            id: "c-1",
+            kind: "docker",
+            state: "stopped",
+            providerRef: null,
+            homeKey: "hk",
+          },
+        })
+        .mockResolvedValue({
+          id: "bot-1",
+          spaceId: "space-1",
+          computer: {
+            id: "c-1",
+            kind: "docker",
+            state: "running",
+            providerRef: "container-1",
+            homeKey: "hk",
+          },
+        });
+      const { app, sandbox } = createTestApp({ prisma: { bot: { findFirst } } });
+
+      const notFound = await app.request("/api/fleet/computers/missing/preview");
+      expect(notFound.status).toBe(404);
+
+      const idle = await app.request("/api/fleet/computers/bot-1/preview");
+      expect(idle.status).toBe(204);
+
+      const live1 = await app.request("/api/fleet/computers/bot-1/preview");
+      expect(live1.status).toBe(200);
+      expect(live1.headers.get("content-type")).toBe("image/jpeg");
+
+      const live2 = await app.request("/api/fleet/computers/bot-1/preview");
+      expect(live2.status).toBe(200);
+      expect(sandbox.observe).toHaveBeenCalledTimes(1);
+    });
+  });
+});

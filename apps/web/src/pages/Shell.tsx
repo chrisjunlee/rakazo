@@ -62,6 +62,7 @@ import { ComputerOverlay } from "./shell/computers/computer-overlay";
 import { ComputerPanel } from "./shell/computers/computer-panel";
 import { useComputerControls, useComputerState } from "./shell/computers/use-computer";
 import { DockedScreen } from "./shell/DockedScreen";
+import { FleetOverlays, useFleetShell } from "./shell/fleet/FleetShellHost";
 import { HostComputerPrompt } from "./shell/host-computer-prompt";
 import { KeyboardShortcutsDialog } from "./shell/keyboard-shortcuts-dialog";
 import { MultiviewWorkspace } from "./shell/multiview/MultiviewWorkspace";
@@ -638,6 +639,14 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     },
     [navigate],
   );
+  const fleetShell = useFleetShell({
+    bots,
+    multiview,
+    openBot,
+    openSpaceChat,
+    openComputer,
+    currentSpaceId: bootstrapMe?.spaceId,
+  });
   const { replyToMessage, quoteMessage, markMessageUnread } = useMessageActions({
     activeId: active?.id,
     groupId,
@@ -838,6 +847,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         hasSelectableBots={orderedVisibleBotIds.length > 0}
         multiviewOpen={multiviewOpen}
         onToggleMultiview={toggleMultiview}
+        fleetTicker={fleetShell.ticker}
       />
 
       {multiviewOpen ? (
@@ -1131,6 +1141,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           onOpenBot={openAndRefreshBot}
         />
       </Suspense>
+
+      <FleetOverlays fleetShell={fleetShell} bots={bots} rpc={rpc} />
 
       <BulkDialogsHost
         dialog={bulkDialog}

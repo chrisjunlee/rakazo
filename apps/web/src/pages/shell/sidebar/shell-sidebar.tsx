@@ -102,6 +102,7 @@ export function ShellSidebar({
   hasSelectableBots,
   multiviewOpen = false,
   onToggleMultiview,
+  fleetTicker,
 }: {
   scrollRef: Ref<HTMLDivElement>;
   isMobile: boolean;
@@ -138,6 +139,7 @@ export function ShellSidebar({
   hasSelectableBots?: boolean;
   multiviewOpen?: boolean;
   onToggleMultiview?: () => void;
+  fleetTicker?: ReactNode;
 }) {
   const { t } = useLingui();
   const rail = useAppRail();
@@ -231,6 +233,7 @@ export function ShellSidebar({
           openAgentImport={openAgentImport}
           setCreateBotOpen={setCreateBotOpen}
         />
+        {mini ? null : fleetTicker}
         {mini ||
         !(
           searchOpen ||
