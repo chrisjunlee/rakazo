@@ -41,6 +41,7 @@ import {
 } from "react";
 import { ActiveBotGlyph } from "../../../components/ai/CollaborationMarker";
 import { VoiceChatCard } from "../../../components/call/VoiceChatCard";
+import { PendingVoiceNotes } from "../../../components/PendingVoiceNotes";
 import {
   isDetachedRange,
   lastSelectedText,
@@ -838,6 +839,7 @@ export const Transcript = memo(function Transcript({
               </Fragment>
             );
           })}
+          <PendingVoiceNotes target={artifactTarget} />
           {running &&
           !messages.some(
             (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),

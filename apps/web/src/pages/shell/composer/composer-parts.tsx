@@ -3,12 +3,15 @@ import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core";
 import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
 import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@rakazo/ui-web";
-import { ArrowUp, Box, Paperclip, Settings, Square, X } from "lucide-react";
+import { ArrowUp, Box, MicOff, Paperclip, Settings, Square, X } from "lucide-react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
+import { IconTooltip } from "../../../components/IconTooltip";
 import type { PendingAttachment } from "../chat/chat-shared";
 import { MentionOptionIcon, slashActionLabel } from "./composer-mentions";
 import type { useHoldToTalk } from "./hold-to-talk";
 import { HoldToTalkControls } from "./hold-to-talk";
+import type { useVoiceNoteRecorder } from "./voice-note-controls";
+import { VoiceNoteControls } from "./voice-note-controls";
 
 /**
  * Grid placement for the composer bar. Expanded, the field takes the top row; one line, it sits
@@ -247,12 +250,46 @@ export function SlashPicker({
 }
 
 /** Hold-to-talk, Send, and while a reply runs, Stop. */
+export function LargePasteBar({
+  visible,
+  disabled,
+  onAttach,
+  onKeepInline,
+}: {
+  visible: boolean;
+  disabled?: boolean;
+  onAttach: () => void;
+  onKeepInline: () => void;
+}) {
+  const { t } = useLingui();
+  return (
+    <>
+      <span className="sr-only" role="status">
+        {visible ? t`Large text pasted inline` : ""}
+      </span>
+      {visible ? (
+        <fieldset className="mb-2 flex items-center gap-1" aria-label={t`Large paste`}>
+          <Button variant="ghost" size="sm" disabled={disabled} onClick={onAttach}>
+            {t`Attach as file`}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={onKeepInline}>
+            {t`Keep inline`}
+          </Button>
+        </fieldset>
+      ) : null}
+    </>
+  );
+}
+
 export function ComposerActions({
   actionsRef,
   secondRow,
   talk,
+  voiceNote,
+  useVoiceNotes,
   running,
   showTalk,
+  talkUnavailableHint,
   talkDisabled,
   sendDisabled,
   stopDisabled,
@@ -265,9 +302,13 @@ export function ComposerActions({
   /** `composerGrid(...).secondRow`. */
   secondRow: string;
   talk: ReturnType<typeof useHoldToTalk>;
+  voiceNote?: ReturnType<typeof useVoiceNoteRecorder>;
+  useVoiceNotes?: boolean;
   running: boolean;
-  /** Hold-to-talk shows beside Send while the draft is empty. */
+  /** Shows beside Send while the draft is empty (or always when voice notes are active). */
   showTalk: boolean;
+  /** Shown on a disabled mic button when voice notes are enabled but blocked (e.g. plain HTTP). */
+  talkUnavailableHint?: string;
   talkDisabled: boolean;
   sendDisabled: boolean | undefined;
   stopDisabled: boolean;
@@ -278,6 +319,7 @@ export function ComposerActions({
   onStop: () => void;
 }) {
   const { t } = useLingui();
+  const activeRecording = useVoiceNotes ? voiceNote?.recording : talk.recording;
   // The same chat-user colors your bubbles in this chat wear (set the same way in the transcript).
   const sendStyle = sendColors
     ? ({
@@ -287,17 +329,40 @@ export function ComposerActions({
     : undefined;
   // An empty draft keeps the quiet disabled look either way; the bot's color shows once it can go.
   const sendClassName = `shrink-0 rounded-full transition-transform active:scale-95 disabled:bg-primary-disabled disabled:text-foreground/30 disabled:opacity-100 ${sendColors ? "bg-chat-user text-chat-user-foreground hover:bg-chat-user/90" : ""}`;
+  const renderControls = (disabled?: boolean) =>
+    useVoiceNotes && voiceNote ? (
+      <VoiceNoteControls talk={voiceNote} disabled={disabled} />
+    ) : (
+      <HoldToTalkControls talk={talk} disabled={disabled} />
+    );
+  const talkControl = showTalk ? (
+    renderControls(talkDisabled)
+  ) : talkUnavailableHint ? (
+    <IconTooltip label={talkUnavailableHint}>
+      <span className="inline-flex">
+        <Button
+          variant="ghost"
+          size="icon"
+          disabled
+          aria-label={talkUnavailableHint}
+          className="rounded-full text-muted-foreground opacity-50"
+        >
+          <MicOff size={16} strokeWidth={2} aria-hidden="true" />
+        </Button>
+      </span>
+    </IconTooltip>
+  ) : null;
   return (
     <div
       ref={actionsRef}
       className={`col-start-3 flex min-w-0 max-w-full items-center gap-2 justify-self-end ${secondRow}`}
     >
-      {talk.recording?.locked ? null : modelPicker}
-      {talk.recording?.locked ? (
-        <HoldToTalkControls talk={talk} />
+      {activeRecording?.locked ? null : modelPicker}
+      {activeRecording?.locked ? (
+        renderControls()
       ) : running ? (
         <>
-          {showTalk ? <HoldToTalkControls talk={talk} disabled={talkDisabled} /> : null}
+          {talkControl}
           <Button
             size="icon"
             aria-label={t`Send`}
@@ -321,7 +386,7 @@ export function ComposerActions({
         </>
       ) : (
         <>
-          {showTalk ? <HoldToTalkControls talk={talk} disabled={talkDisabled} /> : null}
+          {talkControl}
           <Button
             size="icon"
             aria-label={t`Send`}

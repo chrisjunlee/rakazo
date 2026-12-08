@@ -24,6 +24,7 @@ const { speak, activeCall } = vi.hoisted(() => ({
   activeCall: { current: null as { phase: string } | null },
 }));
 vi.mock("../../lib/calls/tts.js", () => ({ speaker: { speak, state: {} } }));
+vi.mock("./MicrophoneSetting", () => ({ MicrophoneSetting: () => null }));
 vi.mock("../../lib/calls/call-session", () => ({ useCallSession: () => activeCall.current }));
 vi.mock("../../lib/query/rpc", () => ({
   rpc: { voice },

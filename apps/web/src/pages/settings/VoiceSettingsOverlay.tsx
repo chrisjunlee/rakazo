@@ -54,6 +54,7 @@ import { useBoundSpaceId, useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
 import { isComposingKey } from "../shell/shell-shortcuts";
+import { MicrophoneSetting } from "./MicrophoneSetting";
 import { VoiceModelConnectionActions } from "./voice-model-connection-actions";
 
 function blurOnEnter(event: React.KeyboardEvent<HTMLInputElement>) {
@@ -948,6 +949,7 @@ export function VoiceSettingsOverlay({
           ) : null}
         </SettingsGroup>
       ) : null}
+      <MicrophoneSetting />
     </div>
   );
 

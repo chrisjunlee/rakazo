@@ -20,9 +20,11 @@ vi.mock("../../../components/billing/SubscriptionGate", () => ({
 import { dictation } from "../../../lib/calls/dictation";
 import { replaceComposerDraft } from "../../../lib/composer/composer-draft";
 import { createPageSession, PagesProvider } from "../../../lib/pages/pages";
+import { voiceNotes } from "../../../lib/voice-notes/voice-notes";
 import { Composer, LARGE_PASTE_THRESHOLD } from "./composer";
 import { FileDropZoneContext } from "./use-composer-file-drop";
 import { COMPOSER_GROW_TIMING } from "./use-composer-layout";
+import { VOICE_NOTE_STRAY_TAP_MS } from "./voice-note-controls";
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -2931,4 +2933,78 @@ describe("composer growth motion", () => {
     ).toBe("true");
     expect(animate).not.toHaveBeenCalled();
   });
+});
+
+it("keeps voice notes available while typing, allows typing while recording, and sends text + attachments + voice note together", async () => {
+  vi.useFakeTimers();
+  const originalMediaDevices = navigator.mediaDevices;
+  Object.defineProperty(navigator, "mediaDevices", {
+    configurable: true,
+    value: { getUserMedia: vi.fn() },
+  });
+  vi.stubGlobal("MediaRecorder", class {});
+  const recordSpy = vi.spyOn(voiceNotes, "record").mockResolvedValue(undefined);
+  const stopSpy = vi.spyOn(voiceNotes, "stop").mockResolvedValue(undefined);
+  const stageCompanionsSpy = vi.spyOn(voiceNotes, "stageCompanions").mockImplementation(() => {});
+  const stageTextSpy = vi.spyOn(voiceNotes, "stageCompanionText").mockImplementation(() => {});
+  const onRemoveAttachment = vi.fn();
+  const picture = {
+    id: "att-1",
+    file: new File(["img"], "photo.png", { type: "image/png" }),
+    threadKey: "bot-1",
+  };
+  onTestFinished(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: originalMediaDevices,
+    });
+  });
+
+  const textarea = renderComposer(async () => true, {
+    pendingAttachments: [picture],
+    onRemoveAttachment,
+  });
+
+  // Pasting/typing text must not hide the voice note button.
+  type(textarea, "Check this photo");
+  const recordButton = container!.querySelector<HTMLButtonElement>(
+    'button[aria-label="Record voice note"]',
+  );
+  expect(recordButton).not.toBeNull();
+
+  // Start recording and keep typing while the recording strip is visible.
+  act(() => recordButton!.click());
+  expect(recordSpy).toHaveBeenCalledTimes(1);
+  expect(container!.querySelector('[data-testid="hold-to-talk-strip"]')).not.toBeNull();
+  expect(textarea.closest("[hidden]")).toBeNull();
+  type(textarea, "Check this photo and tell me more");
+
+  // Discarding preserves both the typed text and the picture.
+  act(() => {
+    container!.querySelector<HTMLButtonElement>('button[aria-label="Discard recording"]')!.click();
+  });
+  expect(stopSpy).toHaveBeenCalledWith(false);
+  expect(textarea.value).toBe("Check this photo and tell me more");
+  expect(onRemoveAttachment).not.toHaveBeenCalled();
+
+  // Record again and send everything together in one voice-note submission.
+  act(() => {
+    container!.querySelector<HTMLButtonElement>('button[aria-label="Record voice note"]')!.click();
+  });
+  act(() => vi.advanceTimersByTime(VOICE_NOTE_STRAY_TAP_MS + 100));
+  act(() => {
+    container!
+      .querySelector<HTMLButtonElement>('button[aria-label="Stop and send recording"]')!
+      .click();
+  });
+  expect(stageCompanionsSpy).toHaveBeenCalledWith([
+    expect.objectContaining({ name: "photo.png", mimeType: "image/png" }),
+  ]);
+  expect(onRemoveAttachment).toHaveBeenCalledWith(picture);
+  expect(stageTextSpy).toHaveBeenCalledWith("Check this photo and tell me more");
+  expect(stopSpy).toHaveBeenLastCalledWith(true);
+  expect(textarea.value).toBe("");
 });

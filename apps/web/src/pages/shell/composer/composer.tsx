@@ -47,17 +47,17 @@ import {
 import { isFilePaste } from "../../../lib/composer/pending-attachments";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { usePageSession } from "../../../lib/pages/pages";
-import { hasOpenDialog } from "../../../lib/platform/has-open-dialog";
-import { useEventListener } from "../../../lib/use-event-listener";
+import { voiceNotesPreference } from "../../../lib/voice-notes/microphone-preference";
+import { voiceNotesSupported } from "../../../lib/voice-notes/voice-notes";
 import { ComposerReplyPreview } from "../chat/chat-context";
 import type { PendingAttachment } from "../chat/chat-shared";
 import { previewMessageText } from "../chat/chat-shared";
-import { isApplePlatform, isEditableTarget, primaryModifier } from "../shell-shortcuts";
 import { ComposerError } from "./composer-error";
 import { ComposerChip, ComposerMentionHighlights } from "./composer-mentions";
 import {
   ComposerActions,
   composerGrid,
+  LargePasteBar,
   MentionPicker,
   PendingAttachmentChips,
   SlashPicker,
@@ -68,13 +68,20 @@ import { recordMessageSent } from "./github-star-prompt";
 import { HoldToTalkStrip, useHoldToTalk } from "./hold-to-talk";
 import type { ArmedQuote } from "./use-composer-actions";
 import { useComposerFileDrop } from "./use-composer-file-drop";
-import { useComposerLayout } from "./use-composer-layout";
+import { useComposerDockHost, useComposerLayout } from "./use-composer-layout";
 import { useComposerTriggers } from "./use-composer-triggers";
+import { useTalkShortcuts } from "./use-voice-note-shortcut";
+import {
+  useComposerVoiceNote,
+  VoiceNoteStrip,
+  voiceNoteUnavailableHint,
+} from "./voice-note-controls";
 
 export const LARGE_PASTE_THRESHOLD = 4_000;
 
 const ATTACHMENT_ACCEPT = attachmentPickerAccept(navigator.userAgent);
 const COMPOSER_TEXT = "rk-scroll whitespace-pre-wrap break-words px-0.5 py-0.5 text-body-lg";
+const noSubscribe = () => () => {};
 const ComposerBody = memo(function Composer({
   artifactTarget,
   activeName,
@@ -254,9 +261,20 @@ const ComposerBody = memo(function Composer({
     onSlashAction,
   });
   const onCall = useCallSession() !== null;
+  const voiceNotesEnabled = voiceNotesPreference.use();
+  const canRecordVoiceNote = voiceNotesEnabled && voiceNotesSupported();
+  const draftKeyRef = useRef(draftKey);
+  draftKeyRef.current = draftKey;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const talk = useHoldToTalk({
     transcribe: dictationTranscribe,
-    disabled: disabled || onCall || !phoneCallsEnabled,
+    disabled: disabled || onCall || !phoneCallsEnabled || canRecordVoiceNote,
     onText: (text) => {
       // Dictation rides the typed-message path: the words land in the draft and
       // the normal send carries them, with its nonce, edit guards and recovery.
@@ -272,6 +290,25 @@ const ComposerBody = memo(function Composer({
       queuedDictation.current = editRevision.current;
       setDictationSendDue(editRevision.current);
     },
+  });
+  function clearComposedInput() {
+    commitComposition({ text: "", bindings: [] }, false);
+    setMentionQuery(null);
+    setMentionHighlightKey(null);
+    setSlashQuery(null);
+    setSelectedSkill(null);
+  }
+  const voiceNote = useComposerVoiceNote({
+    target: artifactTarget,
+    enabled: canRecordVoiceNote,
+    disabled: disabled || onCall || !canRecordVoiceNote,
+    pendingAttachments,
+    onRemoveAttachment,
+    selectedSkill,
+    draftKeyRef,
+    mountedRef,
+    getText: () => compositionRef.current.text,
+    onSubmitted: clearComposedInput,
   });
 
   const editRevision = useRef(0);
@@ -303,8 +340,10 @@ const ComposerBody = memo(function Composer({
   };
   // An open page rewrites what this chat sends (pageReply), so it is part of the payload.
   const pageSession = usePageSession();
-  const dock = pageSession?.dock ?? noDock;
-  const openPageId = useSyncExternalStore(dock.subscribe, () => dock.get().page?.id ?? null);
+  const openPageId = useSyncExternalStore(
+    pageSession?.dock.subscribe ?? noSubscribe,
+    () => pageSession?.dock.get().page?.id ?? null,
+  );
   // A draft reloaded without edits may still belong to a send whose answer never
   // came; its nonce is stored beside it. Anything that would change the next
   // payload (attachments, an armed reply, an open page) disqualifies the stored nonce.
@@ -354,29 +393,20 @@ const ComposerBody = memo(function Composer({
     composerBarRef,
     composerFieldRef,
     expanded,
-  } = useComposerLayout(draft, selectedSkill !== null);
+  } = useComposerLayout(
+    draft,
+    selectedSkill !== null || (canRecordVoiceNote && voiceNote.recording !== null),
+  );
   const grid = composerGrid(expanded, docked, Boolean(modelPicker));
-  // Cmd/Ctrl+D in the message field dictates hands-free, like a keyboard press on the mic button,
-  // and sends once pressed again. The field hides while recording, so the key is heard window-wide.
-  const dictateKey = useRef({ talk, available: false });
-  dictateKey.current = {
+  useTalkShortcuts({
+    canRecordVoiceNote,
+    voiceNote,
     talk,
-    available: Boolean(phoneCallsEnabled) && !disabled && !onCall && draft.trim().length === 0,
-  };
-  useEventListener(window, "keydown", (event) => {
-    if (event.repeat || event.altKey || event.shiftKey || event.key?.toLowerCase() !== "d") return;
-    if (!primaryModifier(event, isApplePlatform())) return;
-    const { talk, available } = dictateKey.current;
-    if (talk.recording) {
-      // Pressed while typing elsewhere, it belongs to that field rather than this recording.
-      if (!talk.recording.locked || talk.transcribing) return;
-      if (isEditableTarget(event.target) || hasOpenDialog(document)) return;
-      event.preventDefault();
-      talk.submit();
-    } else if (available && document.activeElement === textareaRef.current) {
-      event.preventDefault();
-      talk.startHandsFree();
-    }
+    disabled,
+    onCall,
+    phoneCallsEnabled,
+    draftEmpty: draft.trim().length === 0,
+    textareaRef,
   });
   useLayoutEffect(() => {
     if (pendingCaret.current === null) return;
@@ -431,16 +461,6 @@ const ComposerBody = memo(function Composer({
     retryNonce.current = null;
     writeComposerRetryNonce(draftKey, null);
   }
-
-  const draftKeyRef = useRef(draftKey);
-  draftKeyRef.current = draftKey;
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
 
   function pickAttachments(files: FileList | readonly File[] | null) {
     if (!files?.length) return;
@@ -502,11 +522,7 @@ const ComposerBody = memo(function Composer({
     const text = serializeComposerPrompt(submitted.text, selectedSkill);
     const mentions = composerMentionsForPrompt(submitted.text, selectedSkill, submitted.bindings);
     const submission = beginComposerDraftSubmission(draftKey, draft);
-    commitComposition({ text: "", bindings: [] }, false);
-    setMentionQuery(null);
-    setMentionHighlightKey(null);
-    setSlashQuery(null);
-    setSelectedSkill(null);
+    clearComposedInput();
     try {
       const accepted =
         (await (imageHandling
@@ -687,26 +703,15 @@ const ComposerBody = memo(function Composer({
           {attachmentNotice}
         </div>
       ) : null}
-      <span className="sr-only" role="status">
-        {largePaste ? t`Large text pasted inline` : ""}
-      </span>
-      {largePaste ? (
-        <fieldset className="mb-2 flex items-center gap-1" aria-label={t`Large paste`}>
-          <Button variant="ghost" size="sm" disabled={disabled} onClick={attachLargePaste}>
-            {t`Attach as file`}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setLargePaste(null);
-              textareaRef.current?.focus();
-            }}
-          >
-            {t`Keep inline`}
-          </Button>
-        </fieldset>
-      ) : null}
+      <LargePasteBar
+        visible={Boolean(largePaste)}
+        disabled={disabled}
+        onAttach={attachLargePaste}
+        onKeepInline={() => {
+          setLargePaste(null);
+          textareaRef.current?.focus();
+        }}
+      />
       <PendingAttachmentChips
         attachments={pendingAttachments}
         onRemove={(attachment) => {
@@ -740,7 +745,7 @@ const ComposerBody = memo(function Composer({
         data-testid="composer-bar"
         data-expanded={expanded}
         onMouseDown={(event) => {
-          if (event.button !== 0 || disabled || talk.recording) return;
+          if (event.button !== 0 || disabled || (!canRecordVoiceNote && talk.recording)) return;
           // Only the layout surfaces redirect focus. The textarea handles caret placement.
           const target = event.target;
           if (
@@ -793,8 +798,15 @@ const ComposerBody = memo(function Composer({
               onRemove={removeSkill}
             />
           ) : null}
-          <HoldToTalkStrip talk={talk} />
-          <div className="relative min-w-[min(8rem,100%)] flex-1" hidden={talk.recording !== null}>
+          {canRecordVoiceNote ? (
+            <VoiceNoteStrip talk={voiceNote} />
+          ) : (
+            <HoldToTalkStrip talk={talk} />
+          )}
+          <div
+            className="relative min-w-[min(8rem,100%)] flex-1"
+            hidden={!canRecordVoiceNote && talk.recording !== null}
+          >
             <textarea
               ref={textareaRef}
               onScroll={onTextareaScroll}
@@ -891,7 +903,8 @@ const ComposerBody = memo(function Composer({
                 }
                 if (action.type === "send") {
                   event.preventDefault();
-                  void send();
+                  if (canRecordVoiceNote && voiceNote.recording) voiceNote.submit();
+                  else void send();
                   return;
                 }
                 if (
@@ -905,7 +918,11 @@ const ComposerBody = memo(function Composer({
                   event.altKey
                 )
                   return;
-                if (running && !sending && !talk.recording?.locked) {
+                if (
+                  running &&
+                  !sending &&
+                  !(canRecordVoiceNote ? voiceNote.recording : talk.recording?.locked)
+                ) {
                   event.preventDefault();
                   void onStop();
                 }
@@ -946,8 +963,15 @@ const ComposerBody = memo(function Composer({
           actionsRef={composerActionsRef}
           secondRow={grid.secondRow}
           talk={talk}
+          voiceNote={voiceNote}
+          useVoiceNotes={canRecordVoiceNote}
           running={running}
-          showTalk={Boolean(phoneCallsEnabled) && draft.trim().length === 0}
+          showTalk={canRecordVoiceNote || (Boolean(phoneCallsEnabled) && draft.trim().length === 0)}
+          talkUnavailableHint={voiceNoteUnavailableHint({
+            voiceNotesEnabled,
+            canRecordVoiceNote,
+            phoneCallsEnabled,
+          })}
           talkDisabled={disabled || onCall}
           sendDisabled={sending || !canSend || disabled}
           stopDisabled={sending}
@@ -961,34 +985,16 @@ const ComposerBody = memo(function Composer({
   );
 });
 
-const noDockState = { node: null, page: null };
-const noDock = { subscribe: () => () => {}, get: () => noDockState };
-
 /**
  * The chat's composer, floated over the open page while one is open. It stays one mount: its
  * element moves between the chat and the page, so a draft's chips, focus and dictation carry over.
  */
 export function Composer(props: Omit<ComponentProps<typeof ComposerBody>, "docked">) {
-  const dock = usePageSession()?.dock ?? noDock;
-  const { node: dockNode } = useSyncExternalStore(dock.subscribe, dock.get);
-  const [host] = useState(() => {
-    const element = document.createElement("div");
-    element.style.display = "contents";
-    return element;
-  });
-  const slot = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const target = dockNode ?? slot.current;
-    if (!target || host.parentNode === target) return;
-    const focused = host.contains(document.activeElement) ? document.activeElement : null;
-    target.append(host);
-    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
-  }, [dockNode, host]);
-  useEffect(() => () => host.remove(), [host]);
+  const { host, slot, docked } = useComposerDockHost();
   return (
     <>
       <div ref={slot} className="contents" />
-      {createPortal(<ComposerBody {...props} docked={dockNode !== null} />, host)}
+      {createPortal(<ComposerBody {...props} docked={docked} />, host)}
     </>
   );
 }

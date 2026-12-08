@@ -668,6 +668,7 @@ export const MessageView = memo(function MessageView({
                   name={block.name}
                   mimeType={block.mimeType}
                   size={block.size}
+                  fromUser={message.role === "user"}
                 />
               </div>
             );

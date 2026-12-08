@@ -32,6 +32,7 @@ import { useNearViewport } from "../../lib/use-near-viewport";
 import { BuiCard } from "../ai/primitives";
 import { IconTooltip } from "../IconTooltip";
 import { Notice } from "../Notice";
+import { VoiceNotePlayer } from "../VoiceNotePlayer";
 import { PdfViewer } from "./PdfViewer";
 import { SandboxedHtmlViewer } from "./SandboxedHtmlViewer";
 
@@ -41,6 +42,8 @@ type ArtifactFileCardProps = {
   name: string;
   mimeType: string;
   size: number;
+  /** Sent by the user rather than a bot (colours the voice note bubble). */
+  fromUser?: boolean;
 };
 
 function isTextPreview(mimeType: string) {
@@ -72,14 +75,19 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
 
   if (isAttachmentAudioMimeType(props.mimeType)) {
     return (
-      <BuiCard className="min-w-[280px] p-4 text-foreground">
-        <AudioArtifactPreview
+      <div>
+        <VoiceNotePlayer
           key={JSON.stringify([props.target, props.artifactId, props.mimeType])}
-          {...props}
+          target={props.target}
+          artifactId={props.artifactId}
+          name={props.name}
+          mimeType={props.mimeType}
+          size={props.size}
+          fromUser={props.fromUser}
           onDownload={startDownload}
         />
         {downloadError ? <DownloadError message={downloadError} /> : null}
-      </BuiCard>
+      </div>
     );
   }
 
@@ -371,65 +379,6 @@ function useArtifactPlayback({ target, artifactId, mimeType }: ArtifactFileCardP
 type PlayableArtifactProps = ArtifactFileCardProps & {
   onDownload: (src?: string) => Promise<void>;
 };
-
-function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
-  const { t } = useLingui();
-  const { name } = props;
-  const { state, loadMedia } = useArtifactPlayback(props);
-  const audio = useRef<HTMLAudioElement>(null);
-  useEffect(() => {
-    if (state.status !== "ready") return;
-    const player = audio.current;
-    void bestEffort("Start attachment audio", player?.play());
-    return () => player?.pause();
-  }, [state]);
-
-  return (
-    <>
-      <div className="flex items-center gap-3">
-        {state.status !== "ready" ? (
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            aria-label={t`Play ${name}`}
-            aria-busy={state.status === "loading"}
-            disabled={state.status === "loading"}
-            onClick={() => void loadMedia()}
-          >
-            <Play />
-          </Button>
-        ) : null}
-        <span className="min-w-0 flex-1 truncate text-body font-medium">{name}</span>
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          aria-label={t`Download ${name}`}
-          onClick={() => void onDownload()}
-          className="text-muted-foreground"
-        >
-          <Download strokeWidth={1.8} className="size-[19px]" />
-        </Button>
-      </div>
-      {state.status === "loading" ? (
-        <span className="text-body text-muted-foreground">
-          <Spinner aria-label={t`Loading preview…`} />
-        </span>
-      ) : state.status === "error" ? (
-        <DownloadError message={t`Could not load this file.`} />
-      ) : state.status === "ready" ? (
-        // biome-ignore lint/a11y/useMediaCaption: Attachment playback has no caption track supplied by the author.
-        <audio
-          ref={audio}
-          src={state.src}
-          controls
-          preload="metadata"
-          aria-label={name}
-          className="mt-3 w-full"
-        />
-      ) : null}
-    </>
-  );
-}
 
 function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
   const { t } = useLingui();

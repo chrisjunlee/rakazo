@@ -1,5 +1,6 @@
 import type { UIEvent } from "react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { usePageSession } from "../../../lib/pages/pages";
 
 /** Above one line (~28px); two lines clear this. */
 const COMPOSER_SINGLE_LINE_MAX_PX = 36;
@@ -189,4 +190,28 @@ export function useComposerLayout(draft: string, hasChips: boolean) {
     composerFieldRef,
     expanded,
   };
+}
+
+const noDockState = { node: null, page: null };
+const noDock = { subscribe: () => () => {}, get: () => noDockState };
+
+/** Keeps one DOM host for the composer when moving between the chat column and an open page. */
+export function useComposerDockHost() {
+  const dock = usePageSession()?.dock ?? noDock;
+  const { node: dockNode } = useSyncExternalStore(dock.subscribe, dock.get);
+  const [host] = useState(() => {
+    const element = document.createElement("div");
+    element.style.display = "contents";
+    return element;
+  });
+  const slot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const target = dockNode ?? slot.current;
+    if (!target || host.parentNode === target) return;
+    const focused = host.contains(document.activeElement) ? document.activeElement : null;
+    target.append(host);
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+  }, [dockNode, host]);
+  useEffect(() => () => host.remove(), [host]);
+  return { host, slot, docked: dockNode !== null };
 }
