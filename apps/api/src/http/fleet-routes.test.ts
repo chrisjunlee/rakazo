@@ -73,6 +73,12 @@ function createTestApp(overrides?: {
     message: {
       findMany: vi.fn().mockResolvedValue([]),
     },
+    vpnSwitchPrompt: {
+      findMany: vi.fn().mockResolvedValue([]),
+      findFirst: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      update: vi.fn().mockResolvedValue({}),
+    },
     ...overrides?.prisma,
   };
   const sandbox = {
@@ -399,7 +405,7 @@ describe("mountFleetRoutes", () => {
         resolved: 2,
         failed: [
           { id: "ask:forbidden", error: "Forbidden space" },
-          { id: "vpn_switch:prompt-1", error: "VPN manager is not enabled" },
+          { id: "vpn_switch:prompt-1", error: "VPN switch prompt is no longer pending" },
         ],
       });
       expect(events.answerRunInput).toHaveBeenCalledTimes(1);

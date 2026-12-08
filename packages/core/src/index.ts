@@ -66,6 +66,7 @@ export * from "./computers/computer-state.js";
 export * from "./computers/computer-updates.js";
 export * from "./computers/home-versions.js";
 export * from "./computers/screen-reconnect.js";
+export * from "./computers/vpn-fallback.js";
 export * from "./deployment/compose-update.js";
 export * from "./deployment/env-flag.js";
 export * from "./deployment/self-update.js";

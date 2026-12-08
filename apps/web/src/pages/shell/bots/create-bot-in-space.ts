@@ -4,6 +4,7 @@ import type { RefObject } from "react";
 import type { RpcClient } from "../../../lib/query/rpc";
 import { rpcForSpace } from "../../../lib/query/rpc";
 import type { CreateBotDialogInput } from "./create-bot-dialog";
+import { createBotWithVpn } from "./create-bot-with-vpn";
 
 // The shell that mounts in the new bot's space offers its focus card.
 let pendingFocusBotId: string | null = null;
@@ -17,22 +18,28 @@ export function takeFocusPrompt(botId: string): boolean {
 
 /** Creates a bot in the chosen space, then opens it without mixing two spaces' state. */
 export async function createBotInSpace(
-  { spaceId, ...input }: CreateBotDialogInput,
+  input: CreateBotDialogInput,
   client: RpcClient,
   shell: {
     navigationRevision: RefObject<number>;
     openSpaceChat: (spaceId: string, path: string) => void;
     openCreatedBot: (bot: Bot) => void;
     refreshBots: () => Promise<void>;
+    refreshVpn?: () => Promise<void>;
     startFocusPrompt: (botId: string) => Promise<void>;
     closeDialog: () => void;
   },
 ): Promise<void> {
+  const { spaceId, ...botInput } = input;
   const revision = shell.navigationRevision.current;
-  const bot = await (spaceId ? rpcForSpace(spaceId) : client).bots.create({
-    ...input,
-    notifyOnFinish: true,
-  });
+  const bot = input.vpn
+    ? await createBotWithVpn(client, input, async () => {
+        await shell.refreshVpn?.();
+      })
+    : await (spaceId ? rpcForSpace(spaceId) : client).bots.create({
+        ...botInput,
+        notifyOnFinish: true,
+      });
   shell.closeDialog();
   if (spaceId) {
     // Moving on while the request ran keeps the user where they went, out of the other space.

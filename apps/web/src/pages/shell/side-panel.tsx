@@ -13,6 +13,7 @@ import { PanelHeader } from "./panel-header";
 import { ResizableSidePanel } from "./resizable-side-panel";
 import type { Panel } from "./right-panel-state";
 import { panelClosesOnEscape } from "./right-panel-state";
+import type { ComputerVpnController } from "./use-computer-vpn";
 import { firstThreadRoute } from "./use-shell-navigation";
 
 /** The panel beside the chat: a bot, a routine, a group, or an import. */
@@ -32,6 +33,7 @@ export function ShellSidePanel({
   computerOpen,
   computerPanel,
   computerUsage,
+  vpn,
   routineList,
   routineEditorProps,
   openBot,
@@ -56,6 +58,7 @@ export function ShellSidePanel({
   computerOpen: boolean;
   computerPanel: ReactNode;
   computerUsage?: ReactNode;
+  vpn?: ComputerVpnController;
   routineList: Omit<ComponentProps<typeof RoutineList>, "preview">;
   routineEditorProps: ComponentProps<typeof RoutineEditor> | null;
   openBot: (botId: string) => void;
@@ -161,6 +164,7 @@ export function ShellSidePanel({
               onClose={() => setPanel(null)}
               computer={computerPanel}
               usage={computerUsage}
+              vpn={vpn}
               routines={routineList}
               focusModel={modelFocusRequest}
               onSave={async ({ computerMode, ...patch }) => {

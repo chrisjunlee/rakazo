@@ -59,6 +59,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["tickets", "comments"],
   ],
   vault: [["vault", "list"]],
+  vpn: [],
   pages: [
     ["pages", "get"],
     ["pages", "list"],
@@ -74,6 +75,7 @@ export const isReadChangeKind = (kind: string): kind is ReadChangeKind =>
   Object.hasOwn(READS, kind);
 
 export const preferencesChanges = new EventTarget();
+export const vpnChanges = new EventTarget();
 
 /** Reads again what the server says may have changed; only screens showing it refetch. */
 export async function spaceChanged(kind: ReadChangeKind, client = queryClient): Promise<void> {
@@ -100,4 +102,5 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
   };
   await refreshQueriesAfterSignal(client, filters);
   if (kind === "preferences") preferencesChanges.dispatchEvent(new Event("change"));
+  if (kind === "vpn") vpnChanges.dispatchEvent(new Event("change"));
 }

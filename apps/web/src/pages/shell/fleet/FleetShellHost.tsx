@@ -4,6 +4,7 @@ import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { multiviewOpenPreference } from "../../../lib/preferences/multiview-pref";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { MultiviewTiles } from "../multiview/use-multiview-tiles";
+import type { ComputerVpnController } from "../use-computer-vpn";
 import { FleetStatusTicker } from "./FleetStatusTicker";
 import { useFleetInbox } from "./use-fleet-inbox";
 import { useFleetOverview } from "./use-fleet-overview";
@@ -21,6 +22,7 @@ const ApprovalsInboxDrawer = lazyComponent(() =>
  */
 export function useFleetShell({
   bots,
+  vpn,
   multiview,
   openBot,
   openSpaceChat,
@@ -28,6 +30,7 @@ export function useFleetShell({
   currentSpaceId,
 }: {
   bots: readonly Bot[];
+  vpn?: ComputerVpnController;
   multiview: MultiviewTiles;
   openBot: (botId: string) => void;
   openSpaceChat: (spaceId: string, path: string) => void;
@@ -37,7 +40,7 @@ export function useFleetShell({
   const [missionOpen, setMissionOpen] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
 
-  const fleet = useFleetOverview({ enabled: true, bots });
+  const fleet = useFleetOverview({ enabled: true, bots, vpn });
   const inbox = useFleetInbox({ enabled: true });
 
   const openFleetWall = useCallback(() => {

@@ -10,6 +10,8 @@ import { IconTooltip } from "../../../components/IconTooltip";
 import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
+import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control";
+import type { ComputerVpnController } from "../use-computer-vpn";
 import { MessagePinsMenu } from "./message-pins";
 
 const MeetingsDialog = lazy(() => import("../meetings/meetings-dialog"));
@@ -28,6 +30,7 @@ export function ChatHeader({
   onOpenNavigation,
   onTogglePanel,
   onCall,
+  vpn,
   screenDocked = false,
   onToggleScreenDock,
   multiviewOpen = false,
@@ -46,6 +49,7 @@ export function ChatHeader({
   onOpenNavigation: () => void;
   onTogglePanel: () => void;
   onCall: (bot: Bot) => void;
+  vpn?: ComputerVpnController;
   screenDocked?: boolean;
   onToggleScreenDock?: () => void;
   multiviewOpen?: boolean;
@@ -75,39 +79,62 @@ export function ChatHeader({
         <MessagePinsMenu />
       </div>
       {/* With no bot or group the chip has nothing to open, so it is left out. */}
-      {inGroup || active ? (
-        <Button
-          variant="floating"
-          data-testid="bot-settings-trigger"
-          aria-expanded={panelOpen}
-          onClick={onTogglePanel}
-          className="app-no-drag h-auto min-w-0 gap-2 py-1 ps-1 pe-3.5"
-        >
-          {inGroup ? (
-            <GroupAvatar
-              members={activeSnapshot?.members ?? activeGroup?.members ?? []}
-              size={26}
-            />
-          ) : active ? (
-            <BotAvatar
-              avatarSet={active.avatarSet}
-              color={active.color}
-              identity={active.id}
-              size={26}
-              status={active.status}
-            />
-          ) : null}
-          <span className="min-w-0">
-            <span className="block truncate text-body-lg font-medium text-foreground" dir="auto">
-              {inGroup
-                ? (activeGroup?.name ?? activeSnapshot?.groupName ?? t`Group`)
-                : active?.name}
+      <div className="flex max-w-full min-w-0 items-center justify-self-center gap-1.5">
+        {!inGroup && active && vpn?.overview?.supported && vpn.overview.bots[active.id] ? (
+          <ComputerVpnPopover
+            botId={active.id}
+            botName={active.name}
+            vpn={vpn}
+            side="bottom"
+            align="center"
+            trigger={
+              <Button
+                variant="floating"
+                size="lg"
+                aria-label={`VPN settings for ${active.name}`}
+                className="app-no-drag rounded-full px-1.5 max-md:hidden"
+              >
+                <ComputerVpnFlagChip
+                  botVpn={vpn.overview.bots[active.id]}
+                  overview={vpn.overview}
+                  iconsOnly
+                />
+              </Button>
+            }
+          />
+        ) : null}
+        {inGroup || active ? (
+          <Button
+            variant="floating"
+            data-testid="bot-settings-trigger"
+            aria-expanded={panelOpen}
+            onClick={onTogglePanel}
+            className="app-no-drag h-auto min-w-0 gap-2 py-1 ps-1 pe-3.5"
+          >
+            {inGroup ? (
+              <GroupAvatar
+                members={activeSnapshot?.members ?? activeGroup?.members ?? []}
+                size={26}
+              />
+            ) : active ? (
+              <BotAvatar
+                avatarSet={active.avatarSet}
+                color={active.color}
+                identity={active.id}
+                size={26}
+                status={active.status}
+              />
+            ) : null}
+            <span className="min-w-0">
+              <span className="block truncate text-body-lg font-medium text-foreground" dir="auto">
+                {inGroup
+                  ? (activeGroup?.name ?? activeSnapshot?.groupName ?? t`Group`)
+                  : active?.name}
+              </span>
             </span>
-          </span>
-        </Button>
-      ) : (
-        <div />
-      )}
+          </Button>
+        ) : null}
+      </div>
       <div className="flex items-center justify-self-end gap-2">
         {!inGroup && active && onToggleScreenDock ? (
           <IconTooltip label={screenDocked ? t`Hide screen` : t`Show screen`}>

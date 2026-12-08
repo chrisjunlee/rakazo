@@ -6,7 +6,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
-vi.mock("@rakazo/ui-web", () => ({
+vi.mock("@rakazo/ui-web", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/ui-web")>()),
   Button: ({ children, ...props }: React.ComponentProps<"button">) => (
     <button type="button" {...props}>
       {children}
@@ -25,6 +26,12 @@ vi.mock("@rakazo/ui-web", () => ({
   >) => <div {...props}>{children}</div>,
   DialogTitle: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
   DialogDescription: ({ children }: { children?: ReactNode }) => <p>{children}</p>,
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    warning: vi.fn(),
+  },
 }));
 
 vi.mock("./AccountSettingsOverlay", () => ({
@@ -446,6 +453,46 @@ it("keeps the organization options in the page header, on the main Organization 
     );
     expect(page()).toBe("members");
     expect(options()).toBeNull();
+  } finally {
+    await cleanup();
+  }
+});
+
+it("keeps Settings > VPN visible with guided setup when the server VPN manager is not ready", async () => {
+  const vpnController = {
+    overview: {
+      supported: false,
+      killSwitchAvailable: false,
+      hostIp: null,
+      hostCountry: null,
+      profiles: [],
+      bots: {},
+      setup: {
+        dockerComputers: true,
+        supervisorReachable: true,
+        restrictedEgress: false,
+        dnsConfigured: false,
+        vpnManagerRunning: false,
+        canAutoInstall: true,
+        canManageSetup: true,
+        reason: null,
+      },
+    },
+    pendingBotId: null,
+    refreshVpn: vi.fn(async () => undefined),
+    setBotVpn: vi.fn(async () => null),
+    setupVpn: vi.fn(async () => undefined),
+  };
+  const { container, cleanup } = await render({ section: "vpn", vpn: vpnController });
+  try {
+    expect(container.querySelector('[data-testid="settings-nav-vpn"]')).not.toBeNull();
+    expect(
+      container.querySelector("[data-settings-section]")?.getAttribute("data-settings-section"),
+    ).toBe("vpn");
+    expect(container.querySelector('[data-testid="vpn-setup-guide"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="vpn-setup-install"]')?.textContent).toContain(
+      "Install & Enable VPNs",
+    );
   } finally {
     await cleanup();
   }

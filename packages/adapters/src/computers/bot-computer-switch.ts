@@ -54,6 +54,10 @@ export async function switchBotComputer(
       select: { id: true },
     });
     if (active) throw new ClientError("BAD_REQUEST", "Stop the bot first");
+    // A locked Kill Switch cannot follow the bot onto the Team computer.
+    if (currentMode === "dedicated" && mode === "team" && bot.computer.vpnLocked) {
+      throw new ClientError("BAD_REQUEST", "Unlock Kill Switch first");
+    }
     if (bot.computer.controlBotId === bot.id && hasActiveComputerControl(bot.computer)) {
       throw new ClientError("BAD_REQUEST", "Release the computer first");
     }

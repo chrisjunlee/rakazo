@@ -204,6 +204,8 @@ export interface RouterDeps {
     /** Keys the hash that names an invited address in the security log, so it can't be guessed. */
     invitationRecipientKey: string;
     sandboxProvider: string;
+    sandboxSupervisorUrl?: string;
+    sandboxSupervisorToken?: string;
     gitSha?: string;
     integrationsCatalogUrl?: string;
     mcpAllowPrivateEndpoint?: boolean;
@@ -284,6 +286,8 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
       .update("organization-invitation-recipient")
       .digest("hex"),
     sandboxProvider: env.sandboxProvider,
+    sandboxSupervisorUrl: env.sandboxSupervisorUrl,
+    sandboxSupervisorToken: env.sandboxSupervisorToken,
     gitSha: env.gitSha,
     integrationsCatalogUrl: env.integrationsCatalogUrl,
     mcpAllowPrivateEndpoint: env.mcpAllowPrivateEndpoint,

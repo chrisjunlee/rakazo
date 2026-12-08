@@ -78,6 +78,7 @@ import { validateBotModelUpdate } from "../bots/bot-model-update.js";
 import { loadBotForRemoval } from "../bots/bot-removal.js";
 import { createBotFromTemplate, listBotTemplates } from "../bots/bot-templates.js";
 import { botIntroPrompt } from "../bots/hidden-turns.prompt.js";
+import { clearOrphanDedicatedVpn } from "../computer-vpn.js";
 import {
   botEmailAddress,
   botEmailAddresses,
@@ -571,17 +572,25 @@ export function botsRoutes(ctx: RouterContext) {
         return repos.getBotView(context.actor, input.botId);
       }),
       setComputer: authed.bots.setComputer.handler(async ({ context, input }) => {
+        const previous =
+          input.mode === "team"
+            ? await repos.getBot(context.actor, input.botId).catch(() => undefined)
+            : undefined;
         const { bot, switched } = await switchBotComputer(
           { ...deps, repos },
           context.actor,
           input.botId,
           input.mode,
         );
-        if (switched)
+        if (switched) {
           deps.analytics?.capture(context.actor.userId, {
             name: "bot_setting_changed",
             setting: "computer",
           });
+          if (input.mode === "team") {
+            await clearOrphanDedicatedVpn(deps.prisma, deps.env, previous?.computer, bot.id);
+          }
+        }
         return bot;
       }),
       archive: authed.bots.archive.handler(async ({ context, input }) => {

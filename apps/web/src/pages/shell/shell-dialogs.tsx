@@ -27,6 +27,7 @@ import {
   RenameChatDialog,
 } from "./create-delete-dialogs";
 import type { Panel } from "./right-panel-state";
+import type { ComputerVpnController } from "./use-computer-vpn";
 
 type ChatTarget = { kind: "bot"; chat: Bot } | { kind: "group"; chat: Group };
 type SectionTarget = { section: BotSection; spaceId: string };
@@ -82,6 +83,7 @@ export function ShellDialogs({
   refreshBots,
   closeMobileSidebar,
   createBot,
+  vpn,
   me,
   spaces,
   clearOpenThread,
@@ -100,6 +102,7 @@ export function ShellDialogs({
   refreshBots: (includeArchived?: boolean) => Promise<void>;
   closeMobileSidebar: () => void;
   createBot: (input: CreateBotDialogInput, client: RpcClient) => Promise<void>;
+  vpn?: ComputerVpnController;
   /** Gives a new bot the account's avatar set and starts it in the shell's space. */
   me: { botAvatarSet?: BotAvatarSet; spaceId: string } | null | undefined;
   spaces: readonly Space[];
@@ -273,6 +276,7 @@ export function ShellDialogs({
           avatarSet={me?.botAvatarSet ?? DEFAULT_NEW_BOT_AVATAR_SET}
           spaces={spaces}
           currentSpaceId={shellSpaceId ?? me?.spaceId ?? null}
+          vpn={vpn}
           onCancel={() => setCreateBotOpen(false)}
           onCreate={createBot}
         />

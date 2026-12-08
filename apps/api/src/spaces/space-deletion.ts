@@ -34,6 +34,8 @@ import {
   withLease,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import type { SupervisorVpnEnv } from "../computer-vpn.js";
+import { cleanupSpaceVpns } from "../computer-vpn.js";
 import { rehomeItemsLeaving } from "./name-claims.js";
 import type { afterSpaceDeparture } from "./space-departure.js";
 
@@ -63,6 +65,8 @@ export type SpaceDeletionDeps = {
   >;
   /** Removes deleted page links' tokens from a remote secret store. */
   secrets?: Pick<SecretStore, "delete">;
+  /** Optional supervisor VPN environment for cleaning up Space VPN bridges/profiles. */
+  env?: SupervisorVpnEnv;
 };
 
 /** Keep provider handles available until the disconnect has been confirmed. */
@@ -213,6 +217,7 @@ export async function deleteSpaceWithContent(
     const cleanup = await Promise.allSettled([
       ...deleted.artifactKeys.map((storageKey) => deps.artifacts.remove(storageKey, context())),
       ...deleted.homeKeys.map((homeKey) => removeAgentHome(deps.home, homeKey, deps.dataDir)),
+      cleanupSpaceVpns(deps.env, spaceId, deleted.homeKeys),
     ]);
     for (const result of cleanup) {
       if (result.status === "rejected") getLogger().error("space file cleanup", result.reason);

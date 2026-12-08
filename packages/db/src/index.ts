@@ -32,6 +32,7 @@ export * from "./bots/roster-changes.js";
 export * from "./bots/teaching-recordings.js";
 export * from "./computers/computer-runs.js";
 export * from "./computers/computers.js";
+export * from "./computers/vpn-prompts.js";
 export * from "./database/client.js";
 export * from "./database/database-access.js";
 export * from "./database/database-outage.js";

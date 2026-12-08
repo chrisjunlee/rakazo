@@ -38,6 +38,9 @@ import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-d
 import type { ChatMenuState } from "../chat/chat-context-menu";
 import { ChatMenu } from "../chat/chat-context-menu";
 import { useRedrawAtMidnight } from "../chat/use-redraw-at-midnight";
+import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control";
+import type { ComputerVpnController } from "../use-computer-vpn";
+import { isBotVpnBroken } from "../use-computer-vpn";
 import type { sidebarGroupsForSpaces } from "./space-sidebar";
 import type { BulkBotSelection } from "./use-bulk-bot-selection";
 
@@ -70,6 +73,7 @@ export function SidebarRoster({
   activeSnapshot,
   bulk,
   mini = false,
+  vpn,
 }: {
   sidebarGroups: ReturnType<
     typeof sidebarGroupsForSpaces<Space["bots"][number], Space["groups"][number]>
@@ -102,6 +106,7 @@ export function SidebarRoster({
   activeSnapshot: ThreadSnapshot | null;
   bulk?: BulkBotSelection;
   mini?: boolean;
+  vpn?: ComputerVpnController;
 }) {
   useRedrawAtMidnight();
   const { t } = useLingui();
@@ -278,11 +283,21 @@ export function SidebarRoster({
                   item.kind === "bot" &&
                   (rosterHasUndismissedRunError(item.chat.runErrorId, dismissedRunErrorIds) ||
                     (active?.id === item.chat.id && Boolean(displayedRunError)));
+                const botVpn =
+                  item.kind === "bot" && vpn?.overview?.supported
+                    ? vpn.overview.bots[item.chat.id]
+                    : undefined;
+                const vpnBroken = isBotVpnBroken(botVpn);
+                const hasVpn = Boolean(botVpn);
                 const compactStatusLabel =
                   (compact || mini || tiles) && item.kind === "bot"
                     ? rowError
                       ? t`Error`
-                      : compactRosterStatusLabel(item.chat.status)
+                      : vpnBroken
+                        ? botVpn?.state === "blocked"
+                          ? "VPN blocked"
+                          : "VPN dropped"
+                        : compactRosterStatusLabel(item.chat.status)
                     : null;
                 const previewLine =
                   workStatusLabel ??
@@ -414,8 +429,8 @@ export function SidebarRoster({
                         : mini
                           ? "mx-auto size-12 justify-center rounded-xl"
                           : compact
-                            ? "w-full min-h-11 gap-2 rounded-xl px-2.5 py-1.5"
-                            : "w-full gap-3 rounded-xl px-2.5 py-[10px]"
+                            ? `w-full min-h-11 gap-2 rounded-xl py-1.5 pe-2.5 ${hasVpn ? "ps-[40px]" : "ps-2.5"}`
+                            : `w-full gap-3 rounded-xl py-[10px] pe-2.5 ${hasVpn ? "ps-[44px]" : "ps-2.5"}`
                     } text-start ${
                       bulkSelected
                         ? "bg-primary/15 ring-1 ring-inset ring-primary/70"
@@ -544,16 +559,37 @@ export function SidebarRoster({
                         ) : (
                           <div
                             dir="auto"
-                            data-roster-preview={!workStatusLabel ? "true" : undefined}
+                            data-roster-preview={
+                              !workStatusLabel && !vpnBroken ? "true" : undefined
+                            }
+                            data-roster-vpn-alert={vpnBroken ? botVpn?.state : undefined}
                             className={`mt-1 truncate text-label ${
-                              workStatusLabel
-                                ? "font-semibold text-status-working"
-                                : item.chat.unread
-                                  ? "font-medium text-foreground/75"
-                                  : "text-muted-foreground"
+                              vpnBroken && !workStatusLabel
+                                ? botVpn?.state === "blocked"
+                                  ? "font-medium text-foreground"
+                                  : "font-medium text-warning"
+                                : workStatusLabel
+                                  ? "font-semibold text-status-working"
+                                  : item.chat.unread
+                                    ? "font-medium text-foreground/75"
+                                    : "text-muted-foreground"
                             }`}
                           >
-                            {rosterLine}
+                            {vpnBroken && !workStatusLabel ? (
+                              botVpn?.state === "blocked" ? (
+                                <>
+                                  <CircleAlert
+                                    aria-hidden="true"
+                                    className="me-1 inline size-3 text-destructive"
+                                  />
+                                  VPN stopped working
+                                </>
+                              ) : (
+                                "VPN dropped"
+                              )
+                            ) : (
+                              rosterLine
+                            )}
                           </div>
                         )}
                       </div>
@@ -629,6 +665,39 @@ export function SidebarRoster({
                         chatTrigger
                       )}
                     </ChatMenu>
+                    {hasVpn && botVpn ? (
+                      <ComputerVpnPopover
+                        botId={item.chat.id}
+                        botName={item.chat.name}
+                        vpn={vpn!}
+                        side="right"
+                        align="start"
+                        trigger={
+                          <button
+                            type="button"
+                            aria-label={`VPN for ${item.chat.name}`}
+                            onClick={(event) => event.stopPropagation()}
+                            className={`absolute z-10 opacity-90 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                              mini || tiles
+                                ? "bottom-0.5 start-0.5 rounded-full bg-sidebar"
+                                : "start-2 top-1/2 -translate-y-1/2 rounded-full"
+                            }`}
+                          >
+                            <ComputerVpnFlagChip botVpn={botVpn} overview={vpn!.overview} compact />
+                            {vpn!.opsec?.some(
+                              (warning) =>
+                                warning.kind !== "leak" && warning.botIds.includes(item.chat.id),
+                            ) ? (
+                              <span
+                                data-testid="roster-opsec-warning"
+                                title="Privacy warning: open to see it"
+                                className="absolute -end-0.5 -top-0.5 size-2 rounded-[1px] bg-amber-400 ring-1 ring-sidebar"
+                              />
+                            ) : null}
+                          </button>
+                        }
+                      />
+                    ) : null}
                   </div>
                 );
               })}

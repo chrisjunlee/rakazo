@@ -4,6 +4,10 @@ import { Id } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import { SettingsScopeSchema } from "../settings-scope.js";
 import {
+  AddVpnProfilesInputSchema,
+  AddVpnProfilesResultSchema,
+  BotVpnStatusSchema,
+  ClearVpnCooldownInputSchema,
   ComputerHomeVersionSchema,
   ComputerProviderSettingsSchema,
   ComputerProviderUpdateSchema,
@@ -15,6 +19,13 @@ import {
   ComputerStatsSchema,
   ComputerStatusSchema,
   ComputerUpdateSchema,
+  ComputerVpnOverviewSchema,
+  ResolveVpnSwitchPromptInputSchema,
+  RotateComputerVpnInputSchema,
+  RotateComputerVpnResultSchema,
+  SetComputerVpnInputSchema,
+  VpnProfileIdInputSchema,
+  VpnTestResultSchema,
 } from "./computer.js";
 import { ComputerCommandSchema } from "./computer-command.js";
 
@@ -57,6 +68,25 @@ export const computersRpc = {
   },
   computer: {
     status: oc.input(botId).output(ComputerStatusSchema),
+    vpnState: oc.output(ComputerVpnOverviewSchema),
+    /** Verifies host VPN prerequisites (or reports setup status). */
+    setupVpn: oc.output(ComputerVpnOverviewSchema),
+    setVpn: oc.input(SetComputerVpnInputSchema).output(BotVpnStatusSchema),
+    /** Approves switching to a fallback VPN or declines and keeps the current state/Kill Switch. */
+    resolveVpnSwitchPrompt: oc
+      .input(ResolveVpnSwitchPromptInputSchema)
+      .output(ComputerVpnOverviewSchema),
+    /** Rotates a bot's VPN to an unused healthy profile and cools down the previous one. */
+    rotateVpn: oc.input(RotateComputerVpnInputSchema).output(RotateComputerVpnResultSchema),
+    /** Clears cooldown state on a VPN profile so it can be selected immediately. */
+    clearVpnCooldown: oc
+      .input(ClearVpnCooldownInputSchema)
+      .output(z.object({ ok: z.literal(true), cleared: z.boolean() })),
+    /** Uploads WireGuard files for this Space's bots; each one that is valid gets a tunnel. */
+    addVpnProfiles: oc.input(AddVpnProfilesInputSchema).output(AddVpnProfilesResultSchema),
+    removeVpnProfile: oc.input(VpnProfileIdInputSchema).output(z.object({ ok: z.literal(true) })),
+    /** Sends one request through the VPN and says where it came out. */
+    testVpnProfile: oc.input(VpnProfileIdInputSchema).output(VpnTestResultSchema),
     boot: oc.input(botId).output(ComputerStatusSchema),
     stop: oc.input(botId).output(ComputerStatusSchema),
     /** Null where the computer is off or its provider reports no usage. */

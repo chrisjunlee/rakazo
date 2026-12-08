@@ -9,11 +9,25 @@ import type {
   FleetRunStatus,
 } from "@rakazo/contracts";
 import { FleetInboxResolveRequestSchema } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, isApprovalAskBlock } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, fallbackProfilesAfterSwitch, isApprovalAskBlock } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { answerToolQuestion, runAsSystem, storedMessageBlocks } from "@rakazo/db";
+import {
+  answerToolQuestion,
+  readVpnFallbackProfiles,
+  resolveVpnSwitchPromptAtomic,
+  runAsSystem,
+  storedMessageBlocks,
+} from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Hono } from "hono";
+import type { SupervisorVpnEnv } from "../computer-vpn.js";
+import {
+  assertVpnProfilesVisible,
+  bridgeNameForHomeKey,
+  buildBotVpnStatus,
+  fetchSupervisorVpnStatus,
+  setSupervisorHomeVpn,
+} from "../computer-vpn.js";
 import { answerComputerRequest } from "../computers/computer-control.js";
 import type { RouterDeps } from "../router.js";
 import { crossSiteCookieRequest } from "./rpc-route.js";
@@ -27,12 +41,12 @@ interface CachedPreview {
   fetchedAt: number;
 }
 
-export interface FleetRoutesDeps {
+interface FleetRoutesDeps {
   prisma: PrismaClient;
   sandbox: SandboxProvider;
   events: ThreadEvents;
   jobs: JobPublisher;
-  env: Parameters<typeof crossSiteCookieRequest>[1];
+  env: Partial<SupervisorVpnEnv> & Parameters<typeof crossSiteCookieRequest>[1];
   routerDeps: RouterDeps;
   sessionActor: (request: Request) => Promise<Actor | null>;
 }
@@ -70,6 +84,12 @@ function classifyRunStatus(
   return hasFailedLatest ? "failed" : "idle";
 }
 
+function toFleetVpnState(state: string | undefined): "off" | "vpn" | "blocked" | "fallback" | null {
+  if (!state) return null;
+  if (state === "vpn" || state === "blocked" || state === "fallback") return state;
+  return "off";
+}
+
 function startOfUtcDay(): Date {
   const now = new Date();
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
@@ -102,8 +122,17 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
       return c.json(empty);
     }
 
+    const supervisorVpnEnv =
+      deps.env.sandboxProvider !== undefined
+        ? {
+            sandboxProvider: deps.env.sandboxProvider,
+            sandboxSupervisorUrl: deps.env.sandboxSupervisorUrl,
+            sandboxSupervisorToken: deps.env.sandboxSupervisorToken,
+          }
+        : undefined;
+
     const dayStart = startOfUtcDay();
-    const [bots, activeRuns, todayUsage] = await Promise.all([
+    const [bots, activeRuns, todayUsage, pendingVpnPrompts, vpnStatus] = await Promise.all([
       runAsSystem("fleet.overview.bots", () =>
         deps.prisma.bot.findMany({
           where: { spaceId: { in: spaceIds }, archivedAt: null },
@@ -123,6 +152,10 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
                 scope: true,
                 homeKey: true,
                 state: true,
+                vpnProfile: true,
+                vpnLocked: true,
+                vpnFallbackProfiles: true,
+                vpnAutoFallback: true,
               },
             },
           },
@@ -149,6 +182,13 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
           _sum: { costUsd: true },
         }),
       ),
+      runAsSystem("fleet.overview.vpn_prompts", () =>
+        deps.prisma.vpnSwitchPrompt.findMany({
+          where: { spaceId: { in: spaceIds }, status: "pending" },
+          select: { id: true, computerId: true, botId: true },
+        }),
+      ),
+      fetchSupervisorVpnStatus(supervisorVpnEnv),
     ]);
 
     const threadIds = bots.flatMap((bot) => (bot.thread ? [bot.thread.id] : []));
@@ -178,8 +218,18 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
       todayCostUsd += cost;
     }
 
+    const promptCountByComputer = new Map<string, number>();
+    for (const prompt of pendingVpnPrompts) {
+      promptCountByComputer.set(
+        prompt.computerId,
+        (promptCountByComputer.get(prompt.computerId) ?? 0) + 1,
+      );
+    }
+
     let workingCount = 0;
     let needsAttentionCount = 0;
+    let vpnAlertsCount = pendingVpnPrompts.length;
+    const alertedComputerIds = new Set<string>();
 
     const botSummaries: FleetBotSummary[] = bots.map((bot) => {
       const botRuns = runsByBot.get(bot.id) ?? [];
@@ -192,6 +242,27 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
       ).length;
       if (runStatus === "working") workingCount += 1;
       if (pendingApprovalsCount > 0) needsAttentionCount += 1;
+
+      const vpnInfo =
+        vpnStatus.supported && bot.computer
+          ? buildBotVpnStatus(
+              bot.id,
+              bot.computer,
+              vpnStatus.bridges[bridgeNameForHomeKey(bot.computer.homeKey)],
+              vpnStatus.hostIp,
+              vpnStatus.hostCountry,
+            )
+          : null;
+      if (
+        bot.computer &&
+        vpnInfo &&
+        (vpnInfo.state === "blocked" || vpnInfo.state === "fallback") &&
+        (promptCountByComputer.get(bot.computer.id) ?? 0) === 0 &&
+        !alertedComputerIds.has(bot.computer.id)
+      ) {
+        alertedComputerIds.add(bot.computer.id);
+        vpnAlertsCount += 1;
+      }
 
       const nextSeq = bot.thread?.nextMessageSeq ?? 0;
       const readSeq = bot.thread ? readSeqByThread.get(bot.thread.id) : undefined;
@@ -221,11 +292,11 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
         unreadCount,
         pendingApprovalsCount,
         todayCostUsd: Number((costByBot.get(bot.id) ?? 0).toFixed(6)),
-        vpnState: null,
-        vpnProfile: null,
-        vpnCountry: null,
-        vpnExitIp: null,
-        vpnLocked: false,
+        vpnState: toFleetVpnState(vpnInfo?.state),
+        vpnProfile: vpnInfo?.vpnProfile ?? null,
+        vpnCountry: vpnInfo?.exitCountry ?? null,
+        vpnExitIp: vpnInfo?.exitIp ?? null,
+        vpnLocked: vpnInfo?.vpnLocked ?? false,
         updatedAt: bot.updatedAt.toISOString(),
       };
     });
@@ -236,7 +307,7 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
         totalBots: botSummaries.length,
         workingCount,
         needsAttentionCount,
-        vpnAlertsCount: 0,
+        vpnAlertsCount,
         todayCostUsd: Number(todayCostUsd.toFixed(6)),
       },
       bots: botSummaries,
@@ -252,24 +323,39 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
     const spaceIds = [...spaces.keys()];
     if (spaceIds.length === 0) return c.json({ items: [] });
 
-    const waitingRuns = await runAsSystem("fleet.inbox.runs", () =>
-      deps.prisma.run.findMany({
-        where: {
-          spaceId: { in: spaceIds },
-          status: { in: ["waiting_input", "waiting_takeover"] },
-        },
-        orderBy: { createdAt: "desc" },
-        select: {
-          id: true,
-          spaceId: true,
-          botId: true,
-          threadId: true,
-          status: true,
-          createdAt: true,
-          bot: { select: { name: true } },
-        },
-      }),
-    );
+    const [waitingRuns, vpnPrompts] = await Promise.all([
+      runAsSystem("fleet.inbox.runs", () =>
+        deps.prisma.run.findMany({
+          where: {
+            spaceId: { in: spaceIds },
+            status: { in: ["waiting_input", "waiting_takeover"] },
+          },
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            spaceId: true,
+            botId: true,
+            threadId: true,
+            status: true,
+            createdAt: true,
+            bot: { select: { name: true } },
+          },
+        }),
+      ),
+      runAsSystem("fleet.inbox.vpn_prompts", () =>
+        deps.prisma.vpnSwitchPrompt.findMany({
+          where: { spaceId: { in: spaceIds }, status: "pending" },
+          orderBy: { createdAt: "desc" },
+          include: {
+            computer: {
+              select: {
+                bots: { where: { archivedAt: null }, take: 1, select: { id: true, name: true } },
+              },
+            },
+          },
+        }),
+      ),
+    ]);
 
     const waitingInputRunIds = waitingRuns
       .filter((run) => run.status === "waiting_input")
@@ -376,6 +462,44 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
       });
     }
 
+    for (const prompt of vpnPrompts) {
+      const bot = prompt.computer.bots[0] ?? null;
+      items.push({
+        id: `vpn_switch:${prompt.id}`,
+        kind: "vpn_switch",
+        spaceId: prompt.spaceId,
+        spaceName: spaces.get(prompt.spaceId) ?? "Space",
+        botId: prompt.botId ?? bot?.id ?? null,
+        botName: bot?.name ?? null,
+        threadId: null,
+        runId: null,
+        messageId: null,
+        promptId: prompt.id,
+        title: `VPN "${prompt.failedProfile}" disconnected`,
+        detail: prompt.suggestedProfile
+          ? `Switch to fallback "${prompt.suggestedProfile}"${prompt.failureReason ? ` (${prompt.failureReason})` : ""}`
+          : (prompt.failureReason ?? "Choose a working fallback VPN"),
+        createdAt: prompt.createdAt.toISOString(),
+        actions: [
+          ...(prompt.suggestedProfile
+            ? [
+                {
+                  id: "switch",
+                  label: `Switch to ${prompt.suggestedProfile}`,
+                  variant: "primary" as const,
+                },
+              ]
+            : []),
+          { id: "decline", label: "Keep Kill Switch", variant: "default" },
+        ],
+        metadata: {
+          computerId: prompt.computerId,
+          failedProfile: prompt.failedProfile,
+          suggestedProfile: prompt.suggestedProfile,
+        },
+      });
+    }
+
     items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return c.json({ items });
   });
@@ -459,7 +583,95 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
           if (!answered) throw new Error("Computer takeover is no longer waiting");
           resolved += 1;
         } else if (item.kind === "vpn_switch") {
-          throw new Error("VPN manager is not enabled");
+          if (!item.promptId) throw new Error("promptId is required");
+          const supervisorVpnEnv =
+            deps.env.sandboxProvider !== undefined
+              ? {
+                  sandboxProvider: deps.env.sandboxProvider,
+                  sandboxSupervisorUrl: deps.env.sandboxSupervisorUrl,
+                  sandboxSupervisorToken: deps.env.sandboxSupervisorToken,
+                }
+              : undefined;
+          await runAsSystem("fleet.inbox.resolve_vpn_switch", async () => {
+            const prompt = await deps.prisma.vpnSwitchPrompt.findFirst({
+              where: { id: item.promptId!, spaceId: spaceActor.spaceId },
+              include: {
+                computer: {
+                  select: {
+                    id: true,
+                    homeKey: true,
+                    vpnProfile: true,
+                    vpnLocked: true,
+                    vpnFallbackProfiles: true,
+                  },
+                },
+              },
+            });
+            if (prompt?.status !== "pending") {
+              throw new Error("VPN switch prompt is no longer pending");
+            }
+            if (item.action === "decline" || item.action === "deny" || item.action === "cancel") {
+              const claimed = await resolveVpnSwitchPromptAtomic(deps.prisma, {
+                promptId: prompt.id,
+                spaceId: spaceActor.spaceId,
+                status: "declined",
+                resolvedByUserId: spaceActor.userId,
+                resolvedProfile: null,
+              });
+              if (!claimed) throw new Error("VPN switch prompt is no longer pending");
+              return;
+            }
+            const targetProfile = item.targetProfile ?? prompt.suggestedProfile;
+            if (!targetProfile) throw new Error("Choose a fallback VPN profile to switch to");
+            await assertVpnProfilesVisible(supervisorVpnEnv, spaceActor.spaceId, [targetProfile]);
+            const claimed = await resolveVpnSwitchPromptAtomic(deps.prisma, {
+              promptId: prompt.id,
+              spaceId: spaceActor.spaceId,
+              status: "switched",
+              resolvedByUserId: spaceActor.userId,
+              resolvedProfile: targetProfile,
+            });
+            if (!claimed) throw new Error("VPN switch prompt is no longer pending");
+            try {
+              await setSupervisorHomeVpn(supervisorVpnEnv, prompt.computer.homeKey, {
+                profile: targetProfile,
+                locked: prompt.computer.vpnLocked,
+              });
+            } catch (error) {
+              await bestEffort(
+                "revert VPN switch prompt",
+                deps.prisma.vpnSwitchPrompt.update({
+                  where: { id: prompt.id },
+                  data: {
+                    status: "pending",
+                    resolvedAt: null,
+                    resolvedByUserId: null,
+                    resolvedProfile: null,
+                  },
+                }),
+              );
+              throw error;
+            }
+            const currentFallbacks = readVpnFallbackProfiles(
+              prompt.computer.id,
+              prompt.computer.vpnFallbackProfiles,
+            );
+            const nextFallbacks = fallbackProfilesAfterSwitch(
+              prompt.computer.vpnProfile,
+              targetProfile,
+              currentFallbacks,
+            );
+            await deps.prisma.computer.update({
+              where: { id: prompt.computer.id },
+              data: {
+                vpnProfile: targetProfile,
+                vpnFallbackProfiles: nextFallbacks,
+                ...(item.enableAutoFallback ? { vpnAutoFallback: true } : {}),
+              },
+            });
+          });
+          await deps.events.publishSpaceChange?.(spaceActor.spaceId, "vpn");
+          resolved += 1;
         }
       } catch (error) {
         failed.push({

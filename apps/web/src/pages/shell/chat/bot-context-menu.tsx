@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Bot, BotSection } from "@rakazo/contracts";
+import type { Bot, BotSection, VpnProfileInfo } from "@rakazo/contracts";
 import type { SnoozePreset } from "@rakazo/core";
 import { SNOOZE_PRESETS, snoozePresetTime } from "@rakazo/core";
 import {
@@ -21,11 +21,25 @@ import {
   Eraser,
   Folder,
   FolderPlus,
+  Globe,
+  Lock,
   Pencil,
   Pin,
   Settings,
   Trash2,
 } from "lucide-react";
+import { CountryFlag } from "../../../components/CountryFlag";
+import { countryNameFor } from "../../../components/vpn/vpn-labels";
+
+interface BotVpnContextMenu {
+  currentCode: string | null;
+  currentProfile: string | null;
+  locked: boolean;
+  hostCountry: string | null;
+  profiles: VpnProfileInfo[];
+  onSelectProfile: (profile: string | null, label: string) => void;
+  onToggleLock: (locked: boolean) => void;
+}
 
 type ChatMenuTarget = Pick<Bot, "name" | "pinned" | "sectionId" | "unread">;
 
@@ -42,6 +56,7 @@ export function BotContextMenu({
   onToggleUnread,
   snoozed,
   onSnooze,
+  vpnMenu,
   onRename,
   onEdit,
   onDuplicate,
@@ -62,6 +77,7 @@ export function BotContextMenu({
   snoozed: boolean;
   /** An ISO wake time, or null to unsnooze. */
   onSnooze: (until: string | null) => void;
+  vpnMenu?: BotVpnContextMenu;
   onRename?: () => void;
   onEdit: () => void;
   onDuplicate: () => void;
@@ -156,6 +172,66 @@ export function BotContextMenu({
         </ContextMenuSub>
       )}
       <ContextMenuSeparator />
+      {vpnMenu ? (
+        <>
+          <ContextMenuSub>
+            <ContextMenuSubTrigger>
+              <Globe />
+              <span>VPN</span>
+              <span className="ms-auto flex items-center gap-1">
+                <CountryFlag
+                  code={vpnMenu.currentCode}
+                  className="h-2.5 w-3.5 rounded-[2px] ring-1 ring-white/15"
+                />
+                {vpnMenu.locked ? <Lock className="size-3 text-emerald-400" /> : null}
+              </span>
+            </ContextMenuSubTrigger>
+            <ContextMenuSubContent className="min-w-[220px]">
+              <ContextMenuItem
+                disabled={vpnMenu.locked}
+                onClick={() => vpnMenu.onSelectProfile(null, "Direct")}
+              >
+                <CountryFlag
+                  code={vpnMenu.hostCountry}
+                  className="h-2.5 w-3.5 rounded-[2px] ring-1 ring-white/15"
+                />
+                <span>
+                  {vpnMenu.hostCountry
+                    ? `Direct (${countryNameFor(vpnMenu.hostCountry)})`
+                    : "Direct"}
+                </span>
+                {vpnMenu.currentProfile === null ? <Check className="ms-auto" /> : null}
+              </ContextMenuItem>
+              {vpnMenu.profiles.map((prof) => (
+                <ContextMenuItem
+                  key={prof.id}
+                  onClick={() =>
+                    vpnMenu.onSelectProfile(prof.id, `${prof.countryName} (${prof.serverLabel})`)
+                  }
+                >
+                  <CountryFlag
+                    code={prof.countryCode}
+                    className="h-2.5 w-3.5 rounded-[2px] ring-1 ring-white/15"
+                  />
+                  <span>{prof.countryName}</span>
+                  <span className="text-label text-muted-foreground">{prof.serverLabel}</span>
+                  {vpnMenu.currentProfile === prof.id ? <Check className="ms-auto" /> : null}
+                </ContextMenuItem>
+              ))}
+              <ContextMenuSeparator />
+              <ContextMenuItem
+                disabled={!vpnMenu.currentProfile}
+                onClick={() => vpnMenu.onToggleLock(!vpnMenu.locked)}
+              >
+                <Lock />
+                <span>{vpnMenu.locked ? "Unlock Kill Switch" : "Lock to VPN (Kill Switch)"}</span>
+                {vpnMenu.locked ? <Check className="ms-auto" /> : null}
+              </ContextMenuItem>
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+          <ContextMenuSeparator />
+        </>
+      ) : null}
       {onRename ? (
         <ContextMenuItem data-testid="bot-menu-rename" onClick={onRename}>
           <Pencil />

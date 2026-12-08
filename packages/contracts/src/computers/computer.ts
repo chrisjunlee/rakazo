@@ -255,3 +255,203 @@ export const COMPUTER_SIZE_SPECS: Record<ComputerSize, { vcpus: number; memoryGb
   large: { vcpus: 8, memoryGb: 16 },
   xlarge: { vcpus: 16, memoryGb: 32 },
 };
+
+const ComputerVpnRuntimeStateSchema = z.enum([
+  "direct",
+  "vpn",
+  "starting",
+  "fallback",
+  "blocked",
+  "stopped",
+]);
+export type ComputerVpnRuntimeState = z.infer<typeof ComputerVpnRuntimeStateSchema>;
+
+const VpnCooldownReasonSchema = z.enum([
+  "403",
+  "captcha",
+  "timeout",
+  "burned",
+  "collision",
+  "manual",
+]);
+
+const VpnProfileCooldownSchema = z.object({
+  scope: z.string(),
+  reason: z.string(),
+  until: z.number().int().nonnegative(),
+  remainingSec: z.number().int().nonnegative(),
+  domains: z.array(z.string()),
+});
+export type VpnProfileCooldown = z.infer<typeof VpnProfileCooldownSchema>;
+
+const VpnProfileInfoSchema = z.object({
+  id: z.string(),
+  /** The uploaded file's name, without .conf. */
+  name: z.string(),
+  countryCode: z.string(),
+  countryName: z.string(),
+  serverLabel: z.string(),
+  up: z.boolean(),
+  handshakeAgeSec: z.number().int().nonnegative().nullable(),
+  /** Put on the server by its operator for every Space; it cannot be removed from the app. */
+  shared: z.boolean(),
+  /** The address traffic last came out from through this VPN, when a test or a bot has seen it. */
+  exitIp: z.string().nullable().optional(),
+  /** Country reported by the active exit probe when available. */
+  exitCountry: z.string().nullable().optional(),
+  /** Last measured TCP connect latency in milliseconds, when available. */
+  latencyMs: z.number().int().nonnegative().nullable().optional(),
+  /** Machine-readable reason when the last active tunnel probe failed. */
+  failReason: z.string().nullable().optional(),
+  /** The VPN server's own address, from the file's endpoint. */
+  serverIp: z.string().nullable().optional(),
+  /** Active cooldown info when a profile was recently rotated off for a block or CAPTCHA. */
+  cooldown: VpnProfileCooldownSchema.nullable().optional(),
+});
+export type VpnProfileInfo = z.infer<typeof VpnProfileInfoSchema>;
+
+export const BotVpnStatusSchema = z.object({
+  botId: Id,
+  computerId: Id,
+  computerMode: ComputerModeSchema,
+  vpnProfile: z.string().nullable(),
+  vpnLocked: z.boolean(),
+  /** Ordered fallback VPN profile IDs tried or suggested when the primary tunnel drops. */
+  fallbackProfiles: z.array(z.string()).optional(),
+  /** Automatically fail over to the first healthy configured fallback without prompting. */
+  autoFallback: z.boolean().optional(),
+  state: ComputerVpnRuntimeStateSchema,
+  exitIp: z.string().nullable(),
+  exitCountry: z.string().nullable(),
+});
+export type BotVpnStatus = z.infer<typeof BotVpnStatusSchema>;
+
+const VpnSwitchPromptSchema = z.object({
+  id: Id,
+  computerId: Id,
+  botId: Id.nullable(),
+  failedProfile: z.string(),
+  suggestedProfile: z.string().nullable(),
+  /** True when `suggestedProfile` came from this computer's configured fallback list. */
+  isConfiguredFallback: z.boolean(),
+  failureReason: z.string().nullable(),
+  createdAt: IsoDate,
+});
+export type VpnSwitchPrompt = z.infer<typeof VpnSwitchPromptSchema>;
+
+const VpnSetupStatusSchema = z.object({
+  dockerComputers: z.boolean(),
+  supervisorReachable: z.boolean(),
+  restrictedEgress: z.boolean(),
+  dnsConfigured: z.boolean(),
+  vpnManagerRunning: z.boolean(),
+  canAutoInstall: z.boolean(),
+  reason: z.string().nullable().optional(),
+  canManageSetup: z.boolean().optional(),
+});
+export type VpnSetupStatus = z.infer<typeof VpnSetupStatusSchema>;
+
+export const ComputerVpnOverviewSchema = z.object({
+  supported: z.boolean(),
+  /** Whether a computer can be locked to its VPN so it never goes online without it. */
+  killSwitchAvailable: z.boolean(),
+  hostIp: z.string().nullable(),
+  hostCountry: z.string().nullable(),
+  profiles: z.array(VpnProfileInfoSchema),
+  bots: z.record(z.string(), BotVpnStatusSchema),
+  /** Open prompts asking permission to switch a computer from a failed VPN to a fallback. */
+  pendingPrompts: z.array(VpnSwitchPromptSchema).optional(),
+  setup: VpnSetupStatusSchema.optional(),
+});
+export type ComputerVpnOverview = z.infer<typeof ComputerVpnOverviewSchema>;
+
+export const SetComputerVpnInputSchema = z.object({
+  botId: Id,
+  profile: z.string().trim().min(1).max(64).nullable(),
+  locked: z.boolean(),
+  switchToDedicated: z.boolean().optional(),
+  fallbackProfiles: z.array(z.string().trim().min(1).max(64)).max(10).optional(),
+  autoFallback: z.boolean().optional(),
+});
+export type SetComputerVpnInput = z.infer<typeof SetComputerVpnInputSchema>;
+
+export const ResolveVpnSwitchPromptInputSchema = z.object({
+  promptId: Id,
+  action: z.enum(["switch", "decline"]),
+  /** Override the suggested fallback with another healthy profile ID. */
+  targetProfile: z.string().trim().min(1).max(64).optional(),
+  /** Opt into automatic failover for future outages on this computer. */
+  enableAutoFallback: z.boolean().optional(),
+});
+export type ResolveVpnSwitchPromptInput = z.infer<typeof ResolveVpnSwitchPromptInputSchema>;
+
+/** One WireGuard file is about one connection; a bulk upload is a handful of them. */
+export const VPN_PROFILE_UPLOAD_LIMIT = 25;
+export const VPN_PROFILE_MAX_BYTES = 8192;
+/** Each VPN is a live tunnel on the host, so one Space may keep this many of its own. */
+export const VPN_PROFILES_PER_SPACE = 60;
+
+export const AddVpnProfilesInputSchema = z.object({
+  files: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(200),
+        config: z.string().min(1).max(VPN_PROFILE_MAX_BYTES),
+      }),
+    )
+    .min(1)
+    .max(VPN_PROFILE_UPLOAD_LIMIT),
+});
+export type AddVpnProfilesInput = z.infer<typeof AddVpnProfilesInputSchema>;
+
+export const AddVpnProfilesResultSchema = z.object({
+  added: z.array(VpnProfileInfoSchema),
+  /** Files that were not added, each with a reason written for the person. */
+  failed: z.array(z.object({ name: z.string(), message: z.string() })),
+});
+export type AddVpnProfilesResult = z.infer<typeof AddVpnProfilesResultSchema>;
+
+export const VpnProfileIdInputSchema = z.object({ id: z.string().trim().min(1).max(64) });
+
+const VpnTestOutcomeSchema = z.enum([
+  "connected",
+  /** The VPN server never answered: the file is old, revoked or for another account. */
+  "no_handshake",
+  /** The server answered but no traffic got through it. */
+  "no_internet",
+  /** Traffic left from the server's own address, so the VPN is not hiding it. */
+  "not_private",
+]);
+export type VpnTestOutcome = z.infer<typeof VpnTestOutcomeSchema>;
+
+export const VpnTestResultSchema = z.object({
+  profile: VpnProfileInfoSchema,
+  outcome: VpnTestOutcomeSchema,
+  exitIp: z.string().nullable(),
+  exitCountry: z.string().nullable(),
+  /** Round trip through the VPN; null when it failed or the server's VPN manager is older. */
+  latencyMs: z.number().int().nonnegative().nullable(),
+});
+export type VpnTestResult = z.infer<typeof VpnTestResultSchema>;
+
+export const RotateComputerVpnInputSchema = z.object({
+  botId: Id,
+  country: z.string().trim().length(2).optional(),
+  reason: VpnCooldownReasonSchema.optional(),
+  domain: z.string().trim().min(1).max(253).optional(),
+  cooldownSec: z.number().int().min(0).max(86_400).optional(),
+});
+
+export const RotateComputerVpnResultSchema = z.object({
+  previousProfile: z.string().nullable(),
+  profile: z.string(),
+  profileName: z.string(),
+  countryCode: z.string(),
+  countryName: z.string(),
+  status: BotVpnStatusSchema,
+});
+
+export const ClearVpnCooldownInputSchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  domain: z.string().trim().min(1).max(253).optional(),
+});

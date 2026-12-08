@@ -9,11 +9,14 @@ import { lazyOverlay } from "../../../components/ErrorBoundary";
 import { downloadArtifactBytes } from "../../../lib/pages/artifact-open";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
+import type { PendingVpnChoice } from "../computer-vpn-control";
+import { resolveBotVpnDisplay } from "../computer-vpn-control";
 import type { ShellDialogsState } from "../shell-dialogs";
 import type { BulkBotTarget } from "../sidebar/bulk-bot-actions";
 import { runBulkBots } from "../sidebar/bulk-bot-actions";
 import type { BulkDialogState } from "../sidebar/bulk-bot-dialogs";
 import type { SnoozeChat } from "../sidebar/use-chat-snooze";
+import type { ComputerVpnController } from "../use-computer-vpn";
 import type { useChatRead } from "./use-chat-read";
 
 const BotContextMenu = lazyOverlay(() =>
@@ -134,6 +137,8 @@ export function ChatContextMenu({
   dialogs,
   openChatSettings,
   navigate,
+  vpn,
+  onTeamVpnConfirm,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   bot: BulkBotTarget | undefined;
@@ -149,6 +154,8 @@ export function ChatContextMenu({
   dialogs: ShellDialogsState;
   openChatSettings: (kind: "bot" | "group", id: string) => void;
   navigate: (path: string) => void;
+  vpn?: ComputerVpnController;
+  onTeamVpnConfirm?: (choice: PendingVpnChoice) => void;
 }) {
   const { t } = useLingui();
   if (bot && bulkBots.length >= 1 && bulkBots.some((item) => item.id === bot.id)) {
@@ -244,11 +251,63 @@ export function ChatContextMenu({
   const target = singleBot
     ? { kind: "bot" as const, chat: singleBot }
     : { kind: "group" as const, chat: group! };
+  const botVpn =
+    singleBot && vpn?.overview?.supported ? vpn.overview.bots[singleBot.id] : undefined;
+  const vpnDisplay = botVpn ? resolveBotVpnDisplay(botVpn, vpn?.overview ?? null) : null;
+  const vpnMenu =
+    singleBot && botVpn && vpnDisplay && vpn?.overview
+      ? {
+          currentCode: vpnDisplay.countryCode,
+          currentProfile: botVpn.vpnProfile,
+          locked: botVpn.vpnLocked,
+          hostCountry: vpn.overview.hostCountry,
+          profiles: vpn.overview.profiles,
+          onSelectProfile: (profile: string | null, label: string) => {
+            onClose();
+            if (botVpn.computerMode === "team" && profile !== null && onTeamVpnConfirm) {
+              onTeamVpnConfirm({
+                botId: singleBot.id,
+                botName: singleBot.name,
+                profile,
+                locked: botVpn.vpnLocked,
+                label,
+              });
+              return;
+            }
+            void vpn.setBotVpn({
+              botId: singleBot.id,
+              profile,
+              locked: profile ? botVpn.vpnLocked : false,
+            });
+          },
+          onToggleLock: (locked: boolean) => {
+            onClose();
+            if (!botVpn.vpnProfile) return;
+            if (botVpn.computerMode === "team" && locked && onTeamVpnConfirm) {
+              const prof = vpn.overview?.profiles.find((p) => p.id === botVpn.vpnProfile);
+              onTeamVpnConfirm({
+                botId: singleBot.id,
+                botName: singleBot.name,
+                profile: botVpn.vpnProfile,
+                locked: true,
+                label: prof ? `${prof.countryName} (${prof.serverLabel})` : botVpn.vpnProfile,
+              });
+              return;
+            }
+            void vpn.setBotVpn({
+              botId: singleBot.id,
+              profile: botVpn.vpnProfile,
+              locked,
+            });
+          },
+        }
+      : undefined;
   return (
     <BotContextMenu
       bot={chat}
       onClose={onClose}
       sections={sections}
+      vpnMenu={vpnMenu}
       onTogglePinned={() => {
         onClose();
         const request = singleBot

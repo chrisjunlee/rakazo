@@ -2,25 +2,40 @@ import { useNow } from "@rakazo/chat-ui/hooks";
 import type { Bot } from "@rakazo/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePageVisible } from "../../../lib/use-page-visible";
+import type { ComputerVpnController } from "../use-computer-vpn";
+import { isBotVpnBroken, vpnOutageLabel } from "../use-computer-vpn";
 import type { FleetBotSummary, FleetOverview } from "./fleet-api";
 import { fetchFleetOverview } from "./fleet-api";
 
 const POLL_INTERVAL_MS = 5_000;
 
-function deriveFallbackOverview(bots: readonly Bot[]): FleetOverview {
+function deriveFallbackOverview(
+  bots: readonly Bot[],
+  vpn: ComputerVpnController | undefined,
+): FleetOverview {
   const summaries: FleetBotSummary[] = bots
     .filter((bot) => !bot.archivedAt)
     .map((bot) => {
+      const botVpn = vpn?.overview?.supported ? vpn.overview.bots[bot.id] : undefined;
+      const vpnProfile =
+        botVpn?.vpnProfile && vpn?.overview?.supported
+          ? vpn.overview.profiles.find((profile) => profile.id === botVpn.vpnProfile)
+          : undefined;
+      const vpnBroken = Boolean(botVpn && isBotVpnBroken(botVpn));
+      const vpnAlert =
+        vpnBroken && botVpn && vpn?.overview ? vpnOutageLabel(botVpn, vpn.overview) : null;
       const raw = bot.status ?? bot.threadStatus ?? "idle";
       const working = raw === "running" || raw === "queued" || raw === "working";
       const needsYou = raw === "waiting_input";
       const status = needsYou
         ? "needs_you"
-        : working
-          ? "working"
-          : raw === "error"
-            ? "error"
-            : "idle";
+        : vpnBroken
+          ? "vpn_alert"
+          : working
+            ? "working"
+            : raw === "error"
+              ? "error"
+              : "idle";
       return {
         botId: bot.id,
         name: bot.name,
@@ -30,11 +45,11 @@ function deriveFallbackOverview(bots: readonly Bot[]): FleetOverview {
         rawStatus: raw,
         activeToolStep: null,
         model: bot.modelId ?? null,
-        vpnCountryCode: null,
-        vpnCountryName: null,
-        vpnExitIp: null,
-        vpnOpsecStatus: "off",
-        vpnAlert: null,
+        vpnCountryCode: botVpn?.exitCountry ?? vpnProfile?.countryCode ?? null,
+        vpnCountryName: vpnProfile?.countryName ?? botVpn?.exitCountry ?? null,
+        vpnExitIp: botVpn?.exitIp ?? null,
+        vpnOpsecStatus: vpnBroken ? "alert" : botVpn?.state === "vpn" ? "verified" : "off",
+        vpnAlert,
         unreadCount: bot.unread ? 1 : 0,
         todayCostUsd: 0,
         needsYouCount: needsYou ? 1 : 0,
@@ -45,7 +60,8 @@ function deriveFallbackOverview(bots: readonly Bot[]): FleetOverview {
   return {
     runningCount: summaries.filter((item) => item.status === "working").length,
     needsYouCount: summaries.reduce((sum, item) => sum + item.needsYouCount, 0),
-    vpnAlertCount: 0,
+    vpnAlertCount: summaries.filter((item) => item.status === "vpn_alert" || Boolean(item.vpnAlert))
+      .length,
     todayCostUsd: 0,
     bots: summaries,
     updatedAt: new Date().toISOString(),
@@ -59,9 +75,11 @@ function deriveFallbackOverview(bots: readonly Bot[]): FleetOverview {
 export function useFleetOverview({
   enabled = true,
   bots,
+  vpn,
 }: {
   enabled?: boolean;
   bots: readonly Bot[];
+  vpn?: ComputerVpnController;
 }) {
   const visible = usePageVisible();
   const pollTick = useNow(enabled && visible ? POLL_INTERVAL_MS : null);
@@ -93,7 +111,7 @@ export function useFleetOverview({
     void refresh();
   }, [enabled, visible, pollTick, refresh]);
 
-  const fallback = useMemo(() => deriveFallbackOverview(bots), [bots]);
+  const fallback = useMemo(() => deriveFallbackOverview(bots, vpn), [bots, vpn]);
   const overview = remote && remote.bots.length > 0 ? remote : fallback;
 
   return {

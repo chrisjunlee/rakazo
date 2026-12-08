@@ -25,6 +25,7 @@ import type { SettingsSection, ShellOverlay } from "./shell-overlay-url";
 export function usePaletteActions({
   me,
   messagingEnabled,
+  vpnEnabled,
   onNewBot,
   onNewGroup,
   onNewSpace,
@@ -34,6 +35,7 @@ export function usePaletteActions({
 }: {
   me: Me | null | undefined;
   messagingEnabled: boolean;
+  vpnEnabled?: boolean;
   onNewBot: () => void;
   onNewGroup: () => void;
   onNewSpace: () => void;
@@ -46,6 +48,7 @@ export function usePaletteActions({
     messaging: messagingEnabled,
     wallet: Boolean(me?.paymentWalletProvider),
     computer: me?.computerSettingsEnabled === true && computersAreUnavailable(me?.sandboxProvider),
+    vpn: Boolean(vpnEnabled),
     billing: me?.billingEnabled === true,
     updates: Boolean(desktopBridge()?.update),
     labs: Boolean(me?.labsAvailable.length),

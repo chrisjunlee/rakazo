@@ -23,6 +23,7 @@ import { IncomingCall } from "../components/call/IncomingCall";
 import { ComputerUpdateProgress } from "../components/computers/ComputerUpdateProgress";
 import { PageLoading } from "../components/PageLoading";
 import { PageViewHost } from "../components/pages/PageViewHost";
+import { GlobalVpnSwitchPrompts } from "../components/vpn/VpnSwitchPromptBanner";
 import { authClient } from "../lib/auth/auth";
 import { toolActivityPreference } from "../lib/chat/tool-activity-preference";
 import { composerEnterToSendPreference } from "../lib/composer/composer-enter-to-send-pref";
@@ -58,8 +59,10 @@ import { ChatComposerArea } from "./shell/composer/chat-composer-area";
 import { useComposerActions } from "./shell/composer/use-composer-actions";
 import { useComposerMentions } from "./shell/composer/use-composer-mentions";
 import { useComposerModelShortcuts } from "./shell/composer/use-composer-model-shortcuts";
+import type { PendingVpnChoice } from "./shell/computer-vpn-control";
 import { ComputerOverlay } from "./shell/computers/computer-overlay";
 import { ComputerPanel } from "./shell/computers/computer-panel";
+import { TeamComputerVpnChoice } from "./shell/computers/team-computer-vpn-choice";
 import { useComputerControls, useComputerState } from "./shell/computers/use-computer";
 import { DockedScreen } from "./shell/DockedScreen";
 import { FleetOverlays, useFleetShell } from "./shell/fleet/FleetShellHost";
@@ -99,6 +102,7 @@ import { TimezonePrompt, withSavedTimezone } from "./shell/timezone-prompt";
 import { useActiveChat } from "./shell/use-active-chat";
 import { useBotCall } from "./shell/use-bot-call";
 import { useBrowserNotifications } from "./shell/use-browser-notifications";
+import { useComputerVpn } from "./shell/use-computer-vpn";
 import { usePaletteActions } from "./shell/use-palette-actions";
 import { useReportedUiLocale } from "./shell/use-reported-ui-locale";
 import { useRightPanel, useRightPanelRestore } from "./shell/use-right-panel";
@@ -639,8 +643,19 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     },
     [navigate],
   );
+  const botNames = useMemo(() => new Map(bots.map((bot) => [bot.id, bot.name])), [bots]);
+  const vpn = useComputerVpn({
+    rpc,
+    spaceId: bootstrapMe?.spaceId ?? shellSpaceId ?? undefined,
+    refreshBots,
+    openVpnSettings: () => openSettings("vpn"),
+    botNames,
+    onOpenBotVpn: openBot,
+  });
+  const [teamVpnChoice, setTeamVpnChoice] = useState<PendingVpnChoice | null>(null);
   const fleetShell = useFleetShell({
     bots,
+    vpn,
     multiview,
     openBot,
     openSpaceChat,
@@ -675,6 +690,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   const paletteActions = usePaletteActions({
     me: bootstrapMe,
     messagingEnabled: messagingSurfaceEnabled,
+    vpnEnabled: Boolean(vpn.overview),
     onNewBot: () => dialogs.setCreateBotOpen(true),
     onNewGroup: () => setPanel("create-group"),
     onNewSpace: () => dialogs.setNewSpaceOpen(true),
@@ -707,6 +723,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
       openSpaceChat,
       openCreatedBot,
       refreshBots,
+      refreshVpn: vpn.refreshVpn,
       startFocusPrompt: composer.startFocusPrompt,
       closeDialog: () => dialogs.setCreateBotOpen(false),
     });
@@ -729,6 +746,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     dialogs,
     openChatSettings,
     navigate,
+    vpn,
+    onTeamVpnConfirm: setTeamVpnChoice,
   });
   const shell = (
     <BotsSidebarLayout
@@ -812,6 +831,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             reorderRosterBot={roster.reorderRosterBot}
             activeSnapshot={activeSnapshot}
             bulk={bulk}
+            vpn={vpn}
           />
         }
         archived={
@@ -911,6 +931,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
                 onOpenNavigation={() => setMobileSidebarOpen(true)}
                 onTogglePanel={toggleChatPanel}
                 onCall={openCall}
+                vpn={vpn}
                 screenDocked={screenDockActive}
                 onToggleScreenDock={() => screenDockPreference.set(!screenDockOn)}
                 multiviewOpen={multiviewOpen}
@@ -970,6 +991,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
               openChatSettings={openChatSettings}
               setPanel={setPanel}
               setModelFocusRequest={setModelFocusRequest}
+              vpn={vpn}
             />
           }
         >
@@ -1055,6 +1077,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         onCoversChat={setPanelCoversChat}
         onOverlays={setPanelOverlays}
         computerOpen={computerOpen}
+        vpn={vpn}
         computerUsage={
           active ? <BotUsageLine botId={active.id} computer={computerState.computer} /> : null
         }
@@ -1096,6 +1119,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           refreshBots={refreshBots}
           closeMobileSidebar={() => setMobileSidebarOpen(false)}
           createBot={createBot}
+          vpn={vpn.overview?.supported ? vpn : undefined}
           me={bootstrapMe}
           spaces={spaces}
           discardChatAttachments={composer.discardThreadAttachments}
@@ -1139,10 +1163,18 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           peerBot={view.resolveBot}
           openNewSpace={() => dialogs.setNewSpaceOpen(true)}
           onOpenBot={openAndRefreshBot}
+          vpn={vpn}
+          botNames={botNames}
         />
       </Suspense>
 
       <FleetOverlays fleetShell={fleetShell} bots={bots} rpc={rpc} />
+      <GlobalVpnSwitchPrompts vpn={vpn} botNames={botNames} activeBotId={active?.id} />
+      <TeamComputerVpnChoice
+        vpn={vpn}
+        choice={teamVpnChoice}
+        onClose={() => setTeamVpnChoice(null)}
+      />
 
       <BulkDialogsHost
         dialog={bulkDialog}

@@ -22,9 +22,12 @@ import {
   OptionSelect,
 } from "@rakazo/ui-web";
 import { useEffect, useId, useRef, useState } from "react";
+import type { NewBotVpnChoice } from "../../../components/vpn/CreateBotVpnField";
+import { CreateBotVpnField } from "../../../components/vpn/CreateBotVpnField";
 import { useSave } from "../../../lib/query/query";
 import type { RpcClient } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
+import type { ComputerVpnController } from "../use-computer-vpn";
 import { BotLookPicker } from "./avatar-studio-popover";
 
 export interface CreateBotDialogInput {
@@ -36,6 +39,15 @@ export interface CreateBotDialogInput {
   avatarFamily?: number;
   /** The chosen space, when it is not the current one. */
   spaceId?: string;
+  /** Set to "dedicated" for Own computer or "team" for shared computer. */
+  computerMode?: "dedicated" | "team";
+  /** Set when the bot should start on its own computer behind this VPN. */
+  vpn?: {
+    profile: string;
+    locked: boolean;
+    fallbackProfiles?: string[];
+    autoFallback?: boolean;
+  };
 }
 
 /** Mounted only while open; the parent unmounts it from `onCancel` or after `onCreate`. */
@@ -43,6 +55,7 @@ export function CreateBotDialog({
   avatarSet,
   spaces,
   currentSpaceId,
+  vpn,
   onCancel,
   onCreate,
 }: {
@@ -50,6 +63,7 @@ export function CreateBotDialog({
   avatarSet: BotAvatarSet;
   spaces: readonly Space[];
   currentSpaceId: string | null;
+  vpn?: ComputerVpnController;
   onCancel: () => void;
   onCreate: (input: CreateBotDialogInput, client: RpcClient) => Promise<void>;
 }) {
@@ -57,6 +71,7 @@ export function CreateBotDialog({
   const spaceSelectId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
+  const [vpnChoice, setVpnChoice] = useState<NewBotVpnChoice>({ profile: null, locked: false });
   const [spaceId, setSpaceId] = useState(() => chooseSpaceId(null, spaces, currentSpaceId));
   useEffect(() => {
     if (spaces.length === 0) return;
@@ -76,6 +91,18 @@ export function CreateBotDialog({
       name: trimmed,
       ...newBotLookInput(avatarSet, look),
       ...(spaceId && spaceId !== currentSpaceId ? { spaceId } : {}),
+      ...(vpnChoice.profile
+        ? {
+            vpn: {
+              profile: vpnChoice.profile,
+              locked: vpnChoice.locked,
+              ...(vpnChoice.fallbackProfiles?.length
+                ? { fallbackProfiles: vpnChoice.fallbackProfiles }
+                : {}),
+              ...(vpnChoice.autoFallback ? { autoFallback: true } : {}),
+            },
+          }
+        : {}),
     });
   }
 
@@ -149,6 +176,7 @@ export function CreateBotDialog({
               setLook((current) => ({ ...current, color, identity: picked ?? current.identity }));
             }}
           />
+          {vpn ? <CreateBotVpnField vpn={vpn} value={vpnChoice} onChange={setVpnChoice} /> : null}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={submitting} onClick={onCancel}>
               <Trans>Cancel</Trans>
