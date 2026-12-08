@@ -176,6 +176,7 @@ export interface RouterDeps {
   speechSummary?: VoiceDeps["speechSummary"];
   env: {
     deploymentVoice?: NonNullable<VoiceDeps["env"]>["deploymentVoice"];
+    sttFallback?: NonNullable<VoiceDeps["env"]>["sttFallback"];
     /** Domain of bots' email addresses; unset when this server receives no email. */
     inboundEmailDomain?: string;
     /** The public origin webhooks reach, when an ingress provider publishes one. */
@@ -263,6 +264,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     publishedInboundOrigin: env.publishedInboundOrigin,
     deploymentLabs: env.deploymentLabs,
     deploymentVoice: env.deploymentVoice,
+    sttFallback: env.sttFallback,
     phoneCallsEnabled: env.phoneCallsEnabled,
     phoneCallRingSeconds: env.phoneCallRingSeconds,
     navLinks: env.navLinks,

@@ -84,9 +84,20 @@ export function isPrivateOpenAiCompatibleHostname(hostname: string): boolean {
     return true;
   if (isCloudMetadataHost(normalized)) return false;
   if (ipVersion(normalized) !== 0) return isNonPublicAddress(normalized);
+  if (isOwnSpeechServiceName(normalized)) return true;
   return (process.env.RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS ?? "")
     .split(",")
     .some((entry) => entry.trim() !== "" && normalizeHost(entry.trim()) === normalized);
+}
+
+/**
+ * The host of `VOICE_NOTES_STT_URL` when it has no dot, as the bundled `stt` service does. Only
+ * the deployment's own network resolves such a name, so voice notes work without listing it.
+ */
+function isOwnSpeechServiceName(normalized: string): boolean {
+  if (normalized.includes(".")) return false;
+  const url = URL.parse(process.env.VOICE_NOTES_STT_URL?.trim() ?? "");
+  return url !== null && normalizeHost(url.hostname) === normalized;
 }
 
 /**

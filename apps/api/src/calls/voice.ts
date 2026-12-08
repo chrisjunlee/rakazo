@@ -22,7 +22,6 @@ import {
   AI_CONSENT_REQUIRED,
   ConnectionSetupError,
   MIN_VOICE_API_KEY_LENGTH,
-  SettingsScopeSchema,
 } from "@rakazo/contracts";
 import { ClientError, isTimeoutError, speakable, toUtterances } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -38,7 +37,6 @@ import {
   Prisma,
   remainingSpeechAllowance,
   runAsSystemInTransaction,
-  runAsTenant,
   saveVoicePreference,
   selectVoicePreference,
   voicePreferenceTarget,
@@ -46,20 +44,12 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
-import type { Context, Hono } from "hono";
-import type { isTrustedOrigin } from "../auth/trusted-origins.js";
-import { readBoundedBody } from "../http/http-body.js";
-import { crossSiteCookieRequest } from "../http/rpc-route.js";
 import { hasCredentialVoiceConsent } from "../voice/credential-consent.js";
 import type { DeploymentVoice } from "../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../voice/deployment-consent.js";
-import {
-  decodeAudioBase64,
-  optionalString,
-  parseVoiceRequestBody,
-} from "../voice/http-audio-input.js";
-import { voiceHttpError } from "../voice/http-errors.js";
 import { TRANSCRIBE, withSpeechCost } from "../voice/operator-cost.js";
+import type { SttFallbackConfig } from "../voice/stt-fallback.js";
+import { transcribeWithSttFallback } from "../voice/stt-fallback.js";
 import type { SpeechSummarizer } from "./speech-summary.js";
 import { voiceLinkOf } from "./voice-model-connection.js";
 
@@ -67,7 +57,11 @@ export interface VoiceDeps {
   prisma: PrismaClient;
   secrets: SecretStore;
   /** The instance flag (`MCP_ALLOW_PRIVATE_ENDPOINT`). */
-  env?: { mcpAllowPrivateEndpoint?: boolean; deploymentVoice?: DeploymentVoice };
+  env?: {
+    mcpAllowPrivateEndpoint?: boolean;
+    deploymentVoice?: DeploymentVoice;
+    sttFallback?: SttFallbackConfig;
+  };
   /** Set only when `VOICE_SUMMARY_MIN_CHARS` turns spoken summaries on. */
   speechSummary?: { summarize: SpeechSummarizer; minChars: number };
 }
@@ -86,7 +80,8 @@ export async function voiceProviderFor(deps: VoiceDeps, provider: string) {
   });
 }
 
-const SPEAK_TIMEOUT_MS = 60_000;
+export const SPEAK_TIMEOUT_MS = 60_000;
+export const TRANSCRIBE_TIMEOUT_MS = 120_000;
 export const MAX_SPEAK_REQUEST_BYTES = 16 * 1024;
 export const MAX_TRANSCRIBE_REQUEST_BYTES = 4 * Math.ceil(MAX_TRANSCRIBE_BYTES / 3) + 1024;
 
@@ -270,10 +265,17 @@ export async function includedVoice(
 
 /** Status must not decrypt a user's saved connection just to advertise capabilities. */
 export async function effectiveVoiceStatus(deps: VoiceDeps, actor: Actor, scope?: SettingsScope) {
+  const hasSttFallback = Boolean(deps.env?.sttFallback);
   const cred = await findDefaultVoiceCredential(deps.prisma, actor, scope);
-  if (cred) return toVoiceStatus(cred);
+  if (cred) {
+    const status = toVoiceStatus(cred);
+    return { ...status, transcribe: status.transcribe || hasSttFallback };
+  }
   const included = await includedVoice(deps, actor, scope);
-  if (!included || (!included.synthesize && !included.transcribe)) return toVoiceStatus(null);
+  if (!included || (!included.synthesize && !included.transcribe)) {
+    const empty = toVoiceStatus(null);
+    return hasSttFallback ? { ...empty, transcribe: true } : empty;
+  }
   const status = toVoiceStatus({
     provider: included.deployment.provider,
     voiceId: included.deployment.voiceId,
@@ -281,7 +283,7 @@ export async function effectiveVoiceStatus(deps: VoiceDeps, actor: Actor, scope?
   return {
     ...status,
     ready: status.ready && included.synthesize,
-    transcribe: status.transcribe && included.transcribe,
+    transcribe: (status.transcribe && included.transcribe) || hasSttFallback,
   };
 }
 
@@ -817,6 +819,7 @@ export async function transcribeVoice(
   },
 ) {
   input.signal?.throwIfAborted();
+  const fallback = deps.env?.sttFallback;
   const loaded = await loadDefaultVoiceCredential(
     deps,
     actor,
@@ -824,7 +827,12 @@ export async function transcribeVoice(
     input.signal,
     "transcribe",
   );
-  if (!loaded) throw new NoVoiceConfigured("key");
+  if (!loaded) {
+    if (!fallback) throw new NoVoiceConfigured("key");
+    return withVoiceConnection(OPENAI_COMPATIBLE_VOICE_PROVIDER_ID, false, () =>
+      transcribeWithSttFallback(actor, input, fallback),
+    );
+  }
   if (
     !loaded.deployment &&
     !(await hasCredentialVoiceConsent(deps.prisma, actor, loaded.cred.provider, loaded.apiKey))
@@ -833,6 +841,11 @@ export async function transcribeVoice(
   }
   const provider = await voiceProviderFor(deps, loaded.cred.provider);
   if (!provider.transcribe) {
+    if (fallback) {
+      return withVoiceConnection(OPENAI_COMPATIBLE_VOICE_PROVIDER_ID, false, () =>
+        transcribeWithSttFallback(actor, input, fallback),
+      );
+    }
     throw new ORPCError("BAD_REQUEST", {
       message: "This voice provider does not transcribe audio. Use on-device dictation instead.",
     });
@@ -871,6 +884,7 @@ export async function transcribeInboundVoice(
   input: { audio: Uint8Array; mimeType: string; signal?: AbortSignal },
 ): Promise<string | null> {
   if (input.audio.byteLength > MAX_TRANSCRIBE_BYTES) return null;
+  const fallback = deps.env?.sttFallback;
   const loaded = await loadDefaultVoiceCredential(
     deps,
     owner,
@@ -878,7 +892,13 @@ export async function transcribeInboundVoice(
     input.signal,
     "transcribe",
   );
-  if (!loaded) return null;
+  if (!loaded) {
+    if (!fallback) return null;
+    const result = await withVoiceConnection(OPENAI_COMPATIBLE_VOICE_PROVIDER_ID, false, () =>
+      transcribeWithSttFallback(owner, input, fallback),
+    );
+    return result.text;
+  }
   if (loaded.deployment) {
     const deployment = deps.env?.deploymentVoice;
     if (
@@ -895,7 +915,13 @@ export async function transcribeInboundVoice(
     return null;
   }
   const provider = await voiceProviderFor(deps, loaded.cred.provider);
-  if (!provider.transcribe) return null;
+  if (!provider.transcribe) {
+    if (!fallback) return null;
+    const result = await withVoiceConnection(OPENAI_COMPATIBLE_VOICE_PROVIDER_ID, false, () =>
+      transcribeWithSttFallback(owner, input, fallback),
+    );
+    return result.text;
+  }
   const { text } = await withSpeechCost(deps, owner, loaded, TRANSCRIBE, () =>
     withVoiceConnection(loaded.cred.provider, loaded.linked, () =>
       provider.transcribe!(
@@ -915,80 +941,4 @@ export async function transcribeInboundVoice(
   return text;
 }
 
-export function mountVoiceHttpRoutes(
-  app: Hono,
-  deps: VoiceDeps,
-  authenticate: (c: Context) => Promise<Actor | null>,
-  env: Parameters<typeof isTrustedOrigin>[1],
-) {
-  app.use("/api/voice/*", async (c, next) => {
-    if (crossSiteCookieRequest(c.req.raw, env)) {
-      return c.json({ error: "Request origin is not allowed." }, 403);
-    }
-    return next();
-  });
-
-  app.post("/api/voice/speak", async (c) => {
-    const actor = await authenticate(c);
-    if (!actor) return c.json({ error: "Unauthorized" }, 401);
-    const raw = await readBoundedBody(c.req.raw, MAX_SPEAK_REQUEST_BYTES);
-    if (raw === null) return c.json({ error: "Request body is too large." }, 413);
-    const body = parseVoiceRequestBody(raw);
-    try {
-      const clip = await runAsTenant(actor, () =>
-        synthesizeVoice(deps, actor, {
-          text: String((body as { text?: unknown }).text ?? ""),
-          callId: optionalString(body.callId)?.slice(0, 200),
-          voiceId: optionalString((body as { voiceId?: unknown }).voiceId),
-          botId: optionalString((body as { botId?: unknown }).botId),
-          scope: SettingsScopeSchema.safeParse((body as { scope?: unknown }).scope).data,
-          signal: AbortSignal.any(
-            [c.req.raw.signal, AbortSignal.timeout(SPEAK_TIMEOUT_MS)].filter(
-              Boolean,
-            ) as AbortSignal[],
-          ),
-        }),
-      );
-      // Copy into a fresh ArrayBuffer-backed view: DOM-lib BodyInit rejects
-      // Uint8Array<ArrayBufferLike> since TS 5.7.
-      return new Response(new Uint8Array(clip.bytes), {
-        headers: {
-          "content-type": clip.mimeType,
-          "cache-control": "no-store",
-          // Set only when the provider spoke with a voice other than the one asked for.
-          ...(clip.voiceId ? { "x-voice-id": clip.voiceId } : {}),
-        },
-      });
-    } catch (error) {
-      return voiceHttpError(c, error);
-    }
-  });
-
-  app.post("/api/voice/transcribe", async (c) => {
-    const actor = await authenticate(c);
-    if (!actor) return c.json({ error: "Unauthorized" }, 401);
-    const raw = await readBoundedBody(c.req.raw, MAX_TRANSCRIBE_REQUEST_BYTES);
-    if (raw === null) return c.json({ error: "Request body is too large." }, 413);
-    const body = parseVoiceRequestBody(raw);
-    const audioBase64 = String((body as { audioBase64?: unknown }).audioBase64 ?? "");
-    const language = optionalString((body as { language?: unknown }).language);
-    try {
-      const audio = decodeAudioBase64(audioBase64);
-      const result = await runAsTenant(actor, () =>
-        transcribeVoice(deps, actor, {
-          audio,
-          mimeType: String((body as { mimeType?: unknown }).mimeType ?? "audio/webm"),
-          language,
-          callId: optionalString(body.callId)?.slice(0, 200),
-          signal: c.req.raw.signal,
-        }),
-      );
-      // A silent or unusable clip reaches the client as no words, with no error to report.
-      if (!result.text.trim())
-        getLogger().info("voice transcript empty", { bytes: audio.byteLength });
-      return c.json({ text: result.text });
-    } catch (error) {
-      return voiceHttpError(c, error);
-    }
-  });
-}
+export { mountVoiceHttpRoutes } from "./voice-http.js";

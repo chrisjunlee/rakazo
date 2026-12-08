@@ -297,6 +297,8 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   phone_lines: { skip: "phone numbers belong to the source deployment", ...leftWith(IN_SPACES) },
   phone_calls: { skip: "phone numbers belong to the source deployment", ...leftWith(IN_SPACES) },
   mcp_oauth_sessions: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
+  // A voice note being uploaded and transcribed; the sent message carries the result.
+  voice_notes: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   model_oauth_sessions: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   messaging_install_sessions: {
     skip: TRANSIENT,

@@ -3,6 +3,7 @@ import {
   assertAllowedOpenAiCompatibleRequestUrl,
   assertAllowedOpenAiCompatibleUrl,
   assertHttpsForKeyedOpenAiCompatibleUrl,
+  isPrivateOpenAiCompatibleHostname,
   normalizeOpenAiCompatibleBaseUrl,
   openAiCompatAllowPublicHosts,
   PRIVATE_MODEL_ENDPOINT_MESSAGE,
@@ -12,12 +13,15 @@ const OWNER = { allowPrivate: true };
 
 const savedAllowPublic = process.env.RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC;
 const savedPrivateHosts = process.env.RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS;
+const savedSttUrl = process.env.VOICE_NOTES_STT_URL;
 
 afterEach(() => {
   if (savedAllowPublic === undefined) delete process.env.RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC;
   else process.env.RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC = savedAllowPublic;
   if (savedPrivateHosts === undefined) delete process.env.RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS;
   else process.env.RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS = savedPrivateHosts;
+  if (savedSttUrl === undefined) delete process.env.VOICE_NOTES_STT_URL;
+  else process.env.VOICE_NOTES_STT_URL = savedSttUrl;
 });
 
 describe("openai-compatible URL policy", () => {
@@ -282,5 +286,22 @@ describe("model provider allowlist and built-in public hosts", () => {
     expect(assertAllowedOpenAiCompatibleUrl("http://127.0.0.1:8000/v1", OWNER).href).toBe(
       "http://127.0.0.1:8000/v1",
     );
+  });
+
+  it("recognizes a dotless VOICE_NOTES_STT_URL host as private without listing it", () => {
+    delete process.env.RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS;
+    process.env.RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC = "0";
+    process.env.VOICE_NOTES_STT_URL = "http://stt:8000/v1";
+
+    expect(isPrivateOpenAiCompatibleHostname("stt")).toBe(true);
+    expect(assertAllowedOpenAiCompatibleUrl("http://stt:8000/v1", OWNER).href).toBe(
+      "http://stt:8000/v1",
+    );
+    expect(() => assertAllowedOpenAiCompatibleUrl("http://stt:8000/v1")).toThrow(
+      PRIVATE_MODEL_ENDPOINT_MESSAGE,
+    );
+
+    process.env.VOICE_NOTES_STT_URL = "https://speech.example.test/v1";
+    expect(isPrivateOpenAiCompatibleHostname("speech.example.test")).toBe(false);
   });
 });

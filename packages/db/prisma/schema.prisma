@@ -1078,6 +1078,7 @@ model SpaceMember {
   modelRoleChoices SpaceModelRoleChoice[]
   settingOverrides SpaceSettingOverride[]
   threadReads      ThreadRead[]
+  voiceNotes       VoiceNote[]
 
   @@unique([spaceId, userId])
   @@index([organizationId, userId])
@@ -1491,6 +1492,43 @@ model Thread {
   @@index([spaceId, userId])
   @@index([helperBotId])
   @@map("threads")
+}
+
+/// A recorded voice note on its way into a chat: uploaded in parts, transcribed after it
+/// arrives, then sent as the member's message (the audio plus its transcript).
+model VoiceNote {
+  id               String      @id @default(cuid())
+  /// The recording device's id for the note, so a resumed upload finds the same row.
+  clientId         String
+  userId           String
+  spaceId          String
+  member           SpaceMember @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade)
+  botId            String?
+  groupId          String?
+  mimeType         String
+  durationMs       Int
+  bytes            Int
+  parts            Int
+  receivedParts    Int[]       @default([])
+  /// uploading | queued | transcribing | sending | done | failed
+  status           String      @default("uploading")
+  segmentsDone     Int         @default(0)
+  segmentsTotal    Int         @default(0)
+  /// Transcripts of finished segments, so a restart resumes where it stopped.
+  segmentTexts     Json?
+  /// Seconds of the recording the segments cover; pieces transcribed while recording count.
+  transcribedUntil Float       @default(0)
+  artifactId       String?
+  transcript       String?
+  error            String?
+  recordedAt       DateTime?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  @@unique([userId, clientId])
+  @@index([spaceId, userId, status])
+  @@index([status, updatedAt])
+  @@map("voice_notes")
 }
 
 /// One member's personal state for a chat: how far they've read, and whether they've snoozed

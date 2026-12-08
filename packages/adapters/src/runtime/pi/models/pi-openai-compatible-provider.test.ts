@@ -41,10 +41,13 @@ import {
 } from "./pi-openai-compatible-provider.js";
 
 const savedPrivateHosts = process.env.RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS;
+const savedSttUrl = process.env.VOICE_NOTES_STT_URL;
 
 afterEach(() => {
   if (savedPrivateHosts === undefined) delete process.env.RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS;
   else process.env.RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS = savedPrivateHosts;
+  if (savedSttUrl === undefined) delete process.env.VOICE_NOTES_STT_URL;
+  else process.env.VOICE_NOTES_STT_URL = savedSttUrl;
 });
 
 /** Fixtures connect as the deployment owner, who may use local model servers. */
@@ -568,6 +571,36 @@ describe("openai-compatible provider", () => {
       });
     });
     expect(error).toMatchObject({
+      message: "Public model server hostname resolved to a private address",
+    });
+  });
+
+  const lookupError = (url: string, address: string) =>
+    new Promise<Error | null>((resolve) => {
+      const target = new URL(url);
+      createOpenAiCompatibleLookup(target, async () => [{ address, family: 4 }], OWNER)(
+        target.hostname,
+        { family: 0, all: false },
+        (error) => resolve(error),
+      );
+    });
+
+  it("trusts the deployment's own speech server without it being listed", async () => {
+    delete process.env.RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS;
+    process.env.VOICE_NOTES_STT_URL = "http://stt:8000/v1";
+
+    expect(await lookupError("http://stt:8000/v1", "172.20.0.5")).toBeNull();
+    expect(await lookupError("http://other:8000/v1", "172.20.0.5")).toMatchObject({
+      message: "Public model server hostname resolved to a private address",
+    });
+  });
+
+  it("keeps a speech server with a dotted name under the public rules", async () => {
+    delete process.env.RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS;
+    process.env.VOICE_NOTES_STT_URL = "https://speech.example.test/v1";
+
+    expect(await lookupError("https://speech.example.test/v1", "93.184.216.34")).toBeNull();
+    expect(await lookupError("https://speech.example.test/v1", "172.20.0.5")).toMatchObject({
       message: "Public model server hostname resolved to a private address",
     });
   });

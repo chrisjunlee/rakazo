@@ -172,6 +172,7 @@ import type { SpaceDeletionDeps } from "./spaces/space-deletion.js";
 import { afterSpaceDeparture } from "./spaces/space-departure.js";
 import { cspReportRoutes } from "./telemetry/csp-report.js";
 import { monitoringRoutes } from "./telemetry/monitoring.js";
+import { mountVoiceNotes } from "./voice/mount-voice-notes.js";
 import { startComputerVpnRuntime } from "./vpn/vpn-monitor.js";
 import { mountWebhookHttpRoutes } from "./webhooks/webhook.js";
 
@@ -883,6 +884,12 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   mountExportRoutes(app, { prisma, auth, artifacts, home, sessionActor, env });
   mountArtifactHttpRoutes(app, routerDeps, sessionActor, env);
   mountVoiceHttpRoutes(app, { prisma, secrets, env }, (c) => sessionActor(c.req.raw), env);
+  const voiceNotes = mountVoiceNotes(
+    app,
+    { prisma, secrets, artifacts, events, jobs, sandbox },
+    env,
+    (c) => sessionActor(c.req.raw),
+  );
   mountAccountImportRoute(
     app,
     { ...spaceDeletionDeps, maxArtifactBytes: env.maxUploadSizeBytes, realtime },
@@ -976,6 +983,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         // Abort boot waits before draining jobs, so stop() never waits out waitForComputerReady,
         // and end run claims at once while ordinary requests still finish.
         shutdown.abort();
+        // Kills any ffmpeg a voice note is running; the next start's sweep resumes the note.
+        voiceNotes.stop();
         // Aborted runs and live phone calls hand themselves back while realtime is still open.
         const runsStopped = Promise.all([runs?.stop(), phoneCalls.drain()]);
         // The next release polls for chat messages now; replies from turns still running send.

@@ -499,6 +499,7 @@ services:
       [
         "find",
         "/data",
+        "/stt-cache",
         "!",
         "(",
         "-user",
@@ -516,6 +517,41 @@ services:
     restart: "no"
     volumes:
       - ../../data:/data
+      - stt-cache:/stt-cache
+
+  # Optional self-hosted Whisper speech-to-text for voice notes (OpenAI-compatible /v1/audio/transcriptions).
+  # Start with `--profile stt` and set VOICE_NOTES_STT_URL=http://stt:8000/v1.
+  stt:
+    profiles: [stt]
+    image: ${RAKAZO_STT_IMAGE:-ghcr.io/speaches-ai/speaches:0.8.3-cpu@sha256:21e3df06d842fb7802ab470dd77c25f0e8c0d22950e8d8c6ae886e851af53ef8}
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: ${RAKAZO_STT_MEMORY_LIMIT:-2g}
+    memswap_limit: ${RAKAZO_STT_MEMORY_LIMIT:-2g}
+    cpus: ${WHISPER_CPU_THREADS:-2}
+    environment:
+      WHISPER__INFERENCE_DEVICE: ${WHISPER_INFERENCE_DEVICE:-cpu}
+      WHISPER__COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
+      WHISPER__CPU_THREADS: ${WHISPER_CPU_THREADS:-2}
+      WHISPER__TTL: ${WHISPER_TTL:-300}
+      ENABLE_UI: "false"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - stt-cache:/home/ubuntu/.cache/huggingface/hub
+    depends_on:
+      data-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   # Applies migrations as the database owner, creates the runtime login, and exits. Only this
   # container gets the owner login: the API and worker connect as rakazo_app, which row-level
@@ -604,6 +640,9 @@ services:
       CREDIT_CODES:
       DEPLOYMENT_VOICE:
       VOICE_SUMMARY_MIN_CHARS:
+      VOICE_NOTES_STT_URL:
+      VOICE_NOTES_STT_MODEL: ${VOICE_NOTES_STT_MODEL:-Systran/faster-whisper-small}
+      FFMPEG_PATH:
       MAX_API_KEYS_PER_ACCOUNT:
       API_KEY_REQUESTS_PER_MINUTE:
     healthcheck:
@@ -653,6 +692,8 @@ services:
       WEB_ORIGIN:
       GRAPHILE_WORKER_CONCURRENCY:
       RUN_DRAIN_ENABLED:
+      # As on the api, so both treat the speech server's bare host name as private.
+      VOICE_NOTES_STT_URL:
     volumes:
       - ../../data:/data
     depends_on:
@@ -743,4 +784,5 @@ volumes:
   vpn-data:
   postgres:
   pgdata:
+  stt-cache:
   webassets:
