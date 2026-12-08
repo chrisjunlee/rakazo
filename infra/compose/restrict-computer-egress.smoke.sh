@@ -343,4 +343,17 @@ grep -q 'SANDBOX_COMPUTER_EGRESS' "$root/../../.env.example" || fail ".env.examp
 grep -q 'SANDBOX_COMPUTER_EGRESS' "$root/.env.images.example" ||
   fail ".env.images.example lacks the flag"
 
+# When RAKAZO-VPN-KS sits at position 1 of DOCKER-USER above the managed prefix,
+# re-running --apply must leave the chain untouched (no rule-order tug-of-war).
+cp "$scratch/v4.clean" "$v4_state"
+{ printf '%s\n' 'DOCKER-USER -i rakazo-c+ -j RAKAZO-VPN-KS'; cat "$v4_state"; } >"$v4_state.tmp"
+mv "$v4_state.tmp" "$v4_state"
+calls_before_vpn="$(wc -l <"$v4_calls")"
+RAKAZO_IPTABLES="$bin/iptables" RAKAZO_IP6TABLES="$bin/ip6tables" bash "$script" --apply
+new_vpn_calls="$(tail -n +"$((calls_before_vpn + 1))" "$v4_calls")"
+[[ "$(grep -c '^-I ' <<<"$new_vpn_calls" || true)" == 0 ]] ||
+  fail "--apply re-inserted rules above RAKAZO-VPN-KS"
+[[ "$(head -1 "$v4_state")" == 'DOCKER-USER -i rakazo-c+ -j RAKAZO-VPN-KS' ]] ||
+  fail "RAKAZO-VPN-KS was displaced from position 1"
+
 echo "restrict-computer-egress smoke checks passed."

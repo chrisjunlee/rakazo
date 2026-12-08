@@ -22,10 +22,24 @@ export let computerEgressMode: ComputerEgressMode =
 // In both modes, once the rules are in place, a configured SANDBOX_COMPUTER_DNS that no server
 // answers fails the provision the same way, so the next one probes again.
 let egressAttempt: Promise<void> | undefined;
-let egressCheck: "pending" | "verified" | "missing" | "failed" = "pending";
+export type EgressCheckState = "pending" | "verified" | "missing" | "failed";
+let egressCheck: EgressCheckState = "pending";
 
-export async function ensureComputerEgress() {
-  const needsCheck = screenNetworkMode !== "internal" && computerEgressSetting !== "open";
+export function getEgressCheckState(): EgressCheckState {
+  return egressCheck;
+}
+
+export function getComputerEgressMode(): ComputerEgressMode {
+  return computerEgressMode;
+}
+
+export async function ensureComputerEgress(
+  dnsOverride?: string[],
+  options?: { allowOpenOverride?: boolean },
+) {
+  const needsCheck =
+    screenNetworkMode !== "internal" &&
+    (options?.allowOpenOverride === true || computerEgressSetting !== "open");
   try {
     await ensureComputerImage();
   } catch (error) {
@@ -36,7 +50,7 @@ export async function ensureComputerEgress() {
 
   if (!egressAttempt) {
     egressCheck = "pending";
-    egressAttempt = verifyRestrictedEgress(docker, COMPUTER_IMAGE, computerDns).then(
+    egressAttempt = verifyRestrictedEgress(docker, COMPUTER_IMAGE, dnsOverride ?? computerDns).then(
       () => {
         computerEgressMode = "restricted";
         egressCheck = "verified";
@@ -45,7 +59,7 @@ export async function ensureComputerEgress() {
       (error) => {
         const missing = error instanceof EgressNotEnforced;
         egressCheck = missing ? "missing" : "failed";
-        if (missing && computerEgressSetting === "auto") {
+        if (missing && computerEgressSetting === "auto" && !options?.allowOpenOverride) {
           getLogger().warn("computer egress is open: the host firewall rules are not installed", {
             error: error.message,
           });
@@ -57,6 +71,17 @@ export async function ensureComputerEgress() {
     );
   }
   await egressAttempt;
+}
+
+/** Re-runs the restricted-egress probe from scratch so newly installed host rules take effect live. */
+export async function recheckComputerEgress(
+  dnsOverride?: string[],
+  options?: { allowOpenOverride?: boolean },
+): Promise<EgressCheckState> {
+  egressAttempt = undefined;
+  egressCheck = "pending";
+  await ensureComputerEgress(dnsOverride, options);
+  return egressCheck;
 }
 
 export function computerEgressReport() {

@@ -688,6 +688,11 @@ export function homeVolumeMatches(
   );
 }
 
+export const IPV6_DISABLE_SYSCTLS: Readonly<Record<string, string>> = {
+  "net.ipv6.conf.all.disable_ipv6": "1",
+  "net.ipv6.conf.default.disable_ipv6": "1",
+};
+
 export interface ComputerCreateInput {
   name: string;
   image: string;
@@ -707,6 +712,8 @@ export interface ComputerCreateInput {
   /** PAC URL for the bot browser (see resolveComputerBrowserProxyPacUrl). */
   browserProxyPacUrl?: string;
   locale?: ComputerLocale;
+  /** Disable IPv6 inside restricted/VPN containers to prevent IPv6 leaks. */
+  disableIpv6?: boolean;
 }
 
 interface PointerInput {
@@ -781,6 +788,7 @@ export function containerCreateOptions(input: ComputerCreateInput) {
       AutoRemove: false,
       NetworkMode: input.networkMode ?? "bridge",
       ...(input.dns ? { Dns: input.dns } : {}),
+      ...(input.disableIpv6 ? { Sysctls: { ...IPV6_DISABLE_SYSCTLS } } : {}),
       ...computerGpuHostConfig(input.gpu),
       // No driver named: Docker picks whichever one on the host provides GPUs.
       ...(input.computeGpus !== undefined

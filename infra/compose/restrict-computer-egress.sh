@@ -164,10 +164,16 @@ chain_has_prefix() {
     [[ "$line" == "-A $chain "* ]] || continue
     current+=("${line#-A $chain }")
   done < <("$cmd" -S "$chain" 2>/dev/null || true)
-  ((${#current[@]} >= ${#wanted[@]})) || return 1
+  local offset=0
+  if [[ "$chain" == "DOCKER-USER" && ${#current[@]} -gt 0 ]]; then
+    if [[ "$(normalize_rule "${current[0]}")" == "$(normalize_rule "-i ${BRIDGE_PREFIX}+ -j RAKAZO-VPN-KS")" ]]; then
+      offset=1
+    fi
+  fi
+  ((${#current[@]} - offset >= ${#wanted[@]})) || return 1
   local i
   for ((i = 0; i < ${#wanted[@]}; i++)); do
-    [[ "$(normalize_rule "${current[i]}")" == "$(normalize_rule "${wanted[i]}")" ]] || return 1
+    [[ "$(normalize_rule "${current[i + offset]}")" == "$(normalize_rule "${wanted[i]}")" ]] || return 1
   done
 }
 

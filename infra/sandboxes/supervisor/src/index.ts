@@ -8,6 +8,7 @@ import { computerEgressSetting, screenNetworkMode } from "./context.js";
 import { ensureComputerEgress } from "./egress.js";
 import { reclaimIdleComputerNetworks } from "./networks.js";
 import { supervisorApp } from "./routes.js";
+import { syncActiveVpnRuntime } from "./vpn-setup.js";
 
 export { supervisorApp };
 
@@ -23,6 +24,9 @@ async function startSupervisor() {
       logger.error("computer egress probe failed", error),
     );
   }
+  void syncActiveVpnRuntime().catch((error) => {
+    logger.error("active VPN runtime sync failed", error);
+  });
   void reclaimIdleComputerNetworks().catch((error) => {
     logger.error("computer network reclaim failed", error);
   });

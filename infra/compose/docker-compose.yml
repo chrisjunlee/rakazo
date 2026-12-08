@@ -434,6 +434,7 @@ services:
       SANDBOX_COMPUTER_GPU: ${SANDBOX_COMPUTER_GPU:-}
       SANDBOX_COMPUTER_COMPUTE_GPUS: ${SANDBOX_COMPUTER_COMPUTE_GPUS:-}
       SANDBOX_COMPUTER_BROWSER_PROXY_PAC_URL: ${SANDBOX_COMPUTER_BROWSER_PROXY_PAC_URL:-}
+      RAKAZO_VPN_REQUIRED: ${RAKAZO_VPN_REQUIRED:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_FORMAT: ${LOG_FORMAT:-}
       AXIOM_TOKEN: ${AXIOM_TOKEN:-}
@@ -446,9 +447,42 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ../../data:/data
+      # The optional VPN manager's socket; empty unless it runs.
+      - /var/run/rakazo-vpn:/var/run/rakazo-vpn
     depends_on:
       computer:
         condition: service_completed_successfully
+
+  # Optional: per-bot WireGuard VPNs + Kill Switch. Start with `--profile vpn`.
+  # Edits host routing and firewall via NET_ADMIN + SYS_MODULE (no Privileged mode).
+  vpn:
+    profiles: [vpn]
+    build:
+      context: ../..
+      dockerfile: infra/vpn-manager/Dockerfile
+    image: ${RAKAZO_VPN_IMAGE:-rakazo-vpn}:${RAKAZO_VPN_IMAGE_TAG:-local}
+    restart: unless-stopped
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 128
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      RAKAZO_VPN_HTTP_PORT: ${RAKAZO_VPN_HTTP_PORT:-5174}
+      RAKAZO_VPN_ALLOWED_HOSTS: ${RAKAZO_VPN_ALLOWED_HOSTS:-}
+      RAKAZO_VPN_DISABLE_DOCKER_PROBES: ${RAKAZO_VPN_DISABLE_DOCKER_PROBES:-0}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/run/rakazo-vpn:/var/run/rakazo-vpn
+      - vpn-data:/data
 
   computer:
     image: rakazo/computer:local
@@ -706,6 +740,7 @@ volumes:
   ingress:
   tailscale-ingress-state:
   tailscale-state:
+  vpn-data:
   postgres:
   pgdata:
   webassets:

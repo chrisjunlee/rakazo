@@ -117,6 +117,12 @@ import {
   toSandboxInput,
   workspaceTarget,
 } from "./supervisor-logic.js";
+import {
+  computerIpv6SysctlsMatch,
+  syncBotVpnGeoOnBoot,
+  verifyBotVpnBeforeStart,
+} from "./vpn-boot.js";
+import { registerVpnRoutes } from "./vpn-routes.js";
 
 const app = new Hono();
 
@@ -150,6 +156,8 @@ app.use("*", async (c, next) => {
 app.get("/health", (c) => c.json({ ok: true, image: COMPUTER_IMAGE }));
 app.get("/diagnostics/egress", (c) => c.text(computerEgressReport()));
 
+registerVpnRoutes(app);
+
 app.use("/computers", limitSupervisorRequestBody);
 app.use("/computers/*", limitSupervisorRequestBody);
 registerBrowserRoutes(app);
@@ -172,6 +180,8 @@ app.post("/computers", async (c) => {
     });
     return await withBotLifecycleLock(body.botId, async () => {
       await ensureComputerEgress();
+      const vpnGeo = await verifyBotVpnBeforeStart(body.botId);
+      const disableIpv6 = computerEgressMode === "restricted";
       // Docker resolves the render node anew on every start, so check it again now.
       const gpu = computerGpu && resolveComputerGpu();
       const runtimeInfo = await inspectSupervisorContainer();
@@ -276,6 +286,7 @@ app.post("/computers", async (c) => {
           computerLocaleMatches(info.Config.Env, locale) &&
           // And the bot browser's proxy auto-config.
           computerBrowserProxyPacMatches(info.Config.Env, computerBrowserProxyPacUrl) &&
+          (vpnGeo === null || computerIpv6SysctlsMatch(info.HostConfig.Sysctls, disableIpv6)) &&
           controlPublishOk &&
           (!storage.homeVolume || homeVolumeMatches(info.HostConfig.Mounts, storage.homeVolume)) &&
           // A computer that cannot rejoin its network is replaced below instead.
@@ -284,6 +295,7 @@ app.post("/computers", async (c) => {
         ) {
           const started = !info.State.Running;
           if (started) await existing.start();
+          await syncBotVpnGeoOnBoot(body.botId, existing, vpnGeo);
           return c.json({
             id: existing.id,
             image: COMPUTER_IMAGE,
@@ -343,6 +355,7 @@ app.post("/computers", async (c) => {
           computeGpus: computerComputeGpus,
           browserProxyPacUrl: computerBrowserProxyPacUrl,
           locale,
+          disableIpv6,
         });
         let container: Docker.Container | undefined;
         const removeNamedComputer = () =>
@@ -372,6 +385,7 @@ app.post("/computers", async (c) => {
             removeNamedComputer,
           );
           await container.start();
+          await syncBotVpnGeoOnBoot(body.botId, container, vpnGeo);
         } catch (error) {
           // Never force removal: a lost start response may hide a running computer.
           // Docker also refuses network removal while any endpoint is attached.

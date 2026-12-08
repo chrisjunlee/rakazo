@@ -139,3 +139,24 @@ export async function controlBrowser(
   }
   return { code: body.code, result: body.result };
 }
+
+/** Best-effort kick to the persistent in-container CDP daemon to apply geo-profile immediately. */
+export async function controlEnsureGeo(
+  endpoint: { url: string; token: string },
+  cdpPort = 9222,
+): Promise<void> {
+  try {
+    await fetch(controlOriginUrl(endpoint.url, "/v1/cdp/ensure-geo"), {
+      method: "POST",
+      redirect: "error",
+      headers: {
+        authorization: `Bearer ${endpoint.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ cdpPort }),
+      signal: AbortSignal.timeout(3_000),
+    });
+  } catch {
+    // Best-effort: older images or sleeping browsers pick up geo-profile on next launch/poll.
+  }
+}

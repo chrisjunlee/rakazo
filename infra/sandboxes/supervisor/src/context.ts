@@ -31,7 +31,10 @@ const computerContext =
   process.env.RAKAZO_COMPUTER_CONTEXT ??
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../computer");
 export const ensureComputerImage = computerImageEnsurer(docker, COMPUTER_IMAGE, computerContext);
-const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
+export const repositoryRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../../..",
+);
 export const dataDir = path.resolve(repositoryRoot, process.env.DATA_DIR ?? "./data");
 export let supervisorInfo: Docker.ContainerInspectInfo | undefined;
 export const supervisorToken = resolveSupervisorToken(process.env);
