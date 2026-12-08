@@ -61,10 +61,12 @@ describe("the images compose file", () => {
       "data-init",
       "migrate",
       "postgres",
+      "stt",
       "supervisor",
       "tailscale",
       "tailscale-ingress",
       "updater",
+      "vpn",
       "web",
       "worker",
     ]);
@@ -212,6 +214,10 @@ describe("the images compose file", () => {
       } else if (name === "updater") {
         expect(hasSocket).toBe(true);
         expect(service.profiles).toEqual(["updater"]);
+        expect(service.ports).toBeUndefined();
+      } else if (name === "vpn") {
+        expect(hasSocket).toBe(true);
+        expect(service.profiles).toEqual(["vpn"]);
         expect(service.ports).toBeUndefined();
       } else {
         expect(hasSocket).toBe(false);

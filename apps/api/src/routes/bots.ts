@@ -574,7 +574,10 @@ export function botsRoutes(ctx: RouterContext) {
       setComputer: authed.bots.setComputer.handler(async ({ context, input }) => {
         const previous =
           input.mode === "team"
-            ? await repos.getBot(context.actor, input.botId).catch(() => undefined)
+            ? await bestEffort(
+                "read previous bot before computer switch",
+                repos.getBot(context.actor, input.botId),
+              )
             : undefined;
         const { bot, switched } = await switchBotComputer(
           { ...deps, repos },

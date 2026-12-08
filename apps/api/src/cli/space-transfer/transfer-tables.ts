@@ -299,6 +299,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   mcp_oauth_sessions: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   // A voice note being uploaded and transcribed; the sent message carries the result.
   voice_notes: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
+  vpn_switch_prompts: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   model_oauth_sessions: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   messaging_install_sessions: {
     skip: TRANSIENT,
