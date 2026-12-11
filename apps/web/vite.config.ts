@@ -103,6 +103,8 @@ export default defineConfig(({ command, mode }) => {
           });
           server.middlewares.use(sharedPageHeaders);
           if (instanceTheme) server.middlewares.use(instanceTheme);
+          // Answers the manifest per address, as the preview server does for a built app.
+          server.middlewares.use(settings.appIcon);
           attachDesktopStackProbe(server, settings);
           // The hosts the running server allows, as Vite resolved them, for proxied upgrades.
           proxyHosts = server.config.server.allowedHosts;
