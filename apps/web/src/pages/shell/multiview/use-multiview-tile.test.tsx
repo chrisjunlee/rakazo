@@ -1,23 +1,11 @@
 // @vitest-environment jsdom
 import type { Bot, ThreadSnapshot } from "@rakazo/contracts";
-import type { ReactNode } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { createQueryRoot } from "../../../lib/query/query-root.test-support";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { useMultiviewTile } from "./use-multiview-tile";
-
-vi.mock("@lingui/core/macro", () => ({
-  t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-}));
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
 
 let container: HTMLDivElement;
 let root: ReturnType<typeof createQueryRoot>;

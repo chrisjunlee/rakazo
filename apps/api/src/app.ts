@@ -86,13 +86,7 @@ import {
   runAsSystem,
 } from "@rakazo/db";
 import type { Logger } from "@rakazo/logging";
-import {
-  bestEffort,
-  createServiceLogger,
-  getLogger,
-  installLogger,
-  SERVICE_NAMES,
-} from "@rakazo/logging";
+import { createServiceLogger, getLogger, installLogger, SERVICE_NAMES } from "@rakazo/logging";
 import { requestLogging } from "@rakazo/logging/hono";
 import { MarkdownMemoryStore } from "@rakazo/memory";
 import { Hono } from "hono";
@@ -100,6 +94,7 @@ import { cors } from "hono/cors";
 import { finishStalledOrganizationDeletions } from "./account/account-deletion.js";
 import { mountAccountImportRoute } from "./account/account-import.js";
 import { mountExportRoutes } from "./account/export-routes.js";
+import { createAppStop, mountAppHealthRoutes } from "./app-shutdown.js";
 import { mountAuthCapabilities } from "./auth/auth-capabilities.js";
 import {
   authLibraryLogger,
@@ -161,7 +156,6 @@ import { createMeetingAnswers } from "./meetings/meeting-answers.js";
 import { mountMeetingWebhook } from "./meetings/meeting-routes.js";
 import { startMessagingRuntime } from "./messaging/messaging-runtime.js";
 import { mountSlackInstallCallback } from "./messaging/messaging-webhook.js";
-import { settleWithTimeout } from "./messaging/team-chat-startup.js";
 import { recordSignInEnded } from "./models/model-connect-analytics.js";
 import { apiPhoneCalls } from "./phone-calls/app-phone-calls.js";
 import type { RouterDeps } from "./router.js";
@@ -939,29 +933,22 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         })
       : undefined;
 
-  app.route(
-    "/",
-    healthRoutes(
-      () => ({
-        runtime: env.agentRuntime,
-        sandbox: env.sandboxProvider,
-        integrations: [stack.composio, pipedream, connectors.digitalocean].flatMap((provider) =>
-          provider ? [provider.describe().id] : [],
-        ),
-        messaging: Boolean(messaging),
-        email: email?.describe().id ?? null,
-        billing: billingProvider?.describe().id ?? null,
-        jobs: env.wakeupDriver,
-        realtime: realtime.describe().id,
-        secrets: secrets.describe(),
-        degraded: secrets.describe().capabilities.degraded ?? false,
-        revision: env.gitSha ?? null,
-      }),
-      databaseProbe(prisma),
+  mountAppHealthRoutes(app, prisma, () => ({
+    runtime: env.agentRuntime,
+    sandbox: env.sandboxProvider,
+    integrations: [stack.composio, pipedream, connectors.digitalocean].flatMap((provider) =>
+      provider ? [provider.describe().id] : [],
     ),
-  );
+    messaging: Boolean(messaging),
+    email: email?.describe().id ?? null,
+    billing: billingProvider?.describe().id ?? null,
+    jobs: env.wakeupDriver,
+    realtime: realtime.describe().id,
+    secrets: secrets.describe(),
+    degraded: secrets.describe().capabilities.degraded ?? false,
+    revision: env.gitSha ?? null,
+  }));
 
-  let stopped: Promise<void> | undefined;
   return {
     app,
     prisma,
@@ -977,42 +964,31 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     awaitIdle: inMemoryJobs ? () => inMemoryJobs.awaitIdle() : undefined,
     backgroundFailures: inMemoryJobs ? () => inMemoryJobs.failureCounts() : undefined,
     ...phoneCalls.serve(app, userDeviceHub),
-    stop: (options = {}) => {
-      if (!options.letRunsFinish) runDrain.end();
-      stopped ??= (async () => {
-        // Abort boot waits before draining jobs, so stop() never waits out waitForComputerReady,
-        // and end run claims at once while ordinary requests still finish.
-        shutdown.abort();
-        // Kills any ffmpeg a voice note is running; the next start's sweep resumes the note.
-        voiceNotes.stop();
-        // Aborted runs and live phone calls hand themselves back while realtime is still open.
-        const runsStopped = Promise.all([runs?.stop(), phoneCalls.drain()]);
-        // The next release polls for chat messages now; replies from turns still running send.
-        await messagingRuntime?.stopReceiving();
-        await options.connectionsClosed;
-        // Handlers still running would otherwise query the pool after it ends.
-        const requestsSettled = settleWithTimeout(inFlight.settled(), REQUEST_DRAIN_MS);
-        auth.disposeOidcDiscovery();
-        await userDeviceHub?.close();
-        await oauthLogins.abortAll();
-        await stopReferralEmails?.();
-        await stopHomeRetention?.();
-        await stopOrganizationDeletions();
-        await reconciler?.stop();
-        await oauthTokenUpgrade;
-        await mcpArgsMove;
-        await runsStopped;
-        await messagingRuntime?.stop();
-        await requestsSettled;
-        await botEmail?.drain?.();
-        await email?.drain?.();
-        await closeServerFoundation(foundation, { jobs, connectors });
-        await bestEffort("close database pool", created.pool?.end());
-        await bestEffort("close job database pool", ownedJobPool?.end());
-        await analytics?.flush();
-        await logger.flush({ timeoutMs: 2_000 });
-      })();
-      return stopped;
-    },
+    stop: createAppStop({
+      runDrain,
+      shutdown,
+      voiceNotes,
+      runs,
+      phoneCalls,
+      messagingRuntime,
+      inFlight,
+      requestDrainMs: REQUEST_DRAIN_MS,
+      auth,
+      userDeviceHub,
+      oauthLogins,
+      stopReferralEmails,
+      stopHomeRetention,
+      stopOrganizationDeletions,
+      reconciler,
+      oauthTokenUpgrade,
+      mcpArgsMove,
+      botEmail,
+      email,
+      closeFoundation: () => closeServerFoundation(foundation, { jobs, connectors }),
+      createdPool: created.pool,
+      ownedJobPool,
+      analytics,
+      logger,
+    }),
   };
 }

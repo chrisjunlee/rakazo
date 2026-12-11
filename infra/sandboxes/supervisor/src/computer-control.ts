@@ -1,4 +1,4 @@
-import { readBoundedJsonResponse } from "@rakazo/core";
+import { deadlineSignal, readBoundedJsonResponse } from "@rakazo/core";
 import type Docker from "dockerode";
 import type { z } from "zod";
 import {
@@ -104,8 +104,7 @@ export async function controlBrowser(
     signal?: AbortSignal;
   },
 ): Promise<{ code: number; result: unknown } | null> {
-  const timeout = AbortSignal.timeout(25_000);
-  const signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
+  const signal = deadlineSignal(25_000, input.signal);
   let response: Response;
   try {
     response = await fetch(controlOriginUrl(endpoint.url, "/v1/browser"), {

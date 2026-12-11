@@ -1166,10 +1166,12 @@ describeIntegration("run executor lifecycle", () => {
       },
     });
 
+    const pending = runAsSystem("background job run.continue", () =>
+      handles.executor.continueRun(seeded.run.id, "worker-live-boot"),
+    );
+
     try {
-      await runAsSystem("background job run.continue", () =>
-        handles.executor.continueRun(seeded.run.id, "worker-live-boot"),
-      );
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
 
       const computer = await db.computer.findUniqueOrThrow({
         where: { id: computerId },
@@ -1195,6 +1197,7 @@ describeIntegration("run executor lifecycle", () => {
           completedAt: new Date(),
         },
       });
+      await pending.catch(() => undefined);
     }
   });
 

@@ -20,7 +20,7 @@ export type BulkFailure = {
   reason: string;
 };
 
-export type BulkRunOutcome = {
+type BulkRunOutcome = {
   succeeded: BulkBotTarget[];
   failed: BulkFailure[];
 };

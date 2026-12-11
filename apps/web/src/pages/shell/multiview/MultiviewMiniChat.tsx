@@ -11,6 +11,7 @@ import { Button, cn } from "@rakazo/ui-web";
 import { ArrowUp, ChevronDown, ChevronUp, ExternalLink, Square } from "lucide-react";
 import type { ReactNode, PointerEvent as ReactPointerEvent, RefObject } from "react";
 import { memo, useMemo, useRef, useState } from "react";
+import { Notice } from "../../../components/Notice";
 import {
   composerDraftKey,
   readComposerDraft,
@@ -433,9 +434,9 @@ export const MultiviewMiniChat = memo(function MultiviewMiniChat({
         </div>
 
         {sendError ? (
-          <div role="alert" className="px-2.5 pb-1 text-caption text-destructive">
+          <Notice tone="error" className="mx-2.5 mb-1">
             {sendError}
-          </div>
+          </Notice>
         ) : null}
 
         <form

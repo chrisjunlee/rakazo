@@ -1,7 +1,7 @@
 export type Rect = { x: number; y: number; width: number; height: number };
 
 /** Bars thinner than this are left plain. */
-export const MIN_BAR_PX = 12;
+const MIN_BAR_PX = 12;
 
 /**
  * The bars left around a screen scaled to fit (and centred in) a box. With no screen size known

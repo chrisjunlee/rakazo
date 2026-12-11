@@ -1,34 +1,16 @@
-import { Trans } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
-import { hasLab } from "@rakazo/contracts";
 import { chatWoke } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { Button } from "@rakazo/ui-web";
 import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
 import type { Ref } from "react";
-import {
-  Suspense,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { CallCard } from "../components/call/CallCard";
-import { IncomingCall } from "../components/call/IncomingCall";
-import { ComputerUpdateProgress } from "../components/computers/ComputerUpdateProgress";
 import { PageLoading } from "../components/PageLoading";
-import { PageViewHost } from "../components/pages/PageViewHost";
-import { GlobalVpnSwitchPrompts } from "../components/vpn/VpnSwitchPromptBanner";
 import { authClient } from "../lib/auth/auth";
 import { toolActivityPreference } from "../lib/chat/tool-activity-preference";
 import { composerEnterToSendPreference } from "../lib/composer/composer-enter-to-send-pref";
 import { PagesProvider, usePagesForChat } from "../lib/pages/pages";
-import { desktopBridge } from "../lib/platform/desktop";
 import { usePreloadRecoveryState } from "../lib/platform/preload-recovery";
 import { botsSidebarDensityPreference } from "../lib/preferences/bots-sidebar-density-pref";
 import { chatPreferencesQuery, useChatPreferences } from "../lib/preferences/chat-preferences";
@@ -40,14 +22,10 @@ import { SpaceRpcProvider } from "../lib/query/space-rpc";
 import { InboundOriginProvider } from "../lib/routines/inbound-url";
 import { screenDockPreference } from "../lib/screen-dock";
 import { useRailSpaceSwitch } from "./shell/app-rail";
-import { BotUsageLine } from "./shell/bots/bot-usage-line";
 import type { CreateBotDialogInput } from "./shell/bots/create-bot-dialog";
 import { createBotInSpace } from "./shell/bots/create-bot-in-space";
 import { useTeaching } from "./shell/bots/use-teaching";
-import { ChatColumn } from "./shell/chat/chat-column";
 import { useChatMenu } from "./shell/chat/chat-context-menu";
-import { ChatHeader } from "./shell/chat/chat-header";
-import { Transcript } from "./shell/chat/transcript";
 import { useChatRead } from "./shell/chat/use-chat-read";
 import { useMessageActions } from "./shell/chat/use-message-actions";
 import { useMessageJump } from "./shell/chat/use-message-jump";
@@ -55,34 +33,19 @@ import { useReadAloud } from "./shell/chat/use-read-aloud";
 import { useThreadState } from "./shell/chat/use-thread-state";
 import { useThreadSync } from "./shell/chat/use-thread-sync";
 import { useTranscriptView } from "./shell/chat/use-transcript-view";
-import { ChatComposerArea } from "./shell/composer/chat-composer-area";
 import { useComposerActions } from "./shell/composer/use-composer-actions";
 import { useComposerMentions } from "./shell/composer/use-composer-mentions";
 import { useComposerModelShortcuts } from "./shell/composer/use-composer-model-shortcuts";
 import type { PendingVpnChoice } from "./shell/computer-vpn-control";
-import { ComputerOverlay } from "./shell/computers/computer-overlay";
-import { ComputerPanel } from "./shell/computers/computer-panel";
-import { TeamComputerVpnChoice } from "./shell/computers/team-computer-vpn-choice";
 import { useComputerControls, useComputerState } from "./shell/computers/use-computer";
-import { DockedScreen } from "./shell/DockedScreen";
-import { FleetOverlays, useFleetShell } from "./shell/fleet/FleetShellHost";
+import { useFleetShell } from "./shell/fleet/FleetShellHost";
 import { HostComputerPrompt } from "./shell/host-computer-prompt";
-import { KeyboardShortcutsDialog } from "./shell/keyboard-shortcuts-dialog";
-import { MultiviewWorkspace } from "./shell/multiview/MultiviewWorkspace";
 import { useMultiviewTiles } from "./shell/multiview/use-multiview-tiles";
 import { rightPanelStorageKey } from "./shell/right-panel-state";
-import { ShellDialogs, useShellDialogs } from "./shell/shell-dialogs";
-import { AppOverlays, SettingsOverlays } from "./shell/shell-overlays";
-import { isApplePlatform } from "./shell/shell-shortcuts";
-import { ShellSidePanel } from "./shell/side-panel";
-import { ArchivedChats } from "./shell/sidebar/archived-chats";
+import { ShellBody } from "./shell/ShellBody";
+import { useShellDialogs } from "./shell/shell-dialogs";
 import type { BulkBotTarget } from "./shell/sidebar/bulk-bot-actions";
 import type { BulkDialogState } from "./shell/sidebar/bulk-bot-dialogs";
-import { BulkDialogsHost } from "./shell/sidebar/bulk-bot-dialogs";
-import { ShellSidebar } from "./shell/sidebar/shell-sidebar";
-import { BotsSidebarLayout } from "./shell/sidebar/sidebar-layout";
-import { SidebarRoster } from "./shell/sidebar/sidebar-roster";
-import { SnoozedChats } from "./shell/sidebar/snoozed-chats";
 import { useBulkBotSelection } from "./shell/sidebar/use-bulk-bot-selection";
 import { useChatSnooze } from "./shell/sidebar/use-chat-snooze";
 import { useMobileSidebar } from "./shell/sidebar/use-mobile-sidebar";
@@ -98,7 +61,6 @@ import {
   useSpaceRosterSeed,
 } from "./shell/sidebar/use-space-roster";
 import { useSpaceEpoch } from "./shell/space-switch";
-import { TimezonePrompt, withSavedTimezone } from "./shell/timezone-prompt";
 import { useActiveChat } from "./shell/use-active-chat";
 import { useBotCall } from "./shell/use-bot-call";
 import { useBrowserNotifications } from "./shell/use-browser-notifications";
@@ -750,473 +712,156 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     onTeamVpnConfirm: setTeamVpnChoice,
   });
   const shell = (
-    <BotsSidebarLayout
+    <ShellBody
       userId={userId}
-      collapsed={sidebar.collapsed}
-      onCollapsedChange={sidebar.setCollapsedPref}
-      onPreviewCollapsedChange={sidebar.setCollapsed}
+      sidebar={sidebar}
       computerOpen={computerOpen}
-      data-testid="shell-root"
-      data-ready={shellReady}
-      className="relative flex h-full min-h-0 min-w-0 overflow-hidden bg-background text-foreground/90 [&[data-resizing-sidebar]_*[data-slot=sidebar-gap]]:transition-none [&[data-resizing-sidebar]_*[data-slot=sidebar-container]]:transition-none"
-      {...swipeHandlers}
-    >
-      <ComputerUpdateProgress
-        onCompleted={() => {
-          if (active) void refreshThread(active.id);
-        }}
-      />
-      {bootstrapMe !== undefined ? (
-        <HostComputerPrompt initialMe={bootstrapMe ?? undefined} onMeUpdated={setBootstrapMe} />
-      ) : null}
-      {userId && bootstrapMe ? (
-        <TimezonePrompt
-          key={userId}
-          userId={userId}
-          timezone={bootstrapMe.timezone}
-          onSaved={(me, adopted) => setBootstrapMe((prev) => withSavedTimezone(prev, me, adopted))}
-        />
-      ) : null}
-      <ShellSidebar
-        scrollRef={attachSidebarScrollRef}
-        isMobile={isMobileSidebar}
-        mobileOpen={mobileSidebarOpen}
-        setMobileOpen={setMobileSidebarOpen}
-        density={botsSidebarDensity}
-        collapsed={sidebar.collapsed}
-        mini={sidebar.mini}
-        setCollapsedPref={sidebar.setCollapsedPref}
-        createMenuOpen={createMenuOpen}
-        setCreateMenuOpen={setCreateMenuOpen}
-        search={search}
-        bots={bots}
-        groups={groups}
-        collapsedSidebarSections={collapsedSidebarSections}
-        toggleSidebarSection={toggleSidebarSection}
-        setPanel={setPanel}
-        navigate={navigate}
-        setNewSpaceOpen={dialogs.setNewSpaceOpen}
-        setCreateBotOpen={dialogs.setCreateBotOpen}
-        chatMenu={chatMenu}
-        roster={
-          <SidebarRoster
-            mini={sidebar.mini}
-            sidebarGroups={sidebar.sidebarGroups}
-            collapsedSidebarSections={collapsedSidebarSections}
-            bootstrapMe={bootstrapMe}
-            botSections={botSections}
-            spaces={spaces}
-            rosterDropKey={rosterDrop.rosterDropKey}
-            setRosterDropKey={rosterDrop.setRosterDropKey}
-            rosterDropAction={rosterDrop.rosterDropAction}
-            applyRosterDrop={rosterDrop.applyRosterDrop}
-            openSpaceChat={(spaceId, path) => {
-              multiviewOpenPreference.set(false);
-              openSpaceChat(spaceId, path);
-            }}
-            openSpaceSettings={openSpaceSettings}
-            setRenameSectionTarget={dialogs.setRenameSectionTarget}
-            setDeleteSectionTarget={dialogs.setDeleteSectionTarget}
-            toggleSidebarSection={toggleSidebarSection}
-            inGroup={inGroup}
-            active={active}
-            activeGroup={activeGroup}
-            selectedBotIds={multiview.highlightedBotIds}
-            botsSidebarDensity={botsSidebarDensity}
-            dismissedRunErrorIds={composer.dismissedRunErrorIds}
-            displayedRunError={composer.displayedRunError}
-            draggedBotId={rosterDrop.draggedBotId}
-            setDraggedBotId={rosterDrop.setDraggedBotId}
-            chatMenu={chatMenu}
-            reorderRosterBot={roster.reorderRosterBot}
-            activeSnapshot={activeSnapshot}
-            bulk={bulk}
-            vpn={vpn}
-          />
-        }
-        archived={
-          <>
-            <SnoozedChats
-              snoozed={sidebar.snoozed}
-              showSpaceSearch={search.showSpaceSearch}
-              now={snoozeNow}
-              snooze={snooze}
-              openSpaceChat={openSpaceChat}
-            />
-            <ArchivedChats
-              archivedBots={archivedBots}
-              archivedGroups={archivedGroups}
-              showSpaceSearch={search.showSpaceSearch}
-              rpc={rpc}
-              refreshBots={refreshBots}
-              setDeleteTarget={dialogs.setDeleteTarget}
-              setDeleteGroupTarget={dialogs.setDeleteGroupTarget}
-            />
-          </>
-        }
-        footerLogos={footerLogos}
-        user={session.data?.user}
-        boardEnabled={hasLab(bootstrapMe?.labs, "board")}
-        navLinks={desktopBridge() ? [] : (bootstrapMe?.navLinks ?? [])}
-        openSettings={openSettings}
-        openIntegrations={() => setOverlay({ kind: "integrations" })}
-        openSkills={() => setOverlay({ kind: "skills" })}
-        openAgentImport={() => setOverlay({ kind: "import" })}
-        openSpaceChat={openSpaceChat}
-        bulk={bulk}
-        hasSelectableBots={orderedVisibleBotIds.length > 0}
-        multiviewOpen={multiviewOpen}
-        onToggleMultiview={toggleMultiview}
-        fleetTicker={fleetShell.ticker}
-      />
-
-      {multiviewOpen ? (
-        <MultiviewWorkspace
-          spaceId={multiviewSpaceId}
-          isMobile={isMobileSidebar}
-          drawerOpen={mobileSidebarOpen}
-          covered={computerOpen}
-          bots={bots}
-          botsRef={botsRef}
-          archivedBots={archivedBots}
-          activeBotId={inGroup ? undefined : active?.id}
-          rpc={rpc}
-          queries={queries}
-          meId={userId}
-          streamReplies={chatPreferences.streamReplies}
-          showToolActivity={showToolActivity}
-          sandboxProvider={bootstrapMe?.sandboxProvider}
-          maximizedBotId={computerOpen ? (computerBot?.id ?? null) : null}
-          onOpenNavigation={() => setMobileSidebarOpen(true)}
-          onMaximize={(id) => void openComputer(id)}
-          onOpenFullChat={selectBot}
-          onOpenBot={openBot}
-          onCreateBot={() => dialogs.setCreateBotOpen(true)}
-          onExit={() => multiviewOpenPreference.set(false)}
-          refreshBots={refreshBots}
-          onBotUpdated={(updated) =>
-            setBots((current) => current.map((bot) => (bot.id === updated.id ? updated : bot)))
-          }
-          onUpgrade={() => openSettings("billing")}
-          onSeen={read.markBotReadIfVisible}
-          tiles={multiview}
-          modelPicker={
-            chatPreferences.composerModelPicker ? { onConnect: () => openSettings("models") } : null
-          }
-        />
-      ) : (
-        <ChatColumn
-          pinTarget={groupId ? { groupId } : active ? { botId: active.id } : undefined}
-          onJumpToMessage={jumpToReplyMessage}
-          drawerOpen={mobileSidebarOpen}
-          covered={panelCoversChat}
-          findOpen={findOpen}
-          findInputRef={findInputRef}
-          onCloseFind={() => {
-            setFindOpen(false);
-            focusComposer();
-          }}
-          header={
-            <>
-              <ChatHeader
-                inGroup={inGroup}
-                active={active}
-                activeGroup={activeGroup}
-                activeSnapshot={activeSnapshot}
-                phoneCallsEnabled={Boolean(bootstrapMe?.phoneCallsEnabled)}
-                meetingsEnabled={Boolean(bootstrapMe?.meetingsEnabled)}
-                voiceReady={Boolean(voiceStatus?.ready)}
-                inCall={Boolean(active) && call?.botId === active?.id}
-                panelOpen={chatPanelOpen}
-                onOpenNavigation={() => setMobileSidebarOpen(true)}
-                onTogglePanel={toggleChatPanel}
-                onCall={openCall}
-                vpn={vpn}
-                screenDocked={screenDockActive}
-                onToggleScreenDock={() => screenDockPreference.set(!screenDockOn)}
-                multiviewOpen={multiviewOpen}
-                onToggleMultiview={toggleMultiview}
-              />
-              {screenDockActive && active && !computerOpen ? (
-                <DockedScreen
-                  bot={active}
-                  computer={computerState.computer}
-                  embeddedScreenUrl={computerControls.embeddedScreenUrl}
-                  screenBotId={computerState.screenBotId ?? null}
-                  screenFrameKey={computerState.screenFrameKey}
-                  heldScreen={computerState.heldScreen}
-                  screenFrameRef={
-                    chatPanelOpen && isMobileSidebar ? undefined : computerState.setScreenFrame
-                  }
-                  computerScreenError={computerControls.computerScreenError}
-                  computerBooting={computerControls.computerBooting}
-                  booting={computerState.booting}
-                  working={composerRunning}
-                  onWake={() => void openComputer(undefined, false, true)}
-                  onRefresh={computerControls.refreshDockedComputer}
-                  hasControl={computerControls.hasControl}
-                  onTakeControl={computerControls.takeDockedControl}
-                  onRelease={() => computerControls.releaseComputer()}
-                  onOpenFullWindow={() => void openComputer(active.id)}
-                  onClose={() => screenDockPreference.set(false)}
-                />
-              ) : null}
-            </>
-          }
-          composer={
-            <ChatComposerArea
-              composer={composer}
-              inGroup={inGroup}
-              groupId={groupId}
-              active={active}
-              activeGroup={activeGroup}
-              activeSnapshot={activeSnapshot}
-              meId={userId}
-              memberName={view.resolveMemberName}
-              recordingSkill={Boolean(recordingSkill)}
-              running={composerRunning}
-              enterToSend={enterToSend}
-              sendColors={userBubble}
-              modelPicker={chatPreferences.composerModelPicker ? modelShortcuts.pickerProps : null}
-              onBotSaved={(updated) =>
-                setBots((current) => current.map((bot) => (bot.id === updated.id ? updated : bot)))
-              }
-              phoneCallsEnabled={bootstrapMe?.phoneCallsEnabled === true}
-              dictationTranscribe={voiceStatus ? Boolean(voiceStatus.transcribe) : undefined}
-              artifactTarget={view.artifactTarget}
-              mentionTargets={composerMentionTargets}
-              agentSkills={agentSkills}
-              onSlashOpen={refreshAgentSkills}
-              openSettings={openSettings}
-              openChatSettings={openChatSettings}
-              setPanel={setPanel}
-              setModelFocusRequest={setModelFocusRequest}
-              vpn={vpn}
-            />
-          }
-        >
-          {showNewBotPrompt ? (
-            <div className="grid flex-1 place-items-center">
-              <Button onClick={() => dialogs.setCreateBotOpen(true)}>
-                <Plus size={16} aria-hidden="true" />
-                <Trans>New bot</Trans>
-              </Button>
-            </div>
-          ) : (
-            <div
-              className={`flex min-h-0 min-w-0 flex-1 flex-col ${screenDockActive ? "-mt-20" : ""}`}
-            >
-              <Transcript
-                key={activeSnapshot?.threadId}
-                meId={userId}
-                scrollRef={thread.messageScroll}
-                scrollRequest={scrollRequest}
-                onScrollRequestHandled={clearScrollRequest}
-                {...view.transcriptProps}
-                {...composer.transcriptProps}
-                markedUnreadMessageId={read.markedUnreadMessageId}
-                showToolActivity={showToolActivity}
-                unreadAfterSeq={read.unreadAfterSeq}
-                loadingOlder={loadingOlder}
-                userBubble={userBubble}
-                onCallBack={
-                  bootstrapMe?.phoneCallsEnabled && !inGroup && active
-                    ? () => callBot(active)
-                    : undefined
-                }
-                onLoadOlder={loadOlder}
-                onOpenBot={openBot}
-                onAnswer={composer.answerMessage}
-                onReply={replyToMessage}
-                onMarkUnread={markMessageUnread}
-                onQuote={quoteMessage}
-                onQuoteShortcutChange={registerQuoteShortcut}
-                onReact={composer.reactToMessage}
-                onJumpToMessage={jumpToReplyMessage}
-                onOpenPeerMessages={openPeerMessages}
-                onRefresh={refreshActiveThread}
-                onBotChanged={refreshBots}
-                onAddRoutine={addSkillRoutine}
-                voiceReady={Boolean(voiceStatus?.ready)}
-                speakingMessageId={speakingMessageId}
-                callHoldsSpeaker={callHoldsSpeaker}
-                onSpeak={speakMessage}
-                onOpenComputer={computerControls.onOpenComputer}
-                onReleaseComputer={computerControls.onReleaseComputer}
-                onOpenImportSetup={openImportSetup}
-                onOpenAgentImport={openAgentImport}
-                rpc={rpc}
-              />
-            </div>
-          )}
-        </ChatColumn>
-      )}
-
-      <PageViewHost />
-      <CallCard onSettings={() => openSettings("voice")} />
-      <IncomingCall
-        bots={bootstrapMe?.phoneCallsEnabled ? bots : []}
-        transcribe={voiceStatus ? Boolean(voiceStatus.transcribe) : undefined}
-        onAnswered={(botId) => navigate(`/app/${botId}`)}
-      />
-
-      <ShellSidePanel
-        rpc={rpc}
-        panel={multiviewOpen ? null : panel}
-        setPanel={setPanel}
-        active={active}
-        activeGroup={activeGroup}
-        bots={bots}
-        groups={groups}
-        setBots={setBots}
-        setGroups={setGroups}
-        navigate={navigate}
-        refreshBots={refreshBots}
-        refreshGroupThread={refreshGroupThread}
-        discardChatAttachments={composer.discardThreadAttachments}
-        onCoversChat={setPanelCoversChat}
-        onOverlays={setPanelOverlays}
-        computerOpen={computerOpen}
-        vpn={vpn}
-        computerUsage={
-          active ? <BotUsageLine botId={active.id} computer={computerState.computer} /> : null
-        }
-        computerPanel={
-          active ? (
-            <ComputerPanel
-              {...computerControls.panelProps(active)}
-              shownAbove={screenDockActive && !isMobileSidebar}
-              sandboxProvider={bootstrapMe?.sandboxProvider}
-              onRecovered={(sandboxProvider) => {
-                setBootstrapMe((prev) => (prev ? { ...prev, sandboxProvider } : prev));
-                computerControls.holdComputerRecovery();
-              }}
-              onOpenComputerSettings={
-                bootstrapMe?.computerSettingsEnabled === true
-                  ? () => openSettings("computer")
-                  : undefined
-              }
-            />
-          ) : null
-        }
-        routineList={routineList}
-        routineEditorProps={routineEditorProps}
-        openBot={openBot}
-        modelFocusRequest={modelFocusRequest}
-        onClearBot={(bot) => dialogs.setClearTarget({ kind: "bot", chat: bot })}
-      />
-
-      <Suspense fallback={null}>
-        <ShellDialogs
-          dialogs={dialogs}
-          rpc={rpc}
-          bots={bots}
-          activeId={active?.id}
-          activeGroupId={activeGroup?.id}
-          alive={alive}
-          navigate={navigate}
-          setPanel={setPanel}
-          refreshBots={refreshBots}
-          closeMobileSidebar={() => setMobileSidebarOpen(false)}
-          createBot={createBot}
-          vpn={vpn.overview?.supported ? vpn : undefined}
-          me={bootstrapMe}
-          spaces={spaces}
-          discardChatAttachments={composer.discardThreadAttachments}
-          clearOpenThread={thread.clearOpenThread}
-          deleteRoutineDialogProps={deleteRoutineDialogProps}
-          paletteActions={paletteActions}
-        />
-        <AppOverlays
-          overlay={overlay}
-          setOverlay={setOverlay}
-          activeBotId={activeBotId.current}
-          stdioEnabled={bootstrapMe?.mcpStdioEnabled === true}
-          messagingEnabled={messagingSurfaceEnabled}
-          onConnectedAppsChange={setFooterLogos}
-          onOpenBot={openAndRefreshBot}
-        />
-      </Suspense>
-
-      <Suspense fallback={null}>
-        <SettingsOverlays
-          rpc={rpc}
-          queries={queries}
-          overlay={overlay}
-          setOverlay={setOverlay}
-          settingsSpace={settingsSpace}
-          showSettings={settingsSpaceId === null || Boolean(settingsSpace)}
-          spaces={spaces}
-          renameSpace={renameSpace}
-          removeSpace={removeSpace}
-          leftSpace={leftSpace}
-          refreshSpaces={() => refreshBots()}
-          alive={alive}
-          user={session.data?.user}
-          refetchSession={() => session.refetch({ query: { disableCookieCache: true } })}
-          bootstrapMe={bootstrapMe}
-          setBootstrapMe={setBootstrapMe}
-          messagingEnabled={messagingSurfaceEnabled}
-          peerConversation={peerConversation}
-          setPeerConversation={setPeerConversation}
-          active={active}
-          peerBot={view.resolveBot}
-          openNewSpace={() => dialogs.setNewSpaceOpen(true)}
-          onOpenBot={openAndRefreshBot}
-          vpn={vpn}
-          botNames={botNames}
-        />
-      </Suspense>
-
-      <FleetOverlays fleetShell={fleetShell} bots={bots} rpc={rpc} />
-      <GlobalVpnSwitchPrompts vpn={vpn} botNames={botNames} activeBotId={active?.id} />
-      <TeamComputerVpnChoice
-        vpn={vpn}
-        choice={teamVpnChoice}
-        onClose={() => setTeamVpnChoice(null)}
-      />
-
-      <BulkDialogsHost
-        dialog={bulkDialog}
-        activeSpaceId={bootstrapMe?.spaceId}
-        voiceTranscribe={Boolean(voiceStatus?.transcribe)}
-        rpc={rpc}
-        onClose={() => setBulkDialog(null)}
-        onCompleted={async (options) => {
-          await refreshBots(options?.includeArchived);
-          if (options?.clearSelection !== false) bulk.clearSelection();
-        }}
-      />
-
-      <KeyboardShortcutsDialog
-        open={shortcutsOpen}
-        onOpenChange={setShortcutsOpen}
-        host={{ desktop: Boolean(desktopBridge()), apple: isApplePlatform() }}
-        dictation={Boolean(bootstrapMe?.phoneCallsEnabled)}
-        modelPicker={chatPreferences.composerModelPicker}
-      />
-
-      {computerOpen && computerBot ? (
-        <ComputerOverlay
-          {...computerControls.screenProps}
-          bot={computerBot}
-          computerViewport={computerState.computerViewport}
-          recordingSkill={recordingSkill}
-          teachBusy={teachBusy}
-          hasControl={computerControls.hasControl}
-          composerRunning={composerRunning}
-          sending={sending}
-          sendError={sendError}
-          onStopTeaching={stopTeaching}
-          onStopRun={() => void stopRun()}
-          onRelease={computerControls.releaseComputer}
-          onTakeControl={() => void openComputer(computerBot.id, true)}
-          onStart={() => void openComputer(computerBot.id)}
-          onRefreshTeaching={refreshActiveTeaching}
-          onClose={() => setComputerOpen(false)}
-        />
-      ) : null}
-    </BotsSidebarLayout>
+      setComputerOpen={setComputerOpen}
+      shellReady={shellReady}
+      swipeHandlers={swipeHandlers}
+      active={active}
+      activeGroup={activeGroup}
+      refreshThread={refreshThread}
+      bootstrapMe={bootstrapMe}
+      setBootstrapMe={setBootstrapMe}
+      attachSidebarScrollRef={attachSidebarScrollRef}
+      isMobileSidebar={isMobileSidebar}
+      mobileSidebarOpen={mobileSidebarOpen}
+      setMobileSidebarOpen={setMobileSidebarOpen}
+      botsSidebarDensity={botsSidebarDensity}
+      createMenuOpen={createMenuOpen}
+      setCreateMenuOpen={setCreateMenuOpen}
+      search={search}
+      bots={bots}
+      groups={groups}
+      collapsedSidebarSections={collapsedSidebarSections}
+      toggleSidebarSection={toggleSidebarSection}
+      setPanel={setPanel}
+      navigate={navigate}
+      dialogs={dialogs}
+      chatMenu={chatMenu}
+      botSections={botSections}
+      spaces={spaces}
+      rosterDrop={rosterDrop}
+      openSpaceChat={openSpaceChat}
+      openSpaceSettings={openSpaceSettings}
+      inGroup={inGroup}
+      multiview={multiview}
+      composer={composer}
+      roster={roster}
+      activeSnapshot={activeSnapshot}
+      bulk={bulk}
+      vpn={vpn}
+      snoozeNow={snoozeNow}
+      snooze={snooze}
+      archivedBots={archivedBots}
+      archivedGroups={archivedGroups}
+      rpc={rpc}
+      refreshBots={refreshBots}
+      footerLogos={footerLogos}
+      user={session.data?.user}
+      openSettings={openSettings}
+      setOverlay={setOverlay}
+      orderedVisibleBotIds={orderedVisibleBotIds}
+      multiviewOpen={multiviewOpen}
+      toggleMultiview={toggleMultiview}
+      fleetShell={fleetShell}
+      multiviewSpaceId={multiviewSpaceId}
+      botsRef={botsRef}
+      queries={queries}
+      chatPreferences={chatPreferences}
+      showToolActivity={showToolActivity}
+      computerBot={computerBot}
+      openComputer={openComputer}
+      selectBot={selectBot}
+      openBot={openBot}
+      setBots={setBots}
+      setGroups={setGroups}
+      read={read}
+      groupId={groupId}
+      jumpToReplyMessage={jumpToReplyMessage}
+      panelCoversChat={panelCoversChat}
+      findOpen={findOpen}
+      setFindOpen={setFindOpen}
+      findInputRef={findInputRef}
+      focusComposer={focusComposer}
+      voiceStatus={voiceStatus}
+      call={call}
+      chatPanelOpen={chatPanelOpen}
+      toggleChatPanel={toggleChatPanel}
+      openCall={openCall}
+      screenDockActive={screenDockActive}
+      screenDockOn={screenDockOn}
+      computerState={computerState}
+      computerControls={computerControls}
+      composerRunning={composerRunning}
+      enterToSend={enterToSend}
+      userBubble={userBubble}
+      modelShortcuts={modelShortcuts}
+      view={view}
+      composerMentionTargets={composerMentionTargets}
+      agentSkills={agentSkills}
+      refreshAgentSkills={refreshAgentSkills}
+      openChatSettings={openChatSettings}
+      setModelFocusRequest={setModelFocusRequest}
+      showNewBotPrompt={showNewBotPrompt}
+      thread={thread}
+      scrollRequest={scrollRequest}
+      clearScrollRequest={clearScrollRequest}
+      callBot={callBot}
+      loadOlder={loadOlder}
+      replyToMessage={replyToMessage}
+      markMessageUnread={markMessageUnread}
+      quoteMessage={quoteMessage}
+      registerQuoteShortcut={registerQuoteShortcut}
+      openPeerMessages={openPeerMessages}
+      refreshActiveThread={refreshActiveThread}
+      addSkillRoutine={addSkillRoutine}
+      speakingMessageId={speakingMessageId}
+      callHoldsSpeaker={callHoldsSpeaker}
+      speakMessage={speakMessage}
+      openImportSetup={openImportSetup}
+      openAgentImport={openAgentImport}
+      loadingOlder={loadingOlder}
+      panel={panel}
+      refreshGroupThread={refreshGroupThread}
+      setPanelCoversChat={setPanelCoversChat}
+      setPanelOverlays={setPanelOverlays}
+      routineList={routineList}
+      routineEditorProps={routineEditorProps}
+      modelFocusRequest={modelFocusRequest}
+      alive={alive}
+      createBot={createBot}
+      deleteRoutineDialogProps={deleteRoutineDialogProps}
+      paletteActions={paletteActions}
+      overlay={overlay}
+      activeBotId={activeBotId}
+      messagingSurfaceEnabled={messagingSurfaceEnabled}
+      setFooterLogos={setFooterLogos}
+      openAndRefreshBot={openAndRefreshBot}
+      settingsSpace={settingsSpace}
+      settingsSpaceId={settingsSpaceId}
+      renameSpace={renameSpace}
+      removeSpace={removeSpace}
+      leftSpace={leftSpace}
+      refetchSession={() => session.refetch({ query: { disableCookieCache: true } })}
+      peerConversation={peerConversation}
+      setPeerConversation={setPeerConversation}
+      botNames={botNames}
+      teamVpnChoice={teamVpnChoice}
+      setTeamVpnChoice={setTeamVpnChoice}
+      bulkDialog={bulkDialog}
+      setBulkDialog={setBulkDialog}
+      shortcutsOpen={shortcutsOpen}
+      setShortcutsOpen={setShortcutsOpen}
+      recordingSkill={recordingSkill}
+      teachBusy={teachBusy}
+      sending={sending}
+      sendError={sendError}
+      stopTeaching={stopTeaching}
+      stopRun={stopRun}
+      refreshActiveTeaching={refreshActiveTeaching}
+    />
   );
 
   return (

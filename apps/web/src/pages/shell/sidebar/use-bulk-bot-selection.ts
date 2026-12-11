@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEventListener } from "../../../lib/use-event-listener";
 
-export type MarqueeRect = {
+type MarqueeRect = {
   left: number;
   top: number;
   width: number;

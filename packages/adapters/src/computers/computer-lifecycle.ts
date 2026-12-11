@@ -385,7 +385,10 @@ export async function provisionComputer(
   if (
     existing.state === "booting" &&
     !usesTeamBootLease &&
-    (await hasLiveForeignRunLease(deps.prisma, computerId, context.runId))
+    ((await hasLiveForeignRunLease(deps.prisma, computerId, context.runId)) ||
+      (context.botId &&
+        typeof deps.prisma.computerExecutionLease?.findFirst === "function" &&
+        (await hasForeignExecutionLease(deps.prisma, computerId, context.botId))))
   ) {
     throw busy("boot_by_live_run");
   }

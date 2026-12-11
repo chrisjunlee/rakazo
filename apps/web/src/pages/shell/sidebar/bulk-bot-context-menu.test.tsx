@@ -1,28 +1,9 @@
 // @vitest-environment jsdom
 
 import { ContextMenu, ContextMenuTrigger } from "@rakazo/ui-web";
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => <>{children}</>,
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...vals: unknown[]) =>
-      parts.reduce((acc, part, idx) => acc + part + (vals[idx] ?? ""), ""),
-    i18n: {
-      date: (value: Date) => value.toISOString(),
-    },
-  }),
-}));
-
-vi.mock("@lingui/core/macro", () => ({
-  t: (parts: TemplateStringsArray, ...vals: unknown[]) =>
-    parts.reduce((acc, part, idx) => acc + part + (vals[idx] ?? ""), ""),
-  plural: (count: number, forms: { one?: string; other: string }) =>
-    (count === 1 && forms.one ? forms.one : forms.other).replace("#", String(count)),
-}));
 
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (opts: { queryKey?: unknown[] }) => {

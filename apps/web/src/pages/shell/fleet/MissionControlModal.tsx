@@ -25,7 +25,7 @@ import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { FleetBotStatus, FleetBotSummary, FleetOverview } from "./fleet-api";
 import { formatUsd } from "./fleet-api";
 
-export type StatusFilter = "all" | "working" | "needs_you" | "vpn_alert" | "idle";
+type StatusFilter = "all" | "working" | "needs_you" | "vpn_alert" | "idle";
 
 const FILTERS: ReadonlyArray<{ id: StatusFilter; label: string }> = [
   { id: "all", label: "All" },

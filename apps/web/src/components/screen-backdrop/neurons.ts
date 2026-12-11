@@ -8,7 +8,7 @@ const MAX_NODES = 70;
 const BANDS = 6;
 
 /** What the network draws from: the bars in canvas pixels and how busy the screen is. */
-export type NeuronFrame = {
+type NeuronFrame = {
   ctx: CanvasRenderingContext2D;
   width: number;
   height: number;

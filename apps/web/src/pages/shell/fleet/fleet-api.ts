@@ -53,7 +53,7 @@ export type FleetInboxItem = {
   actionHint?: string;
 };
 
-export type FleetResolveRequestItem = {
+type FleetResolveRequestItem = {
   id: string;
   botId?: string;
   spaceId: string;
@@ -308,31 +308,6 @@ export async function resolveFleetInboxItems(
     ? payload.resolvedIds.filter((id): id is string => typeof id === "string")
     : items.map((item) => item.id).filter((id) => !failedSet.has(id));
   return { resolvedIds, failedIds: failedFromWire };
-}
-
-export async function fetchComputerPreviewImage(
-  botId: string,
-  signal?: AbortSignal,
-): Promise<
-  { status: "ok"; imageUrl: string; revoke: boolean } | { status: "idle" } | { status: "error" }
-> {
-  const response = await fetch(`/api/fleet/computers/${encodeURIComponent(botId)}/preview`, {
-    method: "GET",
-    credentials: "include",
-    headers: withSpaceHeaders({ accept: "image/jpeg, image/png, application/json" }),
-    signal,
-  });
-  if (response.status === 204) return { status: "idle" };
-  if (!response.ok) return { status: "error" };
-  const contentType = response.headers.get("content-type") ?? "";
-  if (contentType.includes("application/json")) {
-    const payload = asRecord(await response.json());
-    const image = asString(payload?.image || payload?.dataUrl || payload?.url);
-    return image ? { status: "ok", imageUrl: image, revoke: false } : { status: "idle" };
-  }
-  const blob = await response.blob();
-  if (blob.size === 0) return { status: "idle" };
-  return { status: "ok", imageUrl: URL.createObjectURL(blob), revoke: true };
 }
 
 export function formatUsd(amount: number): string {

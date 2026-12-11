@@ -188,6 +188,9 @@ export function accountSwitching(): BetterAuthPlugin {
         {
           matcher: (ctx) => ctx.path === "/sign-out",
           handler: createAuthMiddleware(async (ctx) => {
+            const authHeader =
+              ctx.request?.headers.get("authorization") ?? ctx.headers?.get("authorization");
+            if (authHeader?.trim().toLowerCase().startsWith("bearer ")) return;
             await endRemembered(ctx);
           }),
         },

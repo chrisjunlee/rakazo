@@ -31,6 +31,7 @@ import {
 import type { RefObject } from "react";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { screenshotFileName } from "../../../components/computers/SaveScreenshotButton";
+import { Notice } from "../../../components/Notice";
 import { ScreenBackdrop } from "../../../components/screen-backdrop/ScreenBackdrop";
 import { useExternalFileDrag } from "../../../lib/composer/use-external-file-drag";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
@@ -741,17 +742,17 @@ export const MultiviewTile = memo(function MultiviewTile({
       )}
 
       {tile.powerOff.error ? (
-        <div role="alert" className="bg-destructive/10 px-2.5 py-1 text-caption text-destructive">
+        <Notice tone="error" className="rounded-none border-x-0 px-2.5 py-1 text-caption">
           {tile.powerOff.error.message}
-        </div>
+        </Notice>
       ) : screenshot.error ? (
-        <div role="alert" className="bg-destructive/10 px-2.5 py-1 text-caption text-destructive">
+        <Notice tone="error" className="rounded-none border-x-0 px-2.5 py-1 text-caption">
           {t`Could not save screenshot`}
-        </div>
+        </Notice>
       ) : tileError ? (
-        <div role="alert" className="bg-destructive/10 px-2.5 py-1 text-caption text-destructive">
+        <Notice tone="error" className="rounded-none border-x-0 px-2.5 py-1 text-caption">
           {tileError}
-        </div>
+        </Notice>
       ) : null}
 
       <MultiviewMiniChat
