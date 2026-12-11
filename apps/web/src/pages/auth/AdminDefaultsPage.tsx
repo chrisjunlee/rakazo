@@ -7,6 +7,8 @@ import { ComputerProviderSettings } from "../../components/computers/ComputerPro
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { McpDefaultClientsSettings } from "../../components/integrations/McpDefaultClientsSettings";
 import { PageLoading } from "../../components/PageLoading";
+import { DeploymentAppIconSettings } from "../../components/settings/DeploymentAppIconSettings";
+import { SettingsGroup } from "../../components/settings/SettingsRows";
 import { WindowChrome } from "../../components/WindowChrome";
 import { useSpaceQueries } from "../../lib/query/query";
 import { errorDetails } from "../../lib/query/user-error";
@@ -51,6 +53,14 @@ export function AdminDefaultsPage() {
             <>
               <DeploymentModelSettings />
               <McpDefaultClientsSettings />
+              <section data-testid="deployment-app-icon">
+                <SectionHeading>
+                  <Trans>Appearance</Trans>
+                </SectionHeading>
+                <SettingsGroup>
+                  <DeploymentAppIconSettings />
+                </SettingsGroup>
+              </section>
             </>
           )}
           {me.data?.computerSettingsEnabled ? (

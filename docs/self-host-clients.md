@@ -235,6 +235,27 @@ RAKAZO_THEME=/theme/theme.json
 [Production deployment](./self-host-production.md), add `-f docker-compose.override.yml` after the
 base file, or the web service won't find the theme and serves the default look.
 
+## App icon
+
+Each instance installs under its own icon, so two Rakazo windows are told apart in the Dock or
+taskbar without any setup. An instance that nobody configured derives the icon from the address it
+is served from: `https://rakazo.example.ts.net` and `http://127.0.0.1:5173` install under different
+artwork, and each address always gets the same one.
+
+An admin chooses from the [shipped icons](../packages/contracts/src/clients/app-icons.ts) on the
+**Server defaults** page (`/admin/defaults` → **Appearance → App icon**); **Automatic** goes back to
+letting the address decide. To pin an icon without the web UI, set it on the web service instead —
+this wins over the address, and a saved choice wins over both:
+
+```bash
+RAKAZO_APP_ICON=sunglasses
+```
+
+Browsers read the manifest only when they create the shortcut, so an installed app keeps the icon
+it was created with. Delete the shortcut and create it again (Chrome: **Cast, save, and share →
+Install page as app**, then remove the old one) to see the new icon. The Electron desktop app has
+its own **App icon** setting in **Settings → Appearance**, which changes that window immediately.
+
 ## Menu links
 
 `RAKAZO_NAV_LINKS` adds items to the account menu that open a page from the same domain inside the

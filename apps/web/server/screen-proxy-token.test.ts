@@ -181,6 +181,7 @@ async function startProxy() {
     performanceAssetDelayMs: 0,
     desktopStackToken: "",
     instanceTheme: undefined,
+    appIcon: (_req, _res, next) => next(),
     publicOrigin: undefined,
     imageTag: "edge",
     appPolicy: "",

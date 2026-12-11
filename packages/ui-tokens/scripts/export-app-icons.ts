@@ -74,4 +74,12 @@ for (const { id, square } of icons) {
     .resize(128)
     .webp({ quality: 88 })
     .toFile(path(`apps/web/public/app-icons/${id}.webp`));
+  // The two sizes an installed web app reads from the manifest. The shipped icon is already the
+  // site's own /icon-192.png and /icon-512.png, so only the others need files of their own.
+  for (const size of id === "default" ? [] : [192, 512]) {
+    await sharp(square)
+      .resize(size, size)
+      .png({ palette: true, colours: 256, dither: 0 })
+      .toFile(path(`apps/web/public/app-icons/${id}-${size}.png`));
+  }
 }

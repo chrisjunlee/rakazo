@@ -120,6 +120,7 @@ import { mountArtifactHttpRoutes } from "./content/artifact-routes.js";
 import { storeInboundAttachment } from "./content/artifacts.js";
 import { mountPageAppRoutes } from "./content/page-app-routes.js";
 import { mountSharedPages } from "./content/shared-pages.js";
+import { mountDeploymentAppIcon } from "./deployment/app-icon.js";
 import { apiEmail, emailErrorLogger } from "./email/email.js";
 import { mountEmailInboundRoute } from "./email/email-inbound.js";
 import { lifecycleEmailScheduler } from "./email/lifecycle-email.js";
@@ -775,6 +776,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   app.use("*", sendRenewedCookies);
   preventSessionResponseCaching(app);
   mountAppAssociation(app, env);
+  // The web server builds the manifest before anyone signs in, so the icon name is public.
+  mountDeploymentAppIcon(app, { prisma });
   if (localEmailEmulator && env.nodeEnv === "development") {
     app.get(
       "/api/dev/emails",

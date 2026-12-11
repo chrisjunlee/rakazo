@@ -32,6 +32,11 @@
       "development": "./src/clients/client-build.ts",
       "default": "./src/clients/client-build.ts"
     },
+    "./app-icons": {
+      "types": "./src/clients/app-icons.ts",
+      "development": "./src/clients/app-icons.ts",
+      "default": "./src/clients/app-icons.ts"
+    },
     "./bot": {
       "types": "./src/bots/bot.ts",
       "development": "./src/bots/bot.ts",

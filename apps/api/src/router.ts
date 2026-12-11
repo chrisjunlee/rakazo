@@ -60,6 +60,7 @@ import type { createMeetingAnswers } from "./meetings/meeting-answers.js";
 import { meetingRoutes } from "./meetings/meeting-routes.js";
 import { phoneCallRoutes } from "./phone-calls/phone-call-routes.js";
 import { accountRoutes } from "./routes/account.js";
+import { appIconRoutes } from "./routes/app-icon.js";
 import { availabilityRoutes } from "./routes/availability.js";
 import { boardsRoutes } from "./routes/boards.js";
 import { botAvatarRoutes } from "./routes/bot-avatars.js";
@@ -228,6 +229,7 @@ export function createRouter(deps: RouterDeps) {
   return os.router({
     ...accountRoutes(ctx),
     ...apiKeysRoutes(ctx),
+    ...appIconRoutes(ctx),
     ...meetingRoutes(ctx),
     ...phoneCallRoutes(ctx),
     ...meetingCalendarRoutes(ctx),

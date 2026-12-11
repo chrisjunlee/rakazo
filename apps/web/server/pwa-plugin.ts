@@ -1,37 +1,12 @@
 import { fileURLToPath } from "node:url";
 import { isBuildId } from "@rakazo/contracts/client-build";
-import { webDarkTokens } from "@rakazo/ui-tokens";
 import type { Plugin, Rolldown } from "vite";
 import { CACHE_PREFIX } from "../src/pwa/service-worker.js";
+import { MANIFEST_FILE, webManifest } from "./web-manifest.js";
 
 const SERVICE_WORKER_FILE = "sw.js";
-const MANIFEST_FILE = "site.webmanifest";
 const PRECACHE_PLACEHOLDER = "__RAKAZO_SW_PRECACHE__";
 const CACHE_PLACEHOLDER = "__RAKAZO_SW_CACHE__";
-
-export function webManifest() {
-  const icons = [192, 512].map((size) => ({
-    src: `/icon-${size}.png`,
-    sizes: `${size}x${size}`,
-    type: "image/png",
-  }));
-  return {
-    id: "/",
-    name: "Rakazo",
-    short_name: "Rakazo",
-    description: "Your team of always-on agents.",
-    start_url: "/",
-    scope: "/",
-    display: "standalone",
-    background_color: webDarkTokens.background,
-    theme_color: webDarkTokens.background,
-    // The icons are full-bleed, so the same art also works under a launcher mask.
-    icons: [
-      ...icons.map((icon) => ({ ...icon, purpose: "any" })),
-      ...icons.map((icon) => ({ ...icon, purpose: "maskable" })),
-    ],
-  };
-}
 
 /**
  * Everything the first screen needs offline: the HTML shell, the entry's static
@@ -78,19 +53,7 @@ export function rakazoPwa(buildId: string): Plugin[] {
   const manifest = () => JSON.stringify(webManifest(), null, 2);
   return [
     {
-      name: "rakazo-pwa-manifest",
-      configureServer(server) {
-        server.middlewares.use((req, res, next) => {
-          if (req.url?.split("?", 1)[0] !== `/${MANIFEST_FILE}`) {
-            next();
-            return;
-          }
-          res.setHeader("content-type", "application/manifest+json; charset=utf-8");
-          res.end(manifest());
-        });
-      },
-    },
-    {
+      // The dev server answers the manifest from `instanceAppIcon`, which knows the address.
       name: "rakazo-pwa-service-worker",
       apply: "build",
       enforce: "post",

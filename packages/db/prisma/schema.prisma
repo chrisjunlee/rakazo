@@ -1135,6 +1135,8 @@ model DeploymentSettings {
   computerHost                    String?
   /// Provider id for new computers chosen in Settings; null keeps SANDBOX_PROVIDER.
   computerProvider                String?
+  /// Icon every install of this deployment wears; null picks one from the address it is served from.
+  appIcon                         String?
   computerProviderCipher          String?
   createdAt                       DateTime @default(now())
   updatedAt                       DateTime @updatedAt

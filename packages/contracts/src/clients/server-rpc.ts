@@ -1,5 +1,6 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import { AppIconSchema, DeploymentAppIconSchema } from "./app-icons.js";
 import {
   DeploymentSettingsSchema,
   ServerUpdateCheckSchema,
@@ -9,6 +10,14 @@ import {
 } from "./server-updates.js";
 
 export const serverRpc = {
+  /**
+   * The icon every install of this deployment wears. Null lets each instance's address pick one,
+   * so two Rakazo installations never share an icon by accident.
+   */
+  appIcon: {
+    get: oc.output(DeploymentAppIconSchema),
+    set: oc.input(z.object({ icon: AppIconSchema.nullable() })).output(DeploymentAppIconSchema),
+  },
   deployment: {
     get: oc.output(DeploymentSettingsSchema),
     update: oc

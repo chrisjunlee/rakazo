@@ -32,6 +32,7 @@ import {
 } from "@rakazo/core/node/screen-proxy-response";
 import { resolveScreenProxySecret } from "@rakazo/core/node/secrets-guard";
 import type { Logger } from "@rakazo/logging";
+import { deploymentAppIcon, instanceAppIcon } from "./app-icon.js";
 import { ASSET_ARCHIVE_DIR, archiveAssets } from "./asset-archive.js";
 import { indexPageMiddleware, publicOrigin, withAbsoluteSocialImage } from "./index-page.js";
 import { instanceThemeMiddleware, withInstanceThemeLink } from "./instance-theme.js";
@@ -535,9 +536,10 @@ export function attachNovncProxy(server: WebServerHost, settings: WebServerSetti
 /** The web server's environment, read once. Invalid CSP origins throw, so it refuses to start. */
 export function webServerSettings(read: (name: string) => string | undefined, log: Logger) {
   const themeFile = read("RAKAZO_THEME");
+  const api = read("API_PROXY_TARGET") ?? "http://127.0.0.1:3100";
   return {
     log,
-    api: read("API_PROXY_TARGET") ?? "http://127.0.0.1:3100",
+    api,
     allowedHosts: [
       read("RAKAZO_HOST") ?? "localhost",
       ...(read("RAKAZO_ALLOWED_HOSTS") ?? "")
@@ -559,6 +561,13 @@ export function webServerSettings(read: (name: string) => string | undefined, lo
       instanceThemeMiddleware(themeFile, (reason) =>
         log.warn("web.instance_theme_ignored", { reason }),
       ),
+    // The icon an install wears: the deployment's saved one, `RAKAZO_APP_ICON`, or its address.
+    appIcon: instanceAppIcon({
+      source: deploymentAppIcon(api, (error) =>
+        log.warn("web.app_icon_unavailable", { "error.code": socketErrorCode(error) }),
+      ),
+      environment: read("RAKAZO_APP_ICON"),
+    }),
     publicOrigin: publicOrigin(read("RAKAZO_HOST")),
     imageTag: read("RAKAZO_IMAGE_TAG") ?? "edge",
     appPolicy: appContentSecurityPolicy({
@@ -610,6 +619,8 @@ export function attachPreviewMiddleware(
   } catch (error) {
     settings.log.warn("web.asset_archive_failed", { "error.code": socketErrorCode(error) });
   }
+  // Before the built files, so an instance's icon answers instead of the one the build emitted.
+  middlewares.use(settings.appIcon);
   middlewares.use(missingAssetMiddleware(site.assetsDir, site.assetsUrl, archive));
   // Without RAKAZO_THEME the page never links the theme, so the default deploy is unchanged.
   if (settings.instanceTheme) middlewares.use(settings.instanceTheme);
