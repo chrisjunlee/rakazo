@@ -1,0 +1,6 @@
+# False positives in merged upstream elie222/rakazo test fixtures
+c3f7df14744f8b9213eed08749b4a642a8c6a01b:apps/web/src/components/call/IncomingCall.test.tsx:generic-api-key:299
+793f70578e99da972cba5730dadfc34dfa83149f:packages/adapters/src/messaging/personal-linq-installations.test.ts:generic-api-key:12
+ab7a1dbd13209a0f48b2e2849dadeb29fdd930bd:apps/web/src/pages/settings/MemorySettingsOverlay.test.tsx:generic-api-key:279
+60db1fd3dda2b7bcb50b480d55f7dfca09967891:packages/adapters/src/messaging/messaging-conformance.test.ts:generic-api-key:75
+408f0cec9fa47fddbd048c00686fe1f05e4af63b:packages/adapters/src/messaging/messaging-conformance.test.ts:generic-api-key:67
