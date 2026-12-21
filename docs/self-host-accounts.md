@@ -204,7 +204,7 @@ would leave an email unsent or falling back.
 
 ## Password policy
 
-New passwords (signup, reset and change) must be 8 to 128 characters, with no composition rules.
+New passwords (signup, reset and change) must be 4 to 128 characters, with no composition rules.
 Optionally reject new passwords that appear in known breaches:
 
 ```env

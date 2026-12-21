@@ -94,7 +94,7 @@ describe("isTechnicalErrorMessage", () => {
       "Request timed out",
       "Update your server to use AI data sharing in this mobile version.",
       "You do not have access to this space",
-      "Use a longer password (at least 8 characters)",
+      "Use a longer password (at least 4 characters)",
     ]) {
       expect(isTechnicalErrorMessage(message), message).toBe(false);
     }
