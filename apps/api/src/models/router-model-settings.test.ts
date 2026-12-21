@@ -25,7 +25,9 @@ describe("model setup gate", () => {
     funding?: Pick<BillingStatus, "creditPurchasesEnabled" | "funding" | "balanceUsd">;
   }) {
     const prisma = {
+      spacePolicy: { findUnique: async () => null },
       user: {
+        findFirst: async () => null,
         findUniqueOrThrow: vi.fn().mockResolvedValue({
           email: "user@rakazo.test",
           name: "Test User",
@@ -329,11 +331,16 @@ describe("model settings", () => {
       const readSecret = vi.fn(async () => ({ ciphertext }));
       const create = vi.fn();
       const tx = {
+        spacePolicy: { findUnique: async () => null },
         userModelCredential: { findFirst: vi.fn(async () => connection()) },
         secret: { findFirst: readSecret, create },
       };
       const deps = {
         prisma: {
+          space: {
+            findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }),
+          },
+          spacePolicy: { findUnique: async () => null },
           userModelCredential: { findFirst: vi.fn(async () => connection()) },
           secret: { findFirst: readSecret },
           $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
@@ -369,6 +376,7 @@ describe("model settings", () => {
   function settingsDeps(stored: string, defaultModel = "served", provider = "zai") {
     let plaintext = stored;
     const tx = {
+      spacePolicy: { findUnique: async () => null },
       $executeRaw: vi.fn(async () => 0),
       secret: {
         findFirst: vi.fn(async () => ({ ciphertext: "sealed" })),
@@ -377,6 +385,7 @@ describe("model settings", () => {
     };
     const deps = {
       prisma: {
+        spacePolicy: { findUnique: async () => null },
         $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
         userModelCredential: {
           findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
@@ -395,7 +404,7 @@ describe("model settings", () => {
         load: vi.fn(async () => plaintext),
         put: vi.fn(async (next: string) => {
           plaintext = next;
-          return { id: "secret-1", ciphertext: "sealed-again" };
+          return { id: "secret-1", ciphertext: "v2:sealed-again" };
         }),
       },
       env: {
@@ -465,7 +474,15 @@ describe("model settings", () => {
     });
     expect(tx.secret.update).toHaveBeenCalledWith({
       where: { id: "secret-1" },
-      data: { ciphertext: "sealed-again" },
+      data: {
+        ciphertext: "v2:sealed-again",
+        modelDisplay: {
+          version: expect.any(String),
+          kind: "api_key",
+          hasKey: true,
+          models: { "glm-5.3-flashx": { images: true, maxTokens: 8000 } },
+        },
+      },
     });
   });
 
@@ -670,6 +687,7 @@ describe("model set default auth", () => {
     });
     const upsert = vi.fn(async () => ({ id: "pref-spark" }));
     const tx = {
+      spacePolicy: { findUnique: async () => null },
       userModelCredential: {
         findMany: vi.fn().mockResolvedValue([oauthCredential, apiCredential]),
       },
@@ -751,6 +769,7 @@ describe("model set default auth", () => {
     });
     const [work, personal] = [connection("cred-work"), connection("cred-personal")];
     const tx = {
+      spacePolicy: { findUnique: async () => null },
       userModelCredential: { findMany: vi.fn().mockResolvedValue([work, personal]) },
       userModelPreference: {
         findMany: vi
@@ -848,6 +867,7 @@ describe("model set default auth", () => {
     const upsert = vi.fn(async () => ({ id: "pref-luna" }));
     const updateMany = vi.fn(async () => ({ count: 1 }));
     const tx = {
+      spacePolicy: { findUnique: async () => null },
       userModelCredential: {
         findMany: vi.fn().mockResolvedValue([oauthCredential, apiCredential]),
       },
@@ -932,6 +952,7 @@ describe("model set default auth", () => {
     };
     const upsert = vi.fn(async () => ({ id: "pref-luna" }));
     const tx = {
+      spacePolicy: { findUnique: async () => null },
       userModelCredential: {
         findMany: vi.fn().mockResolvedValue([oauthCredential, apiCredential]),
       },
@@ -1122,12 +1143,17 @@ describe("bot model auth on save", () => {
       description: bot.description,
     }));
     const tx = {
-      $queryRaw: vi.fn(async () => []),
+      spacePolicy: { findUnique: async () => null },
+      $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>
+        sql[0]?.includes("FROM bots") ? [{ userId: bot.userId, conversationMode: "shared" }] : [],
+      ),
       bot: { update: botUpdate },
       thread: { update: vi.fn(async () => ({ nextEventSeq: 2 })) },
       event: { create: vi.fn(async () => ({ seq: 1 })) },
     };
     const prisma = {
+      run: { updateManyAndReturn: vi.fn(async () => []) },
+      spacePolicy: { findUnique: async () => null },
       $queryRaw: vi.fn(async () => []),
       bot: {
         findFirst: vi.fn(async () => bot),

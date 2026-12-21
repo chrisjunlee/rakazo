@@ -201,7 +201,7 @@ export function useComposerVoiceNote({
   disabled,
   pendingAttachments,
   onRemoveAttachment,
-  selectedSkill,
+  selectedSkills,
   draftKeyRef,
   mountedRef,
   getText,
@@ -212,7 +212,7 @@ export function useComposerVoiceNote({
   disabled: boolean;
   pendingAttachments: PendingAttachment[];
   onRemoveAttachment: (attachment: PendingAttachment) => void;
-  selectedSkill: AgentSkillCatalogEntry | null;
+  selectedSkills: readonly AgentSkillCatalogEntry[];
   draftKeyRef: RefObject<string>;
   mountedRef: RefObject<boolean>;
   getText: () => string;
@@ -222,8 +222,8 @@ export function useComposerVoiceNote({
   attachmentsRef.current = pendingAttachments;
   const removeAttachmentRef = useRef(onRemoveAttachment);
   removeAttachmentRef.current = onRemoveAttachment;
-  const selectedSkillRef = useRef(selectedSkill);
-  selectedSkillRef.current = selectedSkill;
+  const selectedSkillsRef = useRef(selectedSkills);
+  selectedSkillsRef.current = selectedSkills;
   const getTextRef = useRef(getText);
   getTextRef.current = getText;
   const onSubmittedRef = useRef(onSubmitted);
@@ -251,7 +251,7 @@ export function useComposerVoiceNote({
         for (const attachment of files) removeAttachmentRef.current(attachment);
       }
       const rawText = getTextRef.current();
-      const companionText = serializeComposerPrompt(rawText, selectedSkillRef.current).trim();
+      const companionText = serializeComposerPrompt(rawText, selectedSkillsRef.current).trim();
       if (companionText) {
         const submission = beginComposerDraftSubmission(draftKeyRef.current, rawText);
         voiceNotes.stageCompanionText(companionText);

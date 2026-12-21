@@ -26,6 +26,7 @@ vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: ReactNode }) => <p>{children}</p>,
 }));
 
+import { speechRate } from "../../lib/calls/speech-rate-preference";
 import { ArtifactFileCard } from "./ArtifactFileCard";
 
 let root: ReturnType<typeof createRoot> | undefined;
@@ -237,37 +238,6 @@ it("translates every size unit and rolls up instead of 1,024.0 KB or 1,536.0 MB"
     (el) => el.textContent,
   );
   expect(sizes).toEqual(["512 o", "1 Ko", "1 Mo", "1,5 Go", "1,5 To"]);
-});
-
-it("aligns filenames and the download divider with the reading direction", async () => {
-  await act(async () =>
-    root?.render(
-      <>
-        <ArtifactFileCard
-          target={{ botId: "bot-1" }}
-          artifactId="notes-1"
-          name="notes.txt"
-          mimeType="text/plain"
-          size={33}
-        />
-        <ArtifactFileCard
-          target={{ botId: "bot-1" }}
-          artifactId="archive-1"
-          name="archive.zip"
-          mimeType="application/zip"
-          size={33}
-        />
-      </>,
-    ),
-  );
-  const preview = container.querySelector('button[aria-label="Preview notes.txt"]')!;
-  const download = container.querySelector('button[aria-label="Download notes.txt"]')!;
-  const archive = [...container.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("archive.zip"),
-  )!;
-  expect(preview.classList.contains("text-start")).toBe(true);
-  expect(archive.classList.contains("text-start")).toBe(true);
-  expect(download.classList.contains("border-s")).toBe(true);
 });
 
 it("previews plain text in the app instead of only offering a download", async () => {

@@ -83,18 +83,25 @@ export function ShellBody({
   setBots,
   setGroups,
   read,
+  inbox,
   groupId,
   jumpToReplyMessage,
   panelCoversChat,
   findOpen,
-  setFindOpen,
+  closeFind,
   findInputRef,
   focusComposer,
   voiceStatus,
+  voiceCall,
+  voiceReady,
+  onCallBack,
+  sideChats,
+  paging,
+  stopping,
+  openApprovalSettings,
   call,
   chatPanelOpen,
   toggleChatPanel,
-  openCall,
   screenDockActive,
   screenDockOn,
   computerState,
@@ -113,13 +120,10 @@ export function ShellBody({
   thread,
   scrollRequest,
   clearScrollRequest,
-  callBot,
-  loadOlder,
   replyToMessage,
   markMessageUnread,
   quoteMessage,
   registerQuoteShortcut,
-  openPeerMessages,
   refreshActiveThread,
   addSkillRoutine,
   speakingMessageId,
@@ -127,7 +131,6 @@ export function ShellBody({
   speakMessage,
   openImportSetup,
   openAgentImport,
-  loadingOlder,
   panel,
   refreshGroupThread,
   setPanelCoversChat,
@@ -161,7 +164,6 @@ export function ShellBody({
   setShortcutsOpen,
   recordingSkill,
   teachBusy,
-  sending,
   sendError,
   stopTeaching,
   stopRun,
@@ -247,24 +249,36 @@ export function ShellBody({
   setBots: ComponentProps<typeof ShellSidePanelHost>["setBots"];
   setGroups: ComponentProps<typeof ShellSidePanelHost>["setGroups"];
   read: {
-    markBotReadIfVisible: (botId: string) => void;
+    markBotRead: (botId: string) => void;
     markedUnreadMessageId: string | null | undefined;
     unreadAfterSeq: number | null;
   };
+  inbox: { setFilter: (value: string | null) => void };
   groupId: string | undefined;
   jumpToReplyMessage: ComponentProps<
     typeof ShellWorkspaceBody
   >["chatColumnProps"]["onJumpToMessage"];
   panelCoversChat: boolean;
   findOpen: boolean;
-  setFindOpen: (open: boolean) => void;
+  closeFind: () => void;
   findInputRef: ComponentProps<typeof ShellWorkspaceBody>["chatColumnProps"]["findInputRef"];
   focusComposer: () => void;
   voiceStatus: { ready?: boolean; transcribe?: boolean } | null | undefined;
+  voiceCall: ComponentProps<typeof ShellWorkspaceBody>["composerProps"]["voiceCall"];
+  voiceReady: boolean;
+  onCallBack: ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]["onCallBack"];
+  sideChats: {
+    start: ComponentProps<typeof ShellWorkspaceBody>["composerProps"]["startSideChat"];
+    receipts: ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]["sideChats"];
+  };
+  paging: { loadingOlder: boolean; onLoadOlder: () => void };
+  stopping: boolean;
+  openApprovalSettings: ComponentProps<
+    typeof ShellWorkspaceBody
+  >["transcriptProps"]["onOpenApprovalSettings"];
   call: { botId?: string } | null | undefined;
   chatPanelOpen: boolean;
   toggleChatPanel: () => void;
-  openCall: ComponentProps<typeof ShellWorkspaceBody>["chatHeaderProps"]["onCall"];
   screenDockActive: boolean;
   screenDockOn: boolean;
   computerState: {
@@ -310,7 +324,7 @@ export function ShellBody({
       | "teachBusy"
       | "hasControl"
       | "composerRunning"
-      | "sending"
+      | "stopping"
       | "sendError"
       | "onStopTeaching"
       | "onStopRun"
@@ -331,7 +345,7 @@ export function ShellBody({
     resolveMemberName: ComponentProps<typeof ShellWorkspaceBody>["composerProps"]["memberName"];
     artifactTarget: ComponentProps<typeof ShellWorkspaceBody>["composerProps"]["artifactTarget"];
     resolveBot: ComponentProps<typeof ShellOverlaysHost>["settingsOverlaysProps"]["peerBot"];
-    transcriptProps: Record<string, unknown>;
+    transcriptProps: Partial<ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]>;
   };
   composerMentionTargets: ComponentProps<
     typeof ShellWorkspaceBody
@@ -351,17 +365,12 @@ export function ShellBody({
   };
   scrollRequest: ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]["scrollRequest"];
   clearScrollRequest: () => void;
-  callBot: (bot: Bot) => void;
-  loadOlder: () => void;
   replyToMessage: ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]["onReply"];
   markMessageUnread: ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]["onMarkUnread"];
   quoteMessage: ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]["onQuote"];
   registerQuoteShortcut: ComponentProps<
     typeof ShellWorkspaceBody
   >["transcriptProps"]["onQuoteShortcutChange"];
-  openPeerMessages: ComponentProps<
-    typeof ShellWorkspaceBody
-  >["transcriptProps"]["onOpenPeerMessages"];
   refreshActiveThread: ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]["onRefresh"];
   addSkillRoutine: ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]["onAddRoutine"];
   speakingMessageId: string | null;
@@ -371,7 +380,6 @@ export function ShellBody({
     typeof ShellWorkspaceBody
   >["transcriptProps"]["onOpenImportSetup"];
   openAgentImport: () => void;
-  loadingOlder: boolean;
   panel: ComponentProps<typeof ShellSidePanelHost>["panel"];
   refreshGroupThread: ComponentProps<typeof ShellSidePanelHost>["refreshGroupThread"];
   setPanelCoversChat: (covered: boolean) => void;
@@ -421,7 +429,6 @@ export function ShellBody({
     ComponentProps<typeof ShellOverlaysHost>["computerOverlayProps"]
   >["recordingSkill"];
   teachBusy: boolean;
-  sending: boolean;
   sendError: string | null;
   stopTeaching: () => void;
   stopRun: () => unknown;
@@ -499,7 +506,9 @@ export function ShellBody({
         refreshBots={refreshBots}
         footerLogos={footerLogos}
         user={user}
-        boardEnabled={useLab("board")}
+        setFilter={inbox.setFilter}
+        billingEnabled={Boolean(bootstrapMe?.billingEnabled)}
+        openTemplates={() => setOverlay({ kind: "templates" })}
         openSettings={openSettings}
         setOverlay={setOverlay}
         hasSelectableBots={orderedVisibleBotIds.length > 0}
@@ -536,7 +545,7 @@ export function ShellBody({
           onBotUpdated: (updated) =>
             setBots((current) => current.map((bot) => (bot.id === updated.id ? updated : bot))),
           onUpgrade: () => openSettings("billing"),
-          onSeen: read.markBotReadIfVisible,
+          onSeen: read.markBotRead,
           tiles: multiview,
           modelPicker: chatPreferences.composerModelPicker
             ? { onConnect: () => openSettings("models") }
@@ -550,7 +559,7 @@ export function ShellBody({
           findOpen,
           findInputRef,
           onCloseFind: () => {
-            setFindOpen(false);
+            closeFind();
             focusComposer();
           },
         }}
@@ -559,14 +568,9 @@ export function ShellBody({
           active,
           activeGroup,
           activeSnapshot,
-          phoneCallsEnabled: Boolean(bootstrapMe?.phoneCallsEnabled),
-          meetingsEnabled: Boolean(bootstrapMe?.meetingsEnabled),
-          voiceReady: Boolean(voiceStatus?.ready),
-          inCall: Boolean(active) && call?.botId === active?.id,
           panelOpen: chatPanelOpen,
           onOpenNavigation: () => setMobileSidebarOpen(true),
           onTogglePanel: toggleChatPanel,
-          onCall: openCall,
           vpn,
           screenDocked: screenDockActive,
           onToggleScreenDock: () => screenDockPreference.set(!screenDockOn),
@@ -599,6 +603,7 @@ export function ShellBody({
             : null
         }
         composerProps={{
+          startSideChat: sideChats.start,
           composer,
           inGroup,
           groupId,
@@ -615,6 +620,7 @@ export function ShellBody({
           onBotSaved: (updated) =>
             setBots((current) => current.map((bot) => (bot.id === updated.id ? updated : bot))),
           phoneCallsEnabled: bootstrapMe?.phoneCallsEnabled === true,
+          voiceCall,
           dictationTranscribe: voiceStatus ? Boolean(voiceStatus.transcribe) : undefined,
           artifactTarget: view.artifactTarget,
           mentionTargets: composerMentionTargets,
@@ -631,22 +637,20 @@ export function ShellBody({
         screenDockActive={screenDockActive}
         transcriptProps={
           {
-            meId: userId,
+            sideChats: sideChats.receipts,
             scrollRef: thread.messageScroll,
             scrollRequest,
             onScrollRequestHandled: clearScrollRequest,
-            ...(view.transcriptProps as Record<string, unknown>),
+            ...(view.transcriptProps as Partial<
+              ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]
+            >),
             ...composer.transcriptProps,
             markedUnreadMessageId: read.markedUnreadMessageId,
             showToolActivity,
             unreadAfterSeq: read.unreadAfterSeq,
-            loadingOlder,
+            ...paging,
             userBubble,
-            onCallBack:
-              bootstrapMe?.phoneCallsEnabled && !inGroup && active
-                ? () => callBot(active)
-                : undefined,
-            onLoadOlder: loadOlder,
+            onCallBack,
             onOpenBot: openBot,
             onAnswer: composer.answerMessage,
             onReply: replyToMessage,
@@ -655,7 +659,7 @@ export function ShellBody({
             onQuoteShortcutChange: registerQuoteShortcut,
             onReact: composer.reactToMessage,
             onJumpToMessage: jumpToReplyMessage,
-            onOpenPeerMessages: openPeerMessages,
+            onOpenPeerMessages: setPeerConversation,
             onRefresh: refreshActiveThread,
             onBotChanged: refreshBots,
             onAddRoutine: addSkillRoutine,
@@ -667,6 +671,7 @@ export function ShellBody({
             onReleaseComputer: computerControls.onReleaseComputer,
             onOpenImportSetup: openImportSetup,
             onOpenAgentImport: openAgentImport,
+            onOpenApprovalSettings: openApprovalSettings,
             rpc,
           } as ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]
         }
@@ -676,6 +681,7 @@ export function ShellBody({
       <CallCard onSettings={() => openSettings("voice")} />
       <IncomingCall
         bots={bootstrapMe?.phoneCallsEnabled ? bots : []}
+        ready={voiceReady}
         transcribe={voiceStatus ? Boolean(voiceStatus.transcribe) : undefined}
         onAnswered={(botId) => navigate(`/app/${botId}`)}
       />
@@ -738,6 +744,9 @@ export function ShellBody({
           overlay,
           setOverlay,
           activeBotId: activeBotId.current,
+          activeBot: active,
+          activeGroupId: groupId,
+          activeThreadId: activeSnapshot?.threadId,
           stdioEnabled: bootstrapMe?.mcpStdioEnabled === true,
           messagingEnabled: messagingSurfaceEnabled,
           onConnectedAppsChange: setFooterLogos,
@@ -801,7 +810,7 @@ export function ShellBody({
                 teachBusy,
                 hasControl: computerControls.hasControl,
                 composerRunning,
-                sending,
+                stopping,
                 sendError,
                 onStopTeaching: stopTeaching,
                 onStopRun: () => void stopRun(),

@@ -175,6 +175,16 @@ export function injectNovncStorageShim(
       window.ReactNativeWebView?.postMessage(JSON.stringify({ rakazoScreen }));
     } catch {}
   };
+  // Only signal activity. Neither keystrokes nor coordinates leave the screen.
+  if (!${viewOnly}) {
+    let nextPulse = 0;
+    const input = () => {
+      if (Date.now() < nextPulse) return;
+      nextPulse = Date.now() + 5000;
+      report("input");
+    };
+    for (const event of ["keydown", "pointerdown", "wheel"]) window.addEventListener(event, input, true);
+  }
   // A reconnected screen takes the keyboard back when the app asks, and the page turns see-through
   // when the app draws a backdrop; nothing else is accepted.
   window.addEventListener("message", (event) => {

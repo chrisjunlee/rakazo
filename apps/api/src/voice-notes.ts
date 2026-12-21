@@ -31,8 +31,9 @@ import { loadVoiceCredential, voiceContext, voiceProviderFor } from "./calls/voi
 import { deleteArtifactFamily, storeOwnedArtifact } from "./content/artifacts.js";
 import { readBoundedBody, readBoundedBytes } from "./http/http-body.js";
 import { crossSiteCookieRequest } from "./http/rpc-route.js";
+import { sendThreadMessage } from "./threads/thread-dispatch.js";
 import type { ThreadTarget } from "./threads/thread-target.js";
-import { resolveThreadTarget, sendThreadMessage } from "./threads/thread-target.js";
+import { resolveThreadTarget } from "./threads/thread-target.js";
 import { createSttModelEnsurer, transcribeWithEnsurer } from "./voice/ensure-stt-model.js";
 import {
   NoTranscriberError,

@@ -8,6 +8,12 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
   toast,
 } from "@rakazo/ui-web";
 import {
@@ -253,15 +259,17 @@ export function MissionControlModal({
               No bots match the current filter.
             </div>
           ) : (
-            <table className="w-full border-collapse text-start text-body-sm">
-              <thead className="sticky top-0 z-10 bg-muted/90 text-caption uppercase tracking-wider text-muted-foreground backdrop-blur-sm">
-                <tr>
-                  <th className="px-3 py-2 text-start font-medium">Bot</th>
-                  <th className="px-3 py-2 text-start font-medium">Status &amp; Active Step</th>
-                  <th className="px-3 py-2 text-start font-medium">Model</th>
-                  <th className="px-3 py-2 text-start font-medium">VPN / OPSEC</th>
-                  <th className="px-3 py-2 text-end font-medium">Unread</th>
-                  <th
+            <Table className="w-full border-collapse text-start text-body-sm">
+              <TableHeader className="sticky top-0 z-10 bg-muted/90 text-caption uppercase tracking-wider text-muted-foreground backdrop-blur-sm">
+                <TableRow>
+                  <TableHead className="px-3 py-2 text-start font-medium">Bot</TableHead>
+                  <TableHead className="px-3 py-2 text-start font-medium">
+                    Status &amp; Active Step
+                  </TableHead>
+                  <TableHead className="px-3 py-2 text-start font-medium">Model</TableHead>
+                  <TableHead className="px-3 py-2 text-start font-medium">VPN / OPSEC</TableHead>
+                  <TableHead className="px-3 py-2 text-end font-medium">Unread</TableHead>
+                  <TableHead
                     className="px-3 py-2 text-end font-medium"
                     title={
                       overview.todayTimezone
@@ -270,22 +278,22 @@ export function MissionControlModal({
                     }
                   >
                     Today
-                  </th>
-                  <th className="px-3 py-2 text-end font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/70">
+                  </TableHead>
+                  <TableHead className="px-3 py-2 text-end font-medium">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody className="divide-y divide-border/70">
                 {filtered.map((bot) => {
                   const local = localBotsById.get(bot.botId);
                   const stopping = stoppingIds.has(bot.botId);
                   const flag = countryFlag(bot.vpnCountryCode);
                   return (
-                    <tr
+                    <TableRow
                       key={bot.botId}
                       data-testid={`mission-row-${bot.botId}`}
                       className="transition-colors hover:bg-muted/35"
                     >
-                      <td className="px-3 py-2.5">
+                      <TableCell className="px-3 py-2.5">
                         <div className="flex items-center gap-2">
                           <BotAvatar
                             avatarSet={local?.avatarSet}
@@ -303,8 +311,8 @@ export function MissionControlModal({
                             ) : null}
                           </div>
                         </div>
-                      </td>
-                      <td className="px-3 py-2.5">
+                      </TableCell>
+                      <TableCell className="px-3 py-2.5">
                         <div className="flex flex-col gap-0.5">
                           <span
                             className={`inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-caption font-medium ${statusPillClass(bot.status)}`}
@@ -317,11 +325,11 @@ export function MissionControlModal({
                             </span>
                           ) : null}
                         </div>
-                      </td>
-                      <td className="px-3 py-2.5 text-label text-muted-foreground">
+                      </TableCell>
+                      <TableCell className="px-3 py-2.5 text-label text-muted-foreground">
                         <span className="block max-w-36 truncate">{bot.model || "Default"}</span>
-                      </td>
-                      <td className="px-3 py-2.5">
+                      </TableCell>
+                      <TableCell className="px-3 py-2.5">
                         {bot.vpnAlert ? (
                           <div className="inline-flex items-center gap-1 text-label font-medium text-rose-500">
                             <ShieldAlert size={13} aria-hidden="true" />
@@ -343,8 +351,8 @@ export function MissionControlModal({
                         ) : (
                           <span className="text-label text-muted-foreground/70">Direct</span>
                         )}
-                      </td>
-                      <td className="px-3 py-2.5 text-end tabular-nums">
+                      </TableCell>
+                      <TableCell className="px-3 py-2.5 text-end tabular-nums">
                         {bot.unreadCount > 0 ? (
                           <span className="rounded-full bg-primary/15 px-2 py-0.5 text-label font-semibold text-primary">
                             {bot.unreadCount}
@@ -352,8 +360,8 @@ export function MissionControlModal({
                         ) : (
                           <span className="text-label text-muted-foreground">0</span>
                         )}
-                      </td>
-                      <td
+                      </TableCell>
+                      <TableCell
                         className="px-3 py-2.5 text-end text-label tabular-nums text-foreground"
                         title={
                           bot.todayCostComplete === false
@@ -363,8 +371,8 @@ export function MissionControlModal({
                       >
                         {formatUsd(bot.todayCostUsd)}
                         {bot.todayCostComplete === false ? "+" : ""}
-                      </td>
-                      <td className="px-3 py-2.5">
+                      </TableCell>
+                      <TableCell className="px-3 py-2.5">
                         <div className="flex items-center justify-end gap-1">
                           <Button
                             type="button"
@@ -407,12 +415,12 @@ export function MissionControlModal({
                             <span>Tile</span>
                           </Button>
                         </div>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           )}
         </div>
       </DialogContent>

@@ -3,7 +3,8 @@ import type { Actor } from "@rakazo/contracts";
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { VoiceDeps } from "../calls/voice.js";
-import { effectiveVoiceStatus, mountVoiceHttpRoutes } from "../calls/voice.js";
+import { effectiveVoiceStatus } from "../calls/voice.js";
+import { mountVoiceHttpRoutes } from "../calls/voice-http.js";
 import { sttFallbackFromEnv } from "./stt-fallback.js";
 
 const actor = {

@@ -1,10 +1,11 @@
+import { hostname } from "node:os";
 import { PrismaPg } from "@prisma/adapter-pg";
 import type { KeyProvider } from "@rakazo/adapter-kit";
 import { retry } from "@rakazo/core";
 import { resolveContentEncryption } from "@rakazo/core/node/secrets-guard";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import type { PoolClient } from "pg";
-import { Pool } from "pg";
+import type { ClientConfig, PoolClient } from "pg";
+import { Client, Pool } from "pg";
 import { withContentEncryption } from "../encryption/content-encryption.js";
 import {
   ContentKeyRing,
@@ -15,6 +16,7 @@ import {
 } from "../encryption/content-keys.js";
 import { PrismaClient } from "../generated/prisma/client.js";
 import {
+  currentDbContext,
   installDbContext,
   rlsBypassKey,
   WRAPPED_OPERATION_OPTIONS,
@@ -26,11 +28,15 @@ export type Db = PrismaClient;
 
 export interface DbClientOptions {
   poolMax?: number;
+  /** Close a client idle this many ms, in the main and key pools. 0 (the default) keeps them open. */
+  idleTimeoutMillis?: number;
   applicationName?: string;
   /** Wraps per-space content keys. Defaults to master keys from the environment. */
   keyProvider?: KeyProvider;
   /** Encrypt new content. Defaults to CONTENT_ENCRYPTION (see resolveContentEncryption). */
   encryptContent?: boolean;
+  /** Called after each scoped Prisma query succeeds against Postgres. */
+  onQuerySuccess?: () => void;
 }
 
 const DEFAULT_POOL_MAX = 4;
@@ -52,6 +58,17 @@ export const DATABASE_KEEPALIVE = { keepAlive: true, keepAliveInitialDelayMillis
 const QUERY_TIMEOUT_MS = WRAPPED_OPERATION_OPTIONS.timeout + 30_000;
 
 export function createPool(connectionString: string, options: DbClientOptions = {}): Pool {
+  const pool = connectionPool(connectionString, options);
+  installDbContext(pool);
+  return pool;
+}
+
+/** LISTEN uses a separate session whose credentials must never register as runtime RLS keys. */
+export function createListenerPool(connectionString: string, applicationName: string): Pool {
+  return connectionPool(connectionString, { poolMax: 1, applicationName });
+}
+
+function connectionPool(connectionString: string, options: DbClientOptions): Pool {
   const pool = new Pool({
     connectionString,
     max: options.poolMax ?? DEFAULT_POOL_MAX,
@@ -59,8 +76,9 @@ export function createPool(connectionString: string, options: DbClientOptions = 
     // max_connections (53300) or the pool is saturated.
     connectionTimeoutMillis: CHECKOUT_TIMEOUT_MS,
     // 0 disables idle eviction. Dropping idle clients and reopening them on the
-    // next job burst is how a tight Postgres hits 53300; keep what we already have.
-    idleTimeoutMillis: 0,
+    // next job burst is how a tight Postgres hits 53300; keep what we already have
+    // unless the deployment asks for it (DB_POOL_IDLE_MS).
+    idleTimeoutMillis: options.idleTimeoutMillis ?? 0,
     application_name: options.applicationName,
     query_timeout: QUERY_TIMEOUT_MS,
     ...DATABASE_KEEPALIVE,
@@ -73,7 +91,6 @@ export function createPool(connectionString: string, options: DbClientOptions = 
     client.on("error", () => undefined);
   });
   installConnectRetry(pool);
-  installDbContext(pool);
   installSaturationReport(pool, options.applicationName);
   return pool;
 }
@@ -96,18 +113,65 @@ export function createDb(
       "MASTER_KEY_PROVIDER needs createDb(url, { keyProvider }) from @rakazo/adapters",
     );
   const pool = createPool(connectionString, options);
+  const opening = new WeakMap<object, number>();
+  class KeyClient extends Client {
+    constructor(config?: ClientConfig) {
+      super(config);
+      opening.set(this, performance.now());
+    }
+  }
   const keyPool = new Pool({
+    Client: KeyClient,
     connectionString,
     max: 2,
     connectionTimeoutMillis: CHECKOUT_TIMEOUT_MS,
-    idleTimeoutMillis: 30_000,
+    // Keep warm connections instead of evicting after 30s and cold-reconnecting on the next lookup,
+    // unless the deployment asks for idle connections to close (DB_POOL_IDLE_MS).
+    idleTimeoutMillis: options.idleTimeoutMillis ?? 0,
     application_name: options.applicationName && `${options.applicationName}-keys`,
     query_timeout: QUERY_TIMEOUT_MS,
     ...DATABASE_KEEPALIVE,
   });
   keyPool.on("error", () => undefined);
-  installDbContext(keyPool);
-  installSaturationReport(keyPool, keyPool.options.application_name);
+  keyPool.on("connect", (client) => {
+    client.on("error", () => undefined);
+  });
+  installConnectRetry(keyPool);
+  const instance = hostname();
+  const reportKeyCheckout = saturationReporter(keyPool, keyPool.options.application_name, Date.now);
+  installDbContext(keyPool, (startedAt, result) => {
+    const finishedAt = performance.now();
+    const waitMs = finishedAt - startedAt;
+    if ("acquireError" in result) {
+      const { acquireError } = result;
+      const failure = isPoolCheckoutTimeout(acquireError)
+        ? "pool_timeout"
+        : acquireError instanceof Error &&
+            acquireError.message === "Connection terminated due to connection timeout"
+          ? "connect_timeout"
+          : "acquire";
+      return reportKeyCheckout(waitMs, {
+        "db.pool.instance": instance,
+        "db.pool.acquire_ms": Math.round(waitMs),
+        "db.pool.failure": failure,
+      });
+    }
+
+    const { acquiredAt, client, sessionFailed } = result;
+    const acquireMs = acquiredAt - startedAt;
+    const openingStartedAt = opening.get(client);
+    opening.delete(client);
+    const connectMs = openingStartedAt === undefined ? 0 : acquiredAt - openingStartedAt;
+    reportKeyCheckout(waitMs, {
+      "db.pool.instance": instance,
+      "db.pool.acquire_ms": Math.round(acquireMs),
+      "db.pool.connection": openingStartedAt === undefined ? "reused" : "new",
+      "db.pool.queue_ms": Math.round(Math.max(0, acquireMs - connectMs)),
+      "db.pool.connect_ms": Math.round(connectMs),
+      "db.pool.session_ms": Math.round(finishedAt - acquiredAt),
+      ...(sessionFailed && { "db.pool.failure": "session" }),
+    });
+  });
   const end = pool.end.bind(pool) as () => Promise<void>;
   pool.end = (async () => {
     await bestEffort("close content key database pool", keyPool.end());
@@ -118,7 +182,9 @@ export function createDb(
     new PgSpaceKeyStore(keyPool),
     { encryptWrites },
   );
-  const adapter = new PrismaPg(pool);
+  const adapter = options.onQuerySuccess
+    ? withAdapterQuerySuccess(new PrismaPg(pool), options.onQuerySuccess)
+    : new PrismaPg(pool);
   // A transaction waits for a connection as long as any other query does. Prisma's 2s
   // default failed runs whenever a busy pool took a few seconds to free a connection.
   const client = new PrismaClient({
@@ -137,6 +203,51 @@ export function createDb(
   return { prisma, pool, contentKeys };
 }
 
+type AdapterQueryable = Pick<Awaited<ReturnType<PrismaPg["connect"]>>, "queryRaw" | "executeRaw">;
+
+/**
+ * Notifies `onQuerySuccess` as soon as a scoped SQL statement finishes at the driver adapter,
+ * before Prisma extensions run asynchronous post-processing such as content decryption.
+ */
+export function withAdapterQuerySuccess<T extends Pick<PrismaPg, "connect">>(
+  factory: T,
+  onQuerySuccess: () => void,
+): T {
+  const wrapQueryable = <Q extends AdapterQueryable>(queryable: Q): Q => {
+    const queryRaw = queryable.queryRaw.bind(queryable);
+    const executeRaw = queryable.executeRaw.bind(queryable);
+    queryable.queryRaw = async (query) => {
+      const scoped = currentDbContext() !== undefined;
+      const result = await queryRaw(query);
+      if (scoped) onQuerySuccess();
+      return result;
+    };
+    queryable.executeRaw = async (query) => {
+      const scoped = currentDbContext() !== undefined;
+      const result = await executeRaw(query);
+      if (scoped) onQuerySuccess();
+      return result;
+    };
+    return queryable;
+  };
+  const connect = factory.connect.bind(factory);
+  factory.connect = async () => {
+    const adapter = wrapQueryable(await connect());
+    const startTransaction = adapter.startTransaction.bind(adapter);
+    adapter.startTransaction = async (isolationLevel) =>
+      wrapQueryable(await startTransaction(isolationLevel));
+    return adapter;
+  };
+  return factory;
+}
+
+function isConnectionLimitMessage(message: string): boolean {
+  return (
+    message.includes("Too many database connections opened") ||
+    message.includes("sorry, too many clients already")
+  );
+}
+
 export function isTooManyDatabaseConnections(error: unknown): boolean {
   const seen = new Set<unknown>();
   let current: unknown = error;
@@ -145,12 +256,7 @@ export function isTooManyDatabaseConnections(error: unknown): boolean {
     const code = "code" in current ? current.code : undefined;
     if (code === "P2037" || code === "53300") return true;
     const message = current instanceof Error ? current.message : String(current);
-    if (
-      message.includes("Too many database connections opened") ||
-      message.includes("sorry, too many clients already")
-    ) {
-      return true;
-    }
+    if (isConnectionLimitMessage(message)) return true;
     current = current instanceof Error ? current.cause : undefined;
   }
   return false;
@@ -221,7 +327,11 @@ export function isDatabaseUnavailable(
       if (options.fromDatabaseConnection && SOCKET_CODES.has(code)) return true;
     }
     if (typeof fields.kind === "string" && UNAVAILABLE_KINDS.has(fields.kind)) return true;
-    if (current instanceof Error && UNAVAILABLE_MESSAGE.test(current.message)) return true;
+    if (
+      current instanceof Error &&
+      (isConnectionLimitMessage(current.message) || UNAVAILABLE_MESSAGE.test(current.message))
+    )
+      return true;
     pending.push(fields.cause, fields.meta, fields.driverAdapterError);
     if (Array.isArray(fields.errors)) pending.push(...fields.errors);
   }
@@ -266,10 +376,25 @@ export function installConnectRetry(pool: Pool): void {
   pool.connect = connect as Pool["connect"];
 }
 
-/**
- * Warn when a checkout waited for a free connection, at most once per interval, so a pool
- * that is running out shows up in the logs before requests start timing out on it.
- */
+function saturationReporter(pool: Pool, name: string | undefined, now: () => number) {
+  let reportedAt = -Infinity;
+  return (waitMs: number, details?: Record<string, string | number>) => {
+    const at = now();
+    if (waitMs < SLOW_CHECKOUT_MS || at - reportedAt < SATURATION_REPORT_INTERVAL_MS) return;
+    reportedAt = at;
+    getLogger().warn("db.pool.saturated", {
+      "db.pool.name": name,
+      "db.pool.max": pool.options.max,
+      "db.pool.total": pool.totalCount,
+      "db.pool.idle": pool.idleCount,
+      "db.pool.waiting": pool.waitingCount,
+      "db.pool.wait_ms": Math.round(waitMs),
+      ...details,
+    });
+  };
+}
+
+/** Warn about slow checkouts at most once per interval. */
 export function installSaturationReport(
   pool: Pool,
   name: string | undefined,
@@ -284,29 +409,15 @@ export function installSaturationReport(
     (): Promise<PoolClient>;
     (callback: ConnectCallback): void;
   };
-  let reportedAt = -Infinity;
-  const report = (startedAt: number) => {
-    const at = now();
-    const waitMs = at - startedAt;
-    if (waitMs < SLOW_CHECKOUT_MS || at - reportedAt < SATURATION_REPORT_INTERVAL_MS) return;
-    reportedAt = at;
-    getLogger().warn("db.pool.saturated", {
-      "db.pool.name": name,
-      "db.pool.max": pool.options.max,
-      "db.pool.total": pool.totalCount,
-      "db.pool.idle": pool.idleCount,
-      "db.pool.waiting": pool.waitingCount,
-      "db.pool.wait_ms": waitMs,
-    });
-  };
+  const report = saturationReporter(pool, name, now);
 
   function connect(): Promise<PoolClient>;
   function connect(callback: ConnectCallback): void;
   function connect(callback?: ConnectCallback): Promise<PoolClient> | undefined {
     const startedAt = now();
-    if (!callback) return originalConnect().finally(() => report(startedAt));
+    if (!callback) return originalConnect().finally(() => report(now() - startedAt));
     originalConnect((err, client, done) => {
-      report(startedAt);
+      report(now() - startedAt);
       callback(err, client, done);
     });
   }

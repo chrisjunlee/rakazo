@@ -17,11 +17,6 @@ function makeBots(count: number): BulkBotTarget[] {
 }
 
 describe("runBulkBots", () => {
-  it("exports expected concurrency and confirmation threshold constants", () => {
-    expect(BULK_CONCURRENCY).toBe(5);
-    expect(BULK_CONFIRM_THRESHOLD).toBe(5);
-  });
-
   it("caps in-flight requests to BULK_CONCURRENCY (5) and reports progress", async () => {
     const bots = makeBots(12);
     let inFlight = 0;

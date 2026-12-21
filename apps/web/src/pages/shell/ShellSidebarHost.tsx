@@ -57,7 +57,9 @@ export function ShellSidebarHost({
   refreshBots,
   footerLogos,
   user,
-  boardEnabled,
+  setFilter,
+  billingEnabled,
+  openTemplates,
   openSettings,
   setOverlay,
   hasSelectableBots,
@@ -76,6 +78,7 @@ export function ShellSidebarHost({
     setCollapsedPref: SidebarProps["setCollapsedPref"];
     sidebarGroups: RosterProps["sidebarGroups"];
     snoozed: SnoozedProps["snoozed"];
+    inbox: RosterProps["inbox"];
   };
   createMenuOpen: boolean;
   setCreateMenuOpen: SidebarProps["setCreateMenuOpen"];
@@ -89,6 +92,7 @@ export function ShellSidebarHost({
   dialogs: {
     setNewSpaceOpen: SidebarProps["setNewSpaceOpen"];
     setCreateBotOpen: SidebarProps["setCreateBotOpen"];
+    setNewSectionTarget: (target: { kind: "empty" } | null) => void;
     setRenameSectionTarget: RosterProps["setRenameSectionTarget"];
     setDeleteSectionTarget: RosterProps["setDeleteSectionTarget"];
     setDeleteTarget: ArchivedProps["setDeleteTarget"];
@@ -128,7 +132,9 @@ export function ShellSidebarHost({
   refreshBots: ArchivedProps["refreshBots"];
   footerLogos: SidebarProps["footerLogos"];
   user: SidebarProps["user"];
-  boardEnabled: boolean;
+  setFilter: RosterProps["setFilter"];
+  billingEnabled: boolean;
+  openTemplates: () => void;
   openSettings: SidebarProps["openSettings"];
   setOverlay: (next: { kind: "integrations" | "skills" | "import" }) => void;
   hasSelectableBots: boolean;
@@ -155,12 +161,15 @@ export function ShellSidebarHost({
       toggleSidebarSection={toggleSidebarSection}
       setPanel={setPanel}
       navigate={navigate}
+      openNewSection={() => dialogs.setNewSectionTarget({ kind: "empty" })}
       setNewSpaceOpen={dialogs.setNewSpaceOpen}
       setCreateBotOpen={dialogs.setCreateBotOpen}
       chatMenu={chatMenu}
       roster={
         <SidebarRoster
           mini={sidebar.mini}
+          inbox={sidebar.inbox}
+          setFilter={setFilter}
           sidebarGroups={sidebarGroups ?? sidebar.sidebarGroups}
           collapsedSidebarSections={collapsedSidebarSections}
           bootstrapMe={bootstrapMe}
@@ -216,7 +225,8 @@ export function ShellSidebarHost({
       }
       footerLogos={footerLogos}
       user={user}
-      boardEnabled={boardEnabled}
+      billingEnabled={billingEnabled}
+      openTemplates={openTemplates}
       navLinks={desktopBridge() ? [] : (bootstrapMe?.navLinks ?? [])}
       openSettings={openSettings}
       openIntegrations={() => setOverlay({ kind: "integrations" })}

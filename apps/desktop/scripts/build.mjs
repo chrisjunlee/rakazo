@@ -27,6 +27,7 @@ const result = await build({
   format: "esm",
   target: "node24",
   sourcemap: true,
+  minifySyntax: true,
   metafile: true,
   plugins: [zodEnglishLocaleOnly, desktopLocaleCatalogFiles(localeTags)],
   banner: {
@@ -40,6 +41,7 @@ const result = await build({
     "process.env.RAKAZO_PASSKEY_RP_ID": JSON.stringify(process.env.RAKAZO_PASSKEY_RP_ID ?? ""),
     // Fork builds can inject their own hosted server origin instead of https://app.rakazo.com.
     "process.env.RAKAZO_CLOUD_URL": JSON.stringify(process.env.RAKAZO_CLOUD_URL ?? ""),
+    "process.env.RAKAZO_DESKTOP_PUSH": JSON.stringify(process.env.RAKAZO_DESKTOP_PUSH ?? ""),
   },
 });
 

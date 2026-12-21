@@ -1,5 +1,5 @@
 import type { ComputerVpnOverview, VpnSetupStatus } from "@rakazo/contracts";
-import { Button, SectionHeading, toast } from "@rakazo/ui-web";
+import { Button, Disclosure, SectionHeading, toast } from "@rakazo/ui-web";
 import { CircleAlert, CircleCheck, Loader2, RefreshCw } from "lucide-react";
 import { useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
@@ -181,11 +181,11 @@ export function VpnSetupGuide({
         />
       </SettingsGroup>
 
-      <details className="rounded-xl border border-border px-4 py-3 text-body-sm">
-        <summary className="cursor-pointer font-medium text-foreground">
-          Manual server setup (Linux Docker hosts)
-        </summary>
-        <div className="mt-3 space-y-2 text-muted-foreground">
+      <Disclosure
+        className="rounded-xl border border-border px-4 py-3 text-body-sm font-medium text-foreground"
+        summary="Manual server setup (Linux Docker hosts)"
+      >
+        <div className="mt-3 space-y-2 font-normal text-muted-foreground">
           <p>1. Apply host firewall rules and set restricted egress + DNS in your server `.env`:</p>
           <pre className="overflow-x-auto rounded-md bg-muted px-3 py-2 text-caption text-foreground">
             {`sudo bash infra/compose/restrict-computer-egress.sh
@@ -198,7 +198,7 @@ SANDBOX_COMPUTER_DNS=1.1.1.1,1.0.0.1`}
             {`docker compose --profile vpn up -d --build vpn supervisor`}
           </pre>
         </div>
-      </details>
+      </Disclosure>
 
       <div className="px-1">
         <VpnFileHelp />

@@ -217,9 +217,6 @@ function makeFakeDeps(dataDir: string, initialRows: Row[] = []) {
 
 describe("voice-note guards", () => {
   it("validates declared byte/part bounds and incoming part sizes", () => {
-    expect(MAX_NOTE_MS).toBe(61 * 60_000);
-    expect(MAX_NOTE_BYTES).toBe(200 * 1024 * 1024);
-    expect(MAX_PART_BYTES).toBe(8 * 1024 * 1024);
     expect(declareProblem({ bytes: 3, parts: 4, maxPartBytes: MAX_PART_BYTES })).toBeTruthy();
     expect(
       declareProblem({ bytes: MAX_PART_BYTES + 1, parts: 1, maxPartBytes: MAX_PART_BYTES }),

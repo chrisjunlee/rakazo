@@ -1,7 +1,7 @@
+import { settleWithTimeout } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { Hono } from "hono";
 import { databaseProbe, healthRoutes } from "./http/health.js";
-import { settleWithTimeout } from "./messaging/team-chat-startup.js";
 
 export function mountAppHealthRoutes(
   app: Hono,
@@ -24,7 +24,9 @@ type AppShutdownDeps = {
   userDeviceHub?: { close: () => Promise<void> };
   oauthLogins: { abortAll: () => Promise<void> };
   stopReferralEmails?: () => Promise<void>;
-  stopHomeRetention?: () => Promise<void>;
+  stopHomeCleanup: () => Promise<string>;
+  seatWorker?: { stop: () => Promise<void> };
+  billing?: { drainSeatUpdates: () => Promise<void> };
   stopOrganizationDeletions: () => Promise<void>;
   reconciler?: { stop: () => Promise<void> };
   oauthTokenUpgrade: Promise<unknown>;
@@ -46,6 +48,8 @@ export function createAppStop(deps: AppShutdownDeps) {
       // Abort boot waits before draining jobs, so stop() never waits out waitForComputerReady,
       // and end run claims at once while ordinary requests still finish.
       deps.shutdown.abort();
+      const stoppingHomeCleanup = deps.stopHomeCleanup();
+      const stoppingSeats = bestEffort("stop seat worker", deps.seatWorker?.stop());
       // Kills any ffmpeg a voice note is running; the next start's sweep resumes the note.
       deps.voiceNotes.stop();
       // Aborted runs and live phone calls hand themselves back while realtime is still open.
@@ -59,7 +63,7 @@ export function createAppStop(deps: AppShutdownDeps) {
       await deps.userDeviceHub?.close();
       await deps.oauthLogins.abortAll();
       await deps.stopReferralEmails?.();
-      await deps.stopHomeRetention?.();
+      const cacheCleanup = await stoppingHomeCleanup;
       await deps.stopOrganizationDeletions();
       await deps.reconciler?.stop();
       await deps.oauthTokenUpgrade;
@@ -67,11 +71,16 @@ export function createAppStop(deps: AppShutdownDeps) {
       await runsStopped;
       await deps.messagingRuntime?.stop();
       await requestsSettled;
+      await stoppingSeats;
+      await settleWithTimeout(deps.billing?.drainSeatUpdates(), deps.requestDrainMs);
       await deps.botEmail?.drain?.();
       await deps.email?.drain?.();
       await deps.closeFoundation();
-      await bestEffort("close database pool", deps.createdPool?.end());
-      await bestEffort("close job database pool", deps.ownedJobPool?.end());
+      // A stalled cache rename or seat listener can still hold a connection.
+      const pool = bestEffort("close database pool", deps.createdPool?.end());
+      const jobPoolClose = bestEffort("close job database pool", deps.ownedJobPool?.end());
+      const closing = cacheCleanup === "done" ? Promise.all([pool, jobPoolClose]) : jobPoolClose;
+      await settleWithTimeout(closing, deps.requestDrainMs);
       await deps.analytics?.flush();
       await deps.logger.flush({ timeoutMs: 2_000 });
     })();
