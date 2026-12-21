@@ -39,7 +39,10 @@ test("iOS file drop finds the composer by its test id", () => {
 
 test("the supervisor refuses a page browser request with the code adapters recognise", () => {
   assert.equal(
-    capture("infra/sandboxes/supervisor/src/routes.ts", /code: "(invalid_browser_request)"/),
+    capture(
+      "infra/sandboxes/supervisor/src/browser-routes.ts",
+      /code: "(invalid_browser_request)"/,
+    ),
     capture(
       "packages/adapter-kit/src/sandbox-errors.ts",
       /export const INVALID_BROWSER_REQUEST = "([^"]+)";/,
