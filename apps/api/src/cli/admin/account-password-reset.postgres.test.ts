@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { verifyPassword } from "@rakazo/auth";
+import { MIN_PASSWORD_LENGTH } from "@rakazo/core";
 import { asSystem, bootstrapUserSpace, createDb } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
 
@@ -78,9 +79,12 @@ dbTests("operator account password reset", () => {
       expect(nonTty.stderr).toContain("--stdin or --generate");
 
       // Too-short password fails cleanly without modifying sessions or creating credential rows.
-      const tooShort = await runCli(["account", "password-reset", email, "--stdin"], "short\n");
+      const tooShort = await runCli(
+        ["account", "password-reset", email, "--stdin"],
+        `${"x".repeat(MIN_PASSWORD_LENGTH - 1)}\n`,
+      );
       expect(tooShort.code).toBe(1);
-      expect(tooShort.stderr).toContain("at least 8 characters");
+      expect(tooShort.stderr).toContain(`at least ${MIN_PASSWORD_LENGTH} characters`);
       expect(await prisma.session.count({ where: { userId: id } })).toBe(1);
       expect(await prisma.account.count({ where: { userId: id, providerId: "credential" } })).toBe(
         0,
