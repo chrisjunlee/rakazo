@@ -108,3 +108,55 @@ export const FleetInboxResolveRequestSchema = z.union([
   FleetInboxResolveItemSchema,
 ]);
 
+export const CompiledSkillLanguageSchema = z.enum(["javascript", "typescript", "python", "shell"]);
+export type CompiledSkillLanguage = z.infer<typeof CompiledSkillLanguageSchema>;
+
+export const CompiledSkillSchema = z.object({
+  id: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
+  botId: Id,
+  name: z.string().min(1).max(120),
+  description: z.string().max(1_000),
+  language: CompiledSkillLanguageSchema,
+  entrypoint: z.string(),
+  script: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  lastRunAt: z.string().nullable(),
+  lastRunStatus: z.enum(["ok", "failed", "healing"]).nullable(),
+  lastRunError: z.string().nullable(),
+  runCount: z.number().int().nonnegative(),
+});
+export type CompiledSkill = z.infer<typeof CompiledSkillSchema>;
+
+export const CreateCompiledSkillInputSchema = z.object({
+  id: z
+    .string()
+    .regex(/^[a-zA-Z0-9_-]{1,64}$/)
+    .optional(),
+  botId: Id,
+  name: z.string().trim().min(1).max(120),
+  description: z.string().trim().max(1_000).default(""),
+  language: CompiledSkillLanguageSchema.default("javascript"),
+  script: z.string().min(1).max(200_000),
+});
+export type CreateCompiledSkillInput = z.infer<typeof CreateCompiledSkillInputSchema>;
+
+export const RunCompiledSkillInputSchema = z.object({
+  botId: Id,
+  args: z.array(z.string().max(500)).max(20).optional(),
+  autoHeal: z.boolean().optional(),
+});
+export type RunCompiledSkillInput = z.infer<typeof RunCompiledSkillInputSchema>;
+
+export const RunCompiledSkillResultSchema = z.object({
+  ok: z.boolean(),
+  skillId: z.string(),
+  botId: Id,
+  exitCode: z.number().int(),
+  stdout: z.string(),
+  stderr: z.string(),
+  durationMs: z.number().nonnegative(),
+  tokenCostUsd: z.literal(0),
+  healingRunId: Id.nullable(),
+});
+export type RunCompiledSkillResult = z.infer<typeof RunCompiledSkillResultSchema>;
