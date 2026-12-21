@@ -38,6 +38,8 @@ export function ShellSidebarHost({
   rosterDrop,
   openSpaceChat,
   openSpaceSettings,
+  pins,
+  changelog,
   inGroup,
   active,
   activeGroup,
@@ -113,6 +115,8 @@ export function ShellSidebarHost({
   };
   openSpaceChat: RosterProps["openSpaceChat"];
   openSpaceSettings: RosterProps["openSpaceSettings"];
+  pins: SidebarProps["pins"];
+  changelog: SidebarProps["changelog"];
   inGroup: boolean;
   active: Bot | undefined;
   activeGroup: RosterProps["activeGroup"];
@@ -165,9 +169,11 @@ export function ShellSidebarHost({
       setNewSpaceOpen={dialogs.setNewSpaceOpen}
       setCreateBotOpen={dialogs.setCreateBotOpen}
       chatMenu={chatMenu}
+      pins={pins}
       roster={
         <SidebarRoster
           mini={sidebar.mini}
+          searching={Boolean(search.query.trim())}
           inbox={sidebar.inbox}
           setFilter={setFilter}
           sidebarGroups={sidebarGroups ?? sidebar.sidebarGroups}
@@ -225,6 +231,7 @@ export function ShellSidebarHost({
       }
       footerLogos={footerLogos}
       user={user}
+      changelog={changelog}
       billingEnabled={billingEnabled}
       openTemplates={openTemplates}
       navLinks={desktopBridge() ? [] : (bootstrapMe?.navLinks ?? [])}

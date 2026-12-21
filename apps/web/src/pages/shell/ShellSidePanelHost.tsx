@@ -9,6 +9,8 @@ type ComputerPanelProps = ComponentProps<typeof ComputerPanel>;
 
 export function ShellSidePanelHost({
   rpc,
+  sideChat,
+  helperPanel,
   panel,
   setPanel,
   active,
@@ -36,10 +38,13 @@ export function ShellSidePanelHost({
   routineList,
   routineEditorProps,
   openBot,
+  onConnectModelProvider,
   modelFocusRequest,
   onClearBot,
 }: {
   rpc: SidePanelProps["rpc"];
+  sideChat: SidePanelProps["sideChat"];
+  helperPanel: SidePanelProps["helperPanel"];
   panel: SidePanelProps["panel"];
   setPanel: SidePanelProps["setPanel"];
   active: SidePanelProps["active"];
@@ -72,12 +77,15 @@ export function ShellSidePanelHost({
   routineList: SidePanelProps["routineList"];
   routineEditorProps: SidePanelProps["routineEditorProps"];
   openBot: SidePanelProps["openBot"];
+  onConnectModelProvider: SidePanelProps["onConnectModelProvider"];
   modelFocusRequest: SidePanelProps["modelFocusRequest"];
   onClearBot: SidePanelProps["onClearBot"];
 }) {
   return (
     <ShellSidePanel
       rpc={rpc}
+      sideChat={sideChat}
+      helperPanel={helperPanel}
       panel={panel}
       setPanel={setPanel}
       active={active}
@@ -114,6 +122,7 @@ export function ShellSidePanelHost({
       routineList={routineList}
       routineEditorProps={routineEditorProps}
       openBot={openBot}
+      onConnectModelProvider={onConnectModelProvider}
       modelFocusRequest={modelFocusRequest}
       onClearBot={onClearBot}
     />

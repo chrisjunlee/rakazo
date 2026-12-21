@@ -1,13 +1,13 @@
 import type { Bot, Me } from "@rakazo/contracts";
+import { shownBotThreadId } from "@rakazo/core";
 import type { ComponentProps, Dispatch, SetStateAction } from "react";
 import { CallCard } from "../../components/call/CallCard";
-import { IncomingCall } from "../../components/call/IncomingCall";
+import { LazyIncomingCall } from "../../components/call/LazyIncomingCall";
 import { ComputerUpdateProgress } from "../../components/computers/ComputerUpdateProgress";
 import { PageViewHost } from "../../components/pages/PageViewHost";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { multiviewOpenPreference } from "../../lib/preferences/multiview-pref";
 import { screenDockPreference } from "../../lib/screen-dock";
-import { useLab } from "../../lib/use-lab";
 import { HostComputerPrompt } from "./host-computer-prompt";
 import { ShellOverlaysHost } from "./ShellOverlaysHost";
 import { ShellSidebarHost } from "./ShellSidebarHost";
@@ -93,7 +93,11 @@ export function ShellBody({
   focusComposer,
   voiceStatus,
   voiceCall,
-  voiceReady,
+  voice,
+  pages,
+  pointAsk,
+  helper,
+  composerOptions,
   onCallBack,
   sideChats,
   paging,
@@ -213,6 +217,7 @@ export function ShellBody({
     displayedRunError: ComponentProps<typeof ShellSidebarHost>["displayedRunError"];
     discardThreadAttachments: ComponentProps<typeof ShellSidePanelHost>["discardChatAttachments"];
     transcriptProps: Record<string, unknown>;
+    pointAsk: ComponentProps<typeof ShellWorkspaceBody>["chatColumnProps"]["pointAsk"];
     answerMessage: ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]["onAnswer"];
     reactToMessage: ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]["onReact"];
   };
@@ -229,7 +234,7 @@ export function ShellBody({
   refreshBots: ComponentProps<typeof ShellSidebarHost>["refreshBots"];
   footerLogos: ComponentProps<typeof ShellSidebarHost>["footerLogos"];
   user: ComponentProps<typeof ShellSidebarHost>["user"];
-  openSettings: ComponentProps<typeof ShellSidebarHost>["openSettings"];
+  openSettings: ReturnType<typeof import("./use-shell-settings").useShellSettings>["openSettings"];
   setOverlay: ComponentProps<typeof ShellOverlaysHost>["appOverlaysProps"]["setOverlay"];
   orderedVisibleBotIds: string[];
   multiviewOpen: boolean;
@@ -265,11 +270,23 @@ export function ShellBody({
   focusComposer: () => void;
   voiceStatus: { ready?: boolean; transcribe?: boolean } | null | undefined;
   voiceCall: ComponentProps<typeof ShellWorkspaceBody>["composerProps"]["voiceCall"];
-  voiceReady: boolean;
+  voice: Omit<ComponentProps<typeof LazyIncomingCall>, "bots" | "onAnswered">;
+  pages: {
+    open: NonNullable<ComponentProps<typeof ShellSidebarHost>["pins"]>["onOpenPage"];
+  };
+  pointAsk: unknown;
+  helper: {
+    context: ComponentProps<typeof ShellWorkspaceBody>["helperContext"];
+    panel: ComponentProps<typeof ShellSidePanelHost>["helperPanel"];
+  };
+  composerOptions: Parameters<
+    ReturnType<typeof import("./side-chat/use-side-chats").useSideChats>["panel"]
+  >[0]["composerOptions"];
   onCallBack: ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]["onCallBack"];
   sideChats: {
     start: ComponentProps<typeof ShellWorkspaceBody>["composerProps"]["startSideChat"];
     receipts: ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]["sideChats"];
+    panel: ReturnType<typeof import("./side-chat/use-side-chats").useSideChats>["panel"];
   };
   paging: { loadingOlder: boolean; onLoadOlder: () => void };
   stopping: boolean;
@@ -345,6 +362,7 @@ export function ShellBody({
     resolveMemberName: ComponentProps<typeof ShellWorkspaceBody>["composerProps"]["memberName"];
     artifactTarget: ComponentProps<typeof ShellWorkspaceBody>["composerProps"]["artifactTarget"];
     resolveBot: ComponentProps<typeof ShellOverlaysHost>["settingsOverlaysProps"]["peerBot"];
+    shownThreadId: string | undefined;
     transcriptProps: Partial<ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]>;
   };
   composerMentionTargets: ComponentProps<
@@ -411,9 +429,7 @@ export function ShellBody({
   peerConversation: ComponentProps<
     typeof ShellOverlaysHost
   >["settingsOverlaysProps"]["peerConversation"];
-  setPeerConversation: ComponentProps<
-    typeof ShellOverlaysHost
-  >["settingsOverlaysProps"]["setPeerConversation"];
+  setPeerConversation: (peer: { peerBotId: string; peerBotName: string } | null) => void;
   botNames: Map<string, string>;
   teamVpnChoice: ComponentProps<typeof ShellOverlaysHost>["teamVpnChoiceProps"]["choice"];
   setTeamVpnChoice: (
@@ -436,6 +452,75 @@ export function ShellBody({
     ComponentProps<typeof ShellOverlaysHost>["computerOverlayProps"]
   >["onRefreshTeaching"];
 }) {
+  const composerProps: ComponentProps<typeof ShellWorkspaceBody>["composerProps"] = {
+    startSideChat: sideChats.start,
+    composer,
+    inGroup,
+    groupId,
+    active,
+    activeGroup,
+    activeSnapshot,
+    meId: userId,
+    memberName: view.resolveMemberName,
+    recordingSkill: Boolean(recordingSkill),
+    running: composerRunning,
+    enterToSend,
+    sendColors: userBubble,
+    modelPicker: chatPreferences.composerModelPicker ? modelShortcuts.pickerProps : null,
+    onBotSaved: (updated) =>
+      setBots((current) => current.map((bot) => (bot.id === updated.id ? updated : bot))),
+    phoneCallsEnabled: bootstrapMe?.phoneCallsEnabled === true,
+    voiceCall,
+    dictationTranscribe: voiceStatus ? Boolean(voiceStatus.transcribe) : undefined,
+    artifactTarget: view.artifactTarget,
+    mentionTargets: composerMentionTargets,
+    agentSkills,
+    onSlashOpen: refreshAgentSkills,
+    openSettings,
+    openChatSettings,
+    setPanel,
+    setModelFocusRequest,
+    vpn,
+  };
+  const transcriptProps = {
+    sideChats: sideChats.receipts,
+    scrollRef: thread.messageScroll,
+    scrollRequest,
+    onScrollRequestHandled: clearScrollRequest,
+    ...(view.transcriptProps as Partial<
+      ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]
+    >),
+    ...composer.transcriptProps,
+    markedUnreadMessageId: read.markedUnreadMessageId,
+    showToolActivity,
+    unreadAfterSeq: read.unreadAfterSeq,
+    ...paging,
+    userBubble,
+    onCallBack,
+    onOpenBot: openBot,
+    onAnswer: composer.answerMessage,
+    onReply: replyToMessage,
+    onMarkUnread: markMessageUnread,
+    onQuote: quoteMessage,
+    onQuoteShortcutChange: registerQuoteShortcut,
+    onReact: composer.reactToMessage,
+    onJumpToMessage: jumpToReplyMessage,
+    onOpenPeerMessages: setPeerConversation,
+    onRefresh: refreshActiveThread,
+    onBotChanged: refreshBots,
+    onAddRoutine: addSkillRoutine,
+    voiceReady: Boolean(voiceStatus?.ready),
+    speakingMessageId,
+    callHoldsSpeaker,
+    onSpeak: speakMessage,
+    onOpenComputer: computerControls.onOpenComputer,
+    onReleaseComputer: computerControls.onReleaseComputer,
+    onOpenImportSetup: openImportSetup,
+    onOpenAgentImport: openAgentImport,
+    onOpenApprovalSettings: openApprovalSettings,
+    rpc,
+  } as ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"];
+
   return (
     <BotsSidebarLayout
       userId={userId}
@@ -488,6 +573,8 @@ export function ShellBody({
         rosterDrop={rosterDrop}
         openSpaceChat={openSpaceChat}
         openSpaceSettings={openSpaceSettings}
+        pins={{ rpc, queries, enabled: Boolean(bootstrapMe?.spaceId), onOpenPage: pages.open }}
+        changelog={{ me: bootstrapMe, rpc, onMeUpdated: setBootstrapMe }}
         inGroup={inGroup}
         active={active}
         activeGroup={activeGroup}
@@ -553,11 +640,13 @@ export function ShellBody({
         }}
         chatColumnProps={{
           pinTarget: groupId ? { groupId } : active ? { botId: active.id } : undefined,
+          cartThreadId: view.shownThreadId,
           onJumpToMessage: jumpToReplyMessage,
           drawerOpen: mobileSidebarOpen,
           covered: panelCoversChat,
           findOpen,
           findInputRef,
+          pointAsk: composer.pointAsk,
           onCloseFind: () => {
             closeFind();
             focusComposer();
@@ -602,92 +691,27 @@ export function ShellBody({
               }
             : null
         }
-        composerProps={{
-          startSideChat: sideChats.start,
-          composer,
-          inGroup,
-          groupId,
-          active,
-          activeGroup,
-          activeSnapshot,
-          meId: userId,
-          memberName: view.resolveMemberName,
-          recordingSkill: Boolean(recordingSkill),
-          running: composerRunning,
-          enterToSend,
-          sendColors: userBubble,
-          modelPicker: chatPreferences.composerModelPicker ? modelShortcuts.pickerProps : null,
-          onBotSaved: (updated) =>
-            setBots((current) => current.map((bot) => (bot.id === updated.id ? updated : bot))),
-          phoneCallsEnabled: bootstrapMe?.phoneCallsEnabled === true,
-          voiceCall,
-          dictationTranscribe: voiceStatus ? Boolean(voiceStatus.transcribe) : undefined,
-          artifactTarget: view.artifactTarget,
-          mentionTargets: composerMentionTargets,
-          agentSkills,
-          onSlashOpen: refreshAgentSkills,
-          openSettings,
-          openChatSettings,
-          setPanel,
-          setModelFocusRequest,
-          vpn,
-        }}
+        composerProps={composerProps}
         showNewBotPrompt={showNewBotPrompt}
         onNewBot={() => dialogs.setCreateBotOpen(true)}
         screenDockActive={screenDockActive}
-        transcriptProps={
-          {
-            sideChats: sideChats.receipts,
-            scrollRef: thread.messageScroll,
-            scrollRequest,
-            onScrollRequestHandled: clearScrollRequest,
-            ...(view.transcriptProps as Partial<
-              ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]
-            >),
-            ...composer.transcriptProps,
-            markedUnreadMessageId: read.markedUnreadMessageId,
-            showToolActivity,
-            unreadAfterSeq: read.unreadAfterSeq,
-            ...paging,
-            userBubble,
-            onCallBack,
-            onOpenBot: openBot,
-            onAnswer: composer.answerMessage,
-            onReply: replyToMessage,
-            onMarkUnread: markMessageUnread,
-            onQuote: quoteMessage,
-            onQuoteShortcutChange: registerQuoteShortcut,
-            onReact: composer.reactToMessage,
-            onJumpToMessage: jumpToReplyMessage,
-            onOpenPeerMessages: setPeerConversation,
-            onRefresh: refreshActiveThread,
-            onBotChanged: refreshBots,
-            onAddRoutine: addSkillRoutine,
-            voiceReady: Boolean(voiceStatus?.ready),
-            speakingMessageId,
-            callHoldsSpeaker,
-            onSpeak: speakMessage,
-            onOpenComputer: computerControls.onOpenComputer,
-            onReleaseComputer: computerControls.onReleaseComputer,
-            onOpenImportSetup: openImportSetup,
-            onOpenAgentImport: openAgentImport,
-            onOpenApprovalSettings: openApprovalSettings,
-            rpc,
-          } as ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]
-        }
+        helperContext={helper.context}
+        transcriptKey={activeSnapshot?.threadId}
+        transcriptProps={transcriptProps}
       />
 
       <PageViewHost />
       <CallCard onSettings={() => openSettings("voice")} />
-      <IncomingCall
-        bots={bootstrapMe?.phoneCallsEnabled ? bots : []}
-        ready={voiceReady}
-        transcribe={voiceStatus ? Boolean(voiceStatus.transcribe) : undefined}
+      <LazyIncomingCall
+        {...voice}
+        bots={!pointAsk && bootstrapMe?.phoneCallsEnabled ? bots : []}
         onAnswered={(botId) => navigate(`/app/${botId}`)}
       />
 
       <ShellSidePanelHost
         rpc={rpc}
+        sideChat={sideChats.panel({ composerOptions, composerProps, transcriptProps })}
+        helperPanel={helper.panel}
         panel={multiviewOpen ? null : panel}
         setPanel={setPanel}
         active={active}
@@ -715,6 +739,7 @@ export function ShellBody({
         routineList={routineList}
         routineEditorProps={routineEditorProps}
         openBot={openBot}
+        onConnectModelProvider={(provider) => openSettings("models", null, provider)}
         modelFocusRequest={modelFocusRequest}
         onClearBot={(bot) => dialogs.setClearTarget({ kind: "bot", chat: bot })}
       />
@@ -745,8 +770,8 @@ export function ShellBody({
           setOverlay,
           activeBotId: activeBotId.current,
           activeBot: active,
-          activeGroupId: groupId,
-          activeThreadId: activeSnapshot?.threadId,
+          activeGroupId: inGroup ? groupId : undefined,
+          activeThreadId: shownBotThreadId(active?.id, activeSnapshot, active?.threadId),
           stdioEnabled: bootstrapMe?.mcpStdioEnabled === true,
           messagingEnabled: messagingSurfaceEnabled,
           onConnectedAppsChange: setFooterLogos,
@@ -774,7 +799,7 @@ export function ShellBody({
           setPeerConversation,
           active,
           peerBot: view.resolveBot,
-          openNewSpace: () => dialogs.setNewSpaceOpen(true),
+          openNewSpace: (spaceId) => dialogs.setNewSpaceOpen({ spaceId }),
           onOpenBot: openAndRefreshBot,
           vpn,
           botNames,

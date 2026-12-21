@@ -1,10 +1,8 @@
 import type { Bot } from "@rakazo/contracts";
-import { chatWoke, shownBotThreadId } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
-import type { Ref } from "react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { PageLoading } from "../components/PageLoading";
 import { authClient } from "../lib/auth/auth";
@@ -25,10 +23,9 @@ import { screenDockPreference } from "../lib/screen-dock";
 import { useRailSpaceSwitch } from "./shell/app-rail";
 import type { CreateBotDialogInput } from "./shell/bots/create-bot-dialog";
 import { createBotInSpace } from "./shell/bots/create-bot-in-space";
-import { NewBotPrompt } from "./shell/bots/new-bot-prompt";
 import { useTeaching } from "./shell/bots/use-teaching";
 import { useChatMenu } from "./shell/chat/chat-context-menu";
-import { HelperDetailsContext, useHelperDetails } from "./shell/chat/helper-details";
+import { useHelperDetails } from "./shell/chat/helper-details";
 import { useChatRead } from "./shell/chat/use-chat-read";
 import { useMessageActions } from "./shell/chat/use-message-actions";
 import { useMessageJump } from "./shell/chat/use-message-jump";
@@ -42,10 +39,8 @@ import { useComposerModelShortcuts } from "./shell/composer/use-composer-model-s
 import type { PendingVpnChoice } from "./shell/computer-vpn-control";
 import { useComputerControls, useComputerState } from "./shell/computers/use-computer";
 import { useFleetShell } from "./shell/fleet/FleetShellHost";
-import { HostComputerPrompt } from "./shell/host-computer-prompt";
 import { useMultiviewTiles } from "./shell/multiview/use-multiview-tiles";
 import { usePointAsk } from "./shell/point-ask/use-point-ask";
-import { rightPanelStorageKey } from "./shell/right-panel-state";
 import { ShellBody } from "./shell/ShellBody";
 import { useShellDialogs } from "./shell/shell-dialogs";
 import { useSideChats } from "./shell/side-chat/use-side-chats";
@@ -805,7 +800,11 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
       focusComposer={focusComposer}
       voiceStatus={voiceStatus}
       voiceCall={voiceCall}
-      voiceReady={voice.ready}
+      voice={voice}
+      pages={pages}
+      pointAsk={pointAsk}
+      helper={helper}
+      composerOptions={composerOptions}
       onCallBack={onCallBack}
       sideChats={sideChats}
       paging={paging}

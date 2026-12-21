@@ -1,13 +1,19 @@
 import type { ComponentProps } from "react";
 import { Suspense } from "react";
+import { lazyOverlay } from "../../components/ErrorBoundary";
 import { GlobalVpnSwitchPrompts } from "../../components/vpn/VpnSwitchPromptBanner";
-import { ComputerOverlay } from "./computers/computer-overlay";
-import { TeamComputerVpnChoice } from "./computers/team-computer-vpn-choice";
+import type { TeamComputerVpnChoice as TeamComputerVpnChoiceComponent } from "./computers/team-computer-vpn-choice";
 import { FleetOverlays } from "./fleet/FleetShellHost";
-import { KeyboardShortcutsDialog } from "./keyboard-shortcuts-dialog";
-import { ShellDialogs } from "./shell-dialogs";
-import { AppOverlays, SettingsOverlays } from "./shell-overlays";
-import { BulkDialogsHost } from "./sidebar/bulk-bot-dialogs";
+import { KeyboardShortcuts, ShellDialogs } from "./shell-dialogs";
+import { AppOverlays, ComputerOverlay, SettingsOverlays } from "./shell-overlays";
+import type { BulkDialogsHost as BulkDialogsHostComponent } from "./sidebar/bulk-bot-dialogs";
+
+const LazyTeamComputerVpnChoice = lazyOverlay(() =>
+  import("./computers/team-computer-vpn-choice").then((module) => module.TeamComputerVpnChoice),
+);
+const LazyBulkDialogsHost = lazyOverlay(() =>
+  import("./sidebar/bulk-bot-dialogs").then((module) => module.BulkDialogsHost),
+);
 
 export function ShellOverlaysHost({
   dialogsProps,
@@ -25,9 +31,9 @@ export function ShellOverlaysHost({
   settingsOverlaysProps: ComponentProps<typeof SettingsOverlays>;
   fleetOverlaysProps: ComponentProps<typeof FleetOverlays>;
   vpnPromptsProps: ComponentProps<typeof GlobalVpnSwitchPrompts>;
-  teamVpnChoiceProps: ComponentProps<typeof TeamComputerVpnChoice>;
-  bulkDialogsProps: ComponentProps<typeof BulkDialogsHost>;
-  shortcutsProps: ComponentProps<typeof KeyboardShortcutsDialog>;
+  teamVpnChoiceProps: ComponentProps<typeof TeamComputerVpnChoiceComponent>;
+  bulkDialogsProps: ComponentProps<typeof BulkDialogsHostComponent>;
+  shortcutsProps: ComponentProps<typeof KeyboardShortcuts>;
   computerOverlayProps: ComponentProps<typeof ComputerOverlay> | null;
 }) {
   return (
@@ -43,9 +49,11 @@ export function ShellOverlaysHost({
 
       <FleetOverlays {...fleetOverlaysProps} />
       <GlobalVpnSwitchPrompts {...vpnPromptsProps} />
-      <TeamComputerVpnChoice {...teamVpnChoiceProps} />
-      <BulkDialogsHost {...bulkDialogsProps} />
-      <KeyboardShortcutsDialog {...shortcutsProps} />
+      <Suspense fallback={null}>
+        {teamVpnChoiceProps.choice ? <LazyTeamComputerVpnChoice {...teamVpnChoiceProps} /> : null}
+        {bulkDialogsProps.dialog ? <LazyBulkDialogsHost {...bulkDialogsProps} /> : null}
+      </Suspense>
+      <KeyboardShortcuts {...shortcutsProps} />
 
       {computerOverlayProps ? <ComputerOverlay {...computerOverlayProps} /> : null}
     </>
