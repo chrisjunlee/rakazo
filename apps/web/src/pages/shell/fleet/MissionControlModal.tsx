@@ -196,7 +196,17 @@ export function MissionControlModal({
             value={String(overview.vpnAlertCount)}
             accent={overview.vpnAlertCount > 0 ? "text-rose-500" : undefined}
           />
-          <MetricCard label="Today's Spend" value={formatUsd(overview.todayCostUsd)} />
+          <MetricCard
+            label={
+              overview.todayTimezone ? `Today's Spend (${overview.todayTimezone})` : "Today's Spend"
+            }
+            value={`${formatUsd(overview.todayCostUsd)}${overview.todayCostComplete === false ? "+" : ""}`}
+            title={
+              overview.todayCostComplete === false
+                ? "Partial total: one or more calls today have unpriced usage"
+                : undefined
+            }
+          />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -251,7 +261,16 @@ export function MissionControlModal({
                   <th className="px-3 py-2 text-start font-medium">Model</th>
                   <th className="px-3 py-2 text-start font-medium">VPN / OPSEC</th>
                   <th className="px-3 py-2 text-end font-medium">Unread</th>
-                  <th className="px-3 py-2 text-end font-medium">Today</th>
+                  <th
+                    className="px-3 py-2 text-end font-medium"
+                    title={
+                      overview.todayTimezone
+                        ? `Since midnight (${overview.todayTimezone})`
+                        : "Since 00:00 UTC"
+                    }
+                  >
+                    Today
+                  </th>
                   <th className="px-3 py-2 text-end font-medium">Actions</th>
                 </tr>
               </thead>
@@ -334,8 +353,16 @@ export function MissionControlModal({
                           <span className="text-label text-muted-foreground">0</span>
                         )}
                       </td>
-                      <td className="px-3 py-2.5 text-end text-label tabular-nums text-foreground">
+                      <td
+                        className="px-3 py-2.5 text-end text-label tabular-nums text-foreground"
+                        title={
+                          bot.todayCostComplete === false
+                            ? "Partial total: one or more calls today have unpriced usage"
+                            : undefined
+                        }
+                      >
                         {formatUsd(bot.todayCostUsd)}
+                        {bot.todayCostComplete === false ? "+" : ""}
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="flex items-center justify-end gap-1">
@@ -393,9 +420,19 @@ export function MissionControlModal({
   );
 }
 
-function MetricCard({ label, value, accent }: { label: string; value: string; accent?: string }) {
+function MetricCard({
+  label,
+  value,
+  accent,
+  title,
+}: {
+  label: string;
+  value: string;
+  accent?: string;
+  title?: string;
+}) {
   return (
-    <div className="rounded-xl border border-border/80 bg-muted/35 px-3 py-2">
+    <div className="rounded-xl border border-border/80 bg-muted/35 px-3 py-2" title={title}>
       <div className="text-caption text-muted-foreground">{label}</div>
       <div className={`text-body-lg font-semibold tabular-nums ${accent ?? "text-foreground"}`}>
         {value}

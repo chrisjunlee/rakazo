@@ -60,6 +60,7 @@ import {
 } from "../pi-runtime-limits.js";
 import { splitLeadingThinkBlock } from "../stream/pi-think-tags.js";
 import { guardToolCallNames } from "../tools/pi-tool-call-guard.js";
+import { resolveVeniceModelPricing } from "../usage/pi-pricing.js";
 import {
   compatibleTransportTls,
   GATEWAY_KEEP_ALIVE,
@@ -136,7 +137,12 @@ export function openAiCompatibleModel(
           thinkingLevelMap: reasoning ? { ...REASONING_THINKING_LEVELS } : { off: "none" },
         }),
     input: inputModalities(acceptsImages),
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    cost: resolveVeniceModelPricing(id, OPENAI_COMPATIBLE_PROVIDER_ID, baseUrl) ?? {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+    },
     contextWindow,
     maxTokens,
   };

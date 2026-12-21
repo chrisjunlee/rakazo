@@ -11,6 +11,7 @@ import { estimateTextTokens, lowTextTokens } from "../../context/context-selecti
 import type { RejectedProviderRequest } from "../../provider-request-shape.js";
 import {
   createOpenAiCompatibleFetch,
+  openAiCompatibleModel,
   registerOpenAiCompatibleRuntime,
 } from "../models/pi-openai-compatible-provider.js";
 import { PiAgentRuntime } from "../pi-runtime.js";
@@ -1583,5 +1584,110 @@ describe("Pi usage accounting", () => {
     );
     expect(normalized.providerRequestId).toBe("req-eof-1");
     expect(normalized.totalTokens).toBe(50);
+  });
+
+  it("applies 50% off-peak discount to DeepSeek models outside peak UTC hours", () => {
+    const deepseekFlash: Model<Api> = {
+      provider: "deepseek",
+      id: "deepseek-flash",
+      api: "openai-completions",
+      name: "DeepSeek V4.1 Flash",
+      baseUrl: "https://api.deepseek.com",
+      reasoning: true,
+      input: ["text"],
+      cost: { input: 0.3, output: 1.2, cacheRead: 0.006, cacheWrite: 0 },
+      contextWindow: 1_000_000,
+      maxTokens: 384_000,
+    };
+    const reported: ReportedUsageFields = new Set([
+      "inputTokens",
+      "outputTokens",
+      "cacheReadTokens",
+      "cacheWriteTokens",
+    ]);
+
+    const peakUsage = normalizePiUsage(
+      {
+        input: 1_000_000,
+        output: 500_000,
+        cacheRead: 1_000_000,
+        cacheWrite: 0,
+        cost: { input: 0.3, output: 0.6, cacheRead: 0.006, cacheWrite: 0, total: 0.906 },
+      },
+      deepseekFlash,
+      reported,
+      new Date("2026-12-21T02:00:00Z"),
+    );
+    expect(peakUsage.costUsd).toBeCloseTo(0.906, 6);
+    expect(peakUsage.pricingVersion).toBe("pi-ai-1.3.0");
+
+    const offPeakUsage = normalizePiUsage(
+      {
+        input: 1_000_000,
+        output: 500_000,
+        cacheRead: 1_000_000,
+        cacheWrite: 0,
+        cost: { input: 0.3, output: 0.6, cacheRead: 0.006, cacheWrite: 0, total: 0.906 },
+      },
+      deepseekFlash,
+      reported,
+      new Date("2026-12-21T05:00:00Z"),
+    );
+    expect(offPeakUsage.costUsd).toBeCloseTo(0.453, 6);
+    expect(offPeakUsage.pricingVersion).toBe("pi-ai-1.3.0+deepseek-off-peak");
+  });
+
+  it("prices Venice.ai DeepSeek uncensored models and still prefers provider-reported usage.cost", async () => {
+    const veniceModel = openAiCompatibleModel(
+      "deepseek-v4-1-flash-uncensored",
+      "https://api.venice.ai/api/v1",
+    );
+    expect(veniceModel.cost).toEqual({
+      input: 0.33,
+      output: 1.32,
+      cacheRead: 0.00825,
+      cacheWrite: 0,
+    });
+    const otherModel = openAiCompatibleModel("custom-model", "https://api.example.com/v1");
+    expect(otherModel.cost).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+
+    const reported: ReportedUsageFields = new Set([
+      "inputTokens",
+      "outputTokens",
+      "cacheReadTokens",
+      "cacheWriteTokens",
+    ]);
+    const estimated = normalizePiUsage(
+      { input: 1_000_000, output: 500_000, cacheRead: 1_000_000, cacheWrite: 0 },
+      veniceModel,
+      reported,
+    );
+    expect(estimated.costSource).toBe("provider-pricing-override");
+    expect(estimated.costUsd).toBeCloseTo(0.33 + 0.66 + 0.00825, 6);
+
+    const sseReported: ReportedUsageFields = new Set();
+    const wrapped = usageReportingFetch(
+      async () =>
+        new Response(
+          sse({
+            prompt_tokens: 100,
+            completion_tokens: 50,
+            total_tokens: 150,
+            cost: 0.0123,
+          }),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        ),
+      sseReported,
+    );
+    const res = await wrapped("https://api.venice.ai/api/v1/chat/completions");
+    await res.text();
+
+    const providerReported = normalizePiUsage(
+      { input: 100, output: 50, cacheRead: 0, cacheWrite: 0, totalTokens: 150 },
+      veniceModel,
+      sseReported,
+    );
+    expect(providerReported.costSource).toBe("provider-reported");
+    expect(providerReported.costUsd).toBe(0.0123);
   });
 });

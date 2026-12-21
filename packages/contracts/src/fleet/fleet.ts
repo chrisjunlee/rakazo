@@ -2,7 +2,7 @@ import * as z from "zod";
 import { Id } from "../ids.js";
 import { ToolQuestionValueSchema } from "../integrations/tool-question.js";
 
-export const FleetRunStatusSchema = z.enum([
+const FleetRunStatusSchema = z.enum([
   "idle",
   "working",
   "waiting_input",
@@ -11,10 +11,9 @@ export const FleetRunStatusSchema = z.enum([
 ]);
 export type FleetRunStatus = z.infer<typeof FleetRunStatusSchema>;
 
-export const FleetVpnStateSchema = z.enum(["off", "vpn", "blocked", "fallback"]);
-export type FleetVpnState = z.infer<typeof FleetVpnStateSchema>;
+const FleetVpnStateSchema = z.enum(["off", "vpn", "blocked", "fallback"]);
 
-export const FleetBotSummarySchema = z.object({
+const FleetBotSummarySchema = z.object({
   botId: Id,
   spaceId: Id,
   spaceName: z.string(),
@@ -33,6 +32,7 @@ export const FleetBotSummarySchema = z.object({
   unreadCount: z.number().int().nonnegative(),
   pendingApprovalsCount: z.number().int().nonnegative(),
   todayCostUsd: z.number().nonnegative(),
+  todayCostComplete: z.boolean().optional(),
   vpnState: FleetVpnStateSchema.nullable().optional(),
   vpnProfile: z.string().nullable().optional(),
   vpnCountry: z.string().nullable().optional(),
@@ -42,38 +42,32 @@ export const FleetBotSummarySchema = z.object({
 });
 export type FleetBotSummary = z.infer<typeof FleetBotSummarySchema>;
 
-export const FleetOverviewSummarySchema = z.object({
+const FleetOverviewSummarySchema = z.object({
   totalBots: z.number().int().nonnegative(),
   workingCount: z.number().int().nonnegative(),
   needsAttentionCount: z.number().int().nonnegative(),
   vpnAlertsCount: z.number().int().nonnegative(),
   todayCostUsd: z.number().nonnegative(),
+  todayCostComplete: z.boolean().optional(),
+  todayTimezone: z.string().optional(),
 });
-export type FleetOverviewSummary = z.infer<typeof FleetOverviewSummarySchema>;
 
-export const FleetOverviewSchema = z.object({
+const FleetOverviewSchema = z.object({
   generatedAt: z.string(),
   summary: FleetOverviewSummarySchema,
   bots: z.array(FleetBotSummarySchema),
 });
 export type FleetOverview = z.infer<typeof FleetOverviewSchema>;
 
-export const FleetInboxItemKindSchema = z.enum([
-  "approval",
-  "tool_question",
-  "takeover",
-  "vpn_switch",
-]);
-export type FleetInboxItemKind = z.infer<typeof FleetInboxItemKindSchema>;
+const FleetInboxItemKindSchema = z.enum(["approval", "tool_question", "takeover", "vpn_switch"]);
 
-export const FleetInboxActionSchema = z.object({
+const FleetInboxActionSchema = z.object({
   id: z.string(),
   label: z.string(),
   variant: z.enum(["primary", "danger", "default"]).optional(),
 });
-export type FleetInboxAction = z.infer<typeof FleetInboxActionSchema>;
 
-export const FleetInboxItemSchema = z.object({
+const FleetInboxItemSchema = z.object({
   id: z.string(),
   kind: FleetInboxItemKindSchema,
   spaceId: Id,
@@ -92,12 +86,7 @@ export const FleetInboxItemSchema = z.object({
 });
 export type FleetInboxItem = z.infer<typeof FleetInboxItemSchema>;
 
-export const FleetInboxResponseSchema = z.object({
-  items: z.array(FleetInboxItemSchema),
-});
-export type FleetInboxResponse = z.infer<typeof FleetInboxResponseSchema>;
-
-export const FleetInboxResolveItemSchema = z.object({
+const FleetInboxResolveItemSchema = z.object({
   id: z.string().optional(),
   kind: FleetInboxItemKindSchema,
   spaceId: Id,
@@ -118,10 +107,4 @@ export const FleetInboxResolveRequestSchema = z.union([
   z.object({ items: z.array(FleetInboxResolveItemSchema).min(1).max(100) }),
   FleetInboxResolveItemSchema,
 ]);
-export type FleetInboxResolveRequest = z.infer<typeof FleetInboxResolveRequestSchema>;
 
-export const FleetInboxResolveResponseSchema = z.object({
-  resolved: z.number().int().nonnegative(),
-  failed: z.array(z.object({ id: z.string(), error: z.string() })),
-});
-export type FleetInboxResolveResponse = z.infer<typeof FleetInboxResolveResponseSchema>;

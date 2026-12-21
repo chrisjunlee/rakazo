@@ -270,6 +270,8 @@ describe("mountFleetRoutes", () => {
         needsAttentionCount: 1,
         vpnAlertsCount: 0,
         todayCostUsd: 0.42,
+        todayCostComplete: true,
+        todayTimezone: "UTC",
       });
       expect(body.bots).toHaveLength(2);
       expect(body.bots[0]).toMatchObject({
@@ -456,6 +458,70 @@ describe("mountFleetRoutes", () => {
       const live2 = await app.request("/api/fleet/computers/bot-1/preview");
       expect(live2.status).toBe(200);
       expect(sandbox.observe).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("GET /api/fleet/overview timezone & costComplete", () => {
+    it("uses member timezone (or ?tz=) and reports todayCostComplete=false when any row has null costUsd", async () => {
+      const groupBy = vi.fn().mockResolvedValue([
+        {
+          botId: "bot-1",
+          _sum: { costUsd: 0.42 },
+          _count: { _all: 3, costUsd: 2 },
+        },
+        {
+          botId: "bot-2",
+          _sum: { costUsd: 0.1 },
+          _count: { _all: 1, costUsd: 1 },
+        },
+      ]);
+      const findManyBots = vi.fn().mockResolvedValue([
+        {
+          id: "bot-1",
+          spaceId: "space-1",
+          name: "Alpha",
+          description: null,
+          color: null,
+          modelId: "deepseek-flash",
+          updatedAt: new Date("2026-12-21T01:00:00Z"),
+          thread: null,
+          computer: null,
+        },
+        {
+          id: "bot-2",
+          spaceId: "space-1",
+          name: "Beta",
+          description: null,
+          color: null,
+          modelId: "gpt-5",
+          updatedAt: new Date("2026-12-21T01:00:00Z"),
+          thread: null,
+          computer: null,
+        },
+      ]);
+      const userFindUnique = vi.fn().mockResolvedValue({ timezone: "Asia/Singapore" });
+
+      const { app } = createTestApp({
+        prisma: {
+          bot: { findMany: findManyBots, findFirst: vi.fn() },
+          usageRecord: { groupBy },
+          user: { findUnique: userFindUnique },
+        },
+      });
+
+      const res = await app.request("/api/fleet/overview");
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.summary.todayTimezone).toBe("Asia/Singapore");
+      expect(body.summary.todayCostComplete).toBe(false);
+      expect(body.summary.todayCostUsd).toBeCloseTo(0.52, 6);
+      expect(body.bots[0]).toMatchObject({ botId: "bot-1", todayCostComplete: false });
+      expect(body.bots[1]).toMatchObject({ botId: "bot-2", todayCostComplete: true });
+
+      const resTz = await app.request("/api/fleet/overview?tz=America/New_York");
+      expect(resTz.status).toBe(200);
+      const bodyTz = await resTz.json();
+      expect(bodyTz.summary.todayTimezone).toBe("America/New_York");
     });
   });
 });

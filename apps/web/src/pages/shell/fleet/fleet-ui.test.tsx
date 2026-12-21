@@ -301,4 +301,41 @@ describe("Fleet UI components", () => {
       action: "approve",
     });
   });
+
+  it("renders + suffix and timezone label in MissionControlModal when todayCostComplete is false", async () => {
+    const partialOverview: FleetOverview = {
+      ...SAMPLE_OVERVIEW,
+      todayCostComplete: false,
+      todayTimezone: "Asia/Singapore",
+      bots: [
+        {
+          ...SAMPLE_OVERVIEW.bots[0]!,
+          todayCostComplete: false,
+        },
+        ...SAMPLE_OVERVIEW.bots.slice(1),
+      ],
+    };
+    const rpc = { threads: { stop: vi.fn() } } as unknown as ReturnType<typeof createSpaceRpc>;
+
+    await act(async () => {
+      root.render(
+        <MissionControlModal
+          open={true}
+          onOpenChange={vi.fn()}
+          overview={partialOverview}
+          loading={false}
+          bots={[] as Bot[]}
+          rpc={rpc}
+          onRefresh={vi.fn().mockResolvedValue(undefined)}
+          onJumpToChat={vi.fn()}
+          onOpenInMultiview={vi.fn()}
+        />,
+      );
+    });
+
+    const modalText = byTestId("mission-control-modal")?.textContent ?? "";
+    expect(modalText).toContain("Today's Spend (Asia/Singapore)");
+    expect(modalText).toContain("$1.25+");
+    expect(modalText).toContain("$0.75+");
+  });
 });

@@ -19,6 +19,7 @@ export type FleetBotSummary = {
   vpnAlert?: string | null;
   unreadCount: number;
   todayCostUsd: number;
+  todayCostComplete?: boolean;
   needsYouCount: number;
   computerState?: string | null;
 };
@@ -28,6 +29,8 @@ export type FleetOverview = {
   needsYouCount: number;
   vpnAlertCount: number;
   todayCostUsd: number;
+  todayCostComplete?: boolean;
+  todayTimezone?: string;
   bots: FleetBotSummary[];
   updatedAt: string;
 };
@@ -141,6 +144,7 @@ function normalizeBotSummary(raw: unknown): FleetBotSummary | null {
     vpnAlert,
     unreadCount,
     todayCostUsd: asNumber(rec.todayCostUsd ?? rec.costTodayUsd ?? rec.todaySpendUsd, 0),
+    todayCostComplete: rec.todayCostComplete !== false,
     needsYouCount,
     computerState: asString(rec.computerState) || null,
   };
@@ -181,11 +185,18 @@ export async function fetchFleetOverview(signal?: AbortSignal): Promise<FleetOve
     summary?.todayCostUsd ?? payload.todayCostUsd ?? payload.costTodayUsd ?? payload.todaySpendUsd,
     bots.reduce((sum, bot) => sum + bot.todayCostUsd, 0),
   );
+  const todayCostComplete =
+    summary?.todayCostComplete === false || payload.todayCostComplete === false
+      ? false
+      : bots.every((bot) => bot.todayCostComplete !== false);
+  const todayTimezone = asString(summary?.todayTimezone ?? payload.todayTimezone) || undefined;
   return {
     runningCount,
     needsYouCount,
     vpnAlertCount,
     todayCostUsd,
+    todayCostComplete,
+    todayTimezone,
     bots,
     updatedAt: asString(payload.generatedAt || payload.updatedAt, new Date().toISOString()),
   };

@@ -29,6 +29,7 @@ import type { RejectedProviderRequest } from "../../provider-request-shape.js";
 import { withRejectedRequestCapture } from "../../provider-request-shape.js";
 import { LOCAL_PROVIDER_ID } from "../models/pi-local-provider-id.js";
 import { requestedPiCacheWriteRetention, resolvePiCacheRetention } from "./pi-cache-retention.js";
+import { computeTokenCostUsd, resolveEffectiveModelPricing } from "./pi-pricing.js";
 import { recordPiTelemetryContent, withPiTelemetrySpan } from "./pi-telemetry.js";
 
 /** Pi initializes absent usage to zero. Only raw numeric fields can prove reported zero. */
@@ -43,8 +44,9 @@ const reportedValues = new WeakMap<ReportedUsageFields, Map<keyof AgentUsage, nu
 const cacheInclusivePrompts = new WeakSet<ReportedUsageFields>();
 export function normalizePiUsage(
   usage: Partial<Usage> | undefined,
-  model: Pick<Model<Api>, "cost" | "provider">,
+  model: Pick<Model<Api>, "cost" | "provider"> & Partial<Pick<Model<Api>, "id" | "baseUrl">>,
   reported: ReportedUsageFields = new Set(),
+  at: Date = new Date(),
 ): AgentUsage {
   // A rejected request never generated, so every token count is zero — even if the
   // error payload carries numbers. Decide this before normalizing any token field.
@@ -74,22 +76,40 @@ export function normalizePiUsage(
     : derivedTotal !== null && Number.isSafeInteger(derivedTotal)
       ? derivedTotal
       : null;
+  const effective = resolveEffectiveModelPricing(model, at);
+  const effectiveCost = effective.cost;
   const costKnown =
-    !!model.cost &&
-    [model.cost.input, model.cost.output, model.cost.cacheRead, model.cost.cacheWrite].some(
-      (rate) => rate > 0,
-    ) &&
+    !!effectiveCost &&
+    [
+      effectiveCost.input,
+      effectiveCost.output,
+      effectiveCost.cacheRead,
+      effectiveCost.cacheWrite,
+    ].some((rate) => rate > 0) &&
     inputTokens !== null &&
     outputTokens !== null &&
     // A prompt count that includes cache reads prices any it does not itemize at the full
     // input rate: exact when nothing was cached, and never below the real cost.
-    (model.cost.cacheRead === 0 ||
+    (effectiveCost.cacheRead === 0 ||
       cacheReadTokens !== null ||
       cacheInclusivePrompts.has(reported)) &&
-    (model.cost.cacheWrite === 0 || cacheWriteTokens !== null);
+    (effectiveCost.cacheWrite === 0 || cacheWriteTokens !== null);
   const providerCost = reportedCosts.get(reported);
   // A local server has no price, so its calls cost nothing rather than an unknown amount.
   const free = model.provider === LOCAL_PROVIDER_ID && providerCost === undefined && !rejected;
+  const estimatedCost =
+    costKnown && !rejected && !free && providerCost === undefined
+      ? effective.recomputeFromTokens
+        ? computeTokenCostUsd(effectiveCost, {
+            inputTokens: inputTokens!,
+            outputTokens: outputTokens!,
+            cacheReadTokens,
+            cacheWriteTokens,
+          })
+        : typeof usage?.cost?.total === "number" && Number.isFinite(usage.cost.total)
+          ? usage.cost.total
+          : null
+      : null;
   return {
     providerRequestId: reportedRequestIds.get(reported) ?? null,
     inputTokens,
@@ -99,11 +119,7 @@ export function normalizePiUsage(
     cacheWrite1hTokens: token(usage?.cacheWrite1h, "cacheWrite1hTokens"),
     reasoningTokens: token(usage?.reasoning, "reasoningTokens"),
     totalTokens,
-    costUsd:
-      (rejected || free ? 0 : providerCost) ??
-      (costKnown && typeof usage?.cost?.total === "number" && Number.isFinite(usage.cost.total)
-        ? usage.cost.total
-        : null),
+    costUsd: (rejected || free ? 0 : providerCost) ?? estimatedCost,
     costSource: rejected
       ? "provider-rejection"
       : free
@@ -111,11 +127,11 @@ export function normalizePiUsage(
         : providerCost !== undefined
           ? "provider-reported"
           : costKnown
-            ? "pi-catalog-estimate"
+            ? effective.costSource
             : null,
-    pricingSnapshot: model.cost ? JSON.parse(JSON.stringify(model.cost)) : null,
+    pricingSnapshot: effectiveCost ? JSON.parse(JSON.stringify(effectiveCost)) : null,
     pricingVersion:
-      rejected || providerCost !== undefined ? null : costKnown ? "pi-ai-1.3.0" : null,
+      rejected || providerCost !== undefined ? null : costKnown ? effective.pricingVersion : null,
     usageSource: rejected
       ? "provider-rejected"
       : reported.size
@@ -502,6 +518,7 @@ export function observedPiStream(
             )
           : historyOptions;
         let upstream: ReturnType<Models["streamSimple"]>;
+        const requestStartedAt = new Date();
         try {
           const reportRequestId = (id: string) =>
             reservation !== undefined ? observer?.onRequestId?.(reservation, id) : undefined;
@@ -560,7 +577,7 @@ export function observedPiStream(
                 : event.partial;
           if (event.type === "done" || event.type === "error") {
             const message = event.type === "done" ? event.message : event.error;
-            normalized = normalizePiUsage(message.usage, model, reported);
+            normalized = normalizePiUsage(message.usage, model, reported, requestStartedAt);
             span?.setAttributes({
               "pi.ai.response.stop_reason": message.stopReason,
               "pi.ai.usage.input_tokens": normalized.inputTokens ?? undefined,

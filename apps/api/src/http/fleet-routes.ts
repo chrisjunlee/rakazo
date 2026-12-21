@@ -9,7 +9,14 @@ import type {
   FleetRunStatus,
 } from "@rakazo/contracts";
 import { FleetInboxResolveRequestSchema } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, fallbackProfilesAfterSwitch, isApprovalAskBlock } from "@rakazo/core";
+import {
+  ACTIVE_RUN_STATUSES,
+  fallbackProfilesAfterSwitch,
+  isApprovalAskBlock,
+  validTimezoneOrUtc,
+  wallClock,
+  zonedDateTime,
+} from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   answerToolQuestion,
@@ -90,9 +97,12 @@ function toFleetVpnState(state: string | undefined): "off" | "vpn" | "blocked" |
   return "off";
 }
 
-function startOfUtcDay(): Date {
-  const now = new Date();
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+function startOfDayInTimezone(timezone: string, now = new Date()): Date {
+  const localDay = wallClock(now, timezone).slice(0, 10);
+  return (
+    zonedDateTime(localDay, timezone) ??
+    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+  );
 }
 
 export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
@@ -105,6 +115,7 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
     const actor = await requireActor(c.req.raw);
     if (!actor) return c.json({ error: "Unauthorized" }, 401);
     const spaceFilter = c.req.query("spaceId")?.trim() || undefined;
+    const requestedTz = c.req.query("tz")?.trim() || undefined;
     const spaces = await authorizedSpaces(deps.prisma, actor.userId, spaceFilter);
     const spaceIds = [...spaces.keys()];
     if (spaceIds.length === 0) {
@@ -116,6 +127,8 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
           needsAttentionCount: 0,
           vpnAlertsCount: 0,
           todayCostUsd: 0,
+          todayCostComplete: true,
+          todayTimezone: validTimezoneOrUtc(requestedTz ?? "UTC"),
         },
         bots: [],
       };
@@ -131,7 +144,17 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
           }
         : undefined;
 
-    const dayStart = startOfUtcDay();
+    const member =
+      !requestedTz && typeof deps.prisma.user?.findUnique === "function"
+        ? await runAsSystem("fleet.overview.timezone", () =>
+            deps.prisma.user.findUnique({
+              where: { id: actor.userId },
+              select: { timezone: true },
+            }),
+          )
+        : null;
+    const timezone = validTimezoneOrUtc(requestedTz ?? member?.timezone ?? "UTC");
+    const dayStart = startOfDayInTimezone(timezone);
     const [bots, activeRuns, todayUsage, pendingVpnPrompts, vpnStatus] = await Promise.all([
       runAsSystem("fleet.overview.bots", () =>
         deps.prisma.bot.findMany({
@@ -180,6 +203,7 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
             botId: { not: null },
           },
           _sum: { costUsd: true },
+          _count: { _all: true, costUsd: true },
         }),
       ),
       runAsSystem("fleet.overview.vpn_prompts", () =>
@@ -210,12 +234,21 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
       runsByBot.set(run.botId, list);
     }
     const costByBot = new Map<string, number>();
+    const costCompleteByBot = new Map<string, boolean>();
     let todayCostUsd = 0;
+    let todayCostComplete = true;
     for (const row of todayUsage) {
       if (!row.botId) continue;
       const cost = Number(row._sum.costUsd ?? 0);
       costByBot.set(row.botId, cost);
       todayCostUsd += cost;
+      const count = (row as { _count?: { _all?: number; costUsd?: number } })._count;
+      const rowComplete =
+        count === undefined || typeof count._all !== "number" || typeof count.costUsd !== "number"
+          ? true
+          : count.costUsd >= count._all;
+      costCompleteByBot.set(row.botId, rowComplete);
+      if (!rowComplete) todayCostComplete = false;
     }
 
     const promptCountByComputer = new Map<string, number>();
@@ -292,6 +325,7 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
         unreadCount,
         pendingApprovalsCount,
         todayCostUsd: Number((costByBot.get(bot.id) ?? 0).toFixed(6)),
+        todayCostComplete: costCompleteByBot.get(bot.id) ?? true,
         vpnState: toFleetVpnState(vpnInfo?.state),
         vpnProfile: vpnInfo?.vpnProfile ?? null,
         vpnCountry: vpnInfo?.exitCountry ?? null,
@@ -309,6 +343,8 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
         needsAttentionCount,
         vpnAlertsCount,
         todayCostUsd: Number(todayCostUsd.toFixed(6)),
+        todayCostComplete,
+        todayTimezone: timezone,
       },
       bots: botSummaries,
     };
