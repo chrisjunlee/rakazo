@@ -66,7 +66,7 @@ vi.mock("../../../components/IconTooltip", () => ({
   IconTooltip: ({ children }: { children: ReactNode }) => children,
 }));
 
-it("matches the French New bot label without losing English aliases or bot search", async () => {
+it("keeps create actions visible while filtering bots", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   i18n.loadAndActivate({ locale: "fr", messages: frenchMessages as Messages });
   const bots = [{ id: "research", name: "Research helper", color: "blue" }] as Bot[];
@@ -106,10 +106,6 @@ it("matches the French New bot label without losing English aliases or bot searc
       });
 
     expect(row("create-new-bot")?.textContent).toBe("Nouveau bot");
-    for (const query of ["Nouveau bot", "  NOUVEAU ", "bot nouveau", "new bot", "bot new"]) {
-      await search(query);
-      expect(row("create-new-bot")?.textContent).toBe("Nouveau bot");
-    }
     await act(async () => row("create-new-bot")!.click());
     expect(onCreateBot).toHaveBeenCalledOnce();
 
@@ -117,19 +113,20 @@ it("matches the French New bot label without losing English aliases or bot searc
     expect(onCreateSection).toHaveBeenCalledOnce();
 
     await search("import");
-    expect(row("create-new-bot")).toBeNull();
+    expect(row("create-new-bot")?.textContent).toBe("Nouveau bot");
     await act(async () => row("create-import-agent")!.click());
     expect(onImportAgent).toHaveBeenCalledOnce();
 
     await search("research");
-    expect(row("create-new-bot")).toBeNull();
-    expect(row("create-import-agent")).toBeNull();
+    expect(row("create-new-bot")?.textContent).toBe("Nouveau bot");
+    expect(row("create-import-agent")).not.toBeNull();
     expect(row("picker-bot-research")?.textContent).toBe("Research helper");
     await act(async () => row("picker-bot-research")!.click());
     expect(onOpenBot).toHaveBeenCalledWith("research");
 
     await search("unrelated");
-    expect(row("create-new-bot")).toBeNull();
+    expect(row("create-new-bot")?.textContent).toBe("Nouveau bot");
+    expect(row("create-import-agent")).not.toBeNull();
     expect(row("picker-bot-research")).toBeNull();
     expect(row("create-new-group")).not.toBeNull();
     expect(row("create-new-space")).not.toBeNull();

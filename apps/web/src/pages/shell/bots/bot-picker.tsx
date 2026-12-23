@@ -44,17 +44,6 @@ export function BotCreatePicker({
   }, [bots, needle]);
   const createLabel = t`New bot`;
   const importLabel = t`Import an agent`;
-  const terms = needle.split(/\s+/);
-  const showCreate =
-    !needle ||
-    [createLabel.toLowerCase(), "new bot"].some((label) =>
-      terms.every((part) => label.includes(part)),
-    );
-  const showImport =
-    !needle ||
-    [importLabel.toLowerCase(), "import an agent"].some((label) =>
-      terms.every((part) => label.includes(part)),
-    );
 
   return (
     <div data-testid="bot-create-picker" className="w-[min(320px,calc(100vw-2rem))]">
@@ -74,34 +63,30 @@ export function BotCreatePicker({
             <Trans>No bots match</Trans>
           </CommandEmpty>
           <CommandGroup className="shrink-0">
-            {showCreate ? (
-              <CommandItem
-                value="create-new-bot"
-                data-testid="create-new-bot"
-                disabled={createLocked}
-                onSelect={() => onCreateBot()}
-                className="gap-2"
-              >
-                <span className="flex size-[22px] shrink-0 items-center justify-center">
-                  <Plus size={16} strokeWidth={1.8} aria-hidden="true" />
-                </span>
-                {createLabel}
-              </CommandItem>
-            ) : null}
-            {showImport ? (
-              <CommandItem
-                value="import-agent"
-                data-testid="create-import-agent"
-                disabled={createLocked}
-                onSelect={() => onImportAgent()}
-                className="gap-2"
-              >
-                <span className="flex size-[22px] shrink-0 items-center justify-center">
-                  <Import size={16} strokeWidth={1.8} aria-hidden="true" />
-                </span>
-                {importLabel}
-              </CommandItem>
-            ) : null}
+            <CommandItem
+              value="create-new-bot"
+              data-testid="create-new-bot"
+              disabled={createLocked}
+              onSelect={() => onCreateBot()}
+              className="gap-2"
+            >
+              <span className="flex size-[22px] shrink-0 items-center justify-center">
+                <Plus size={16} strokeWidth={1.8} aria-hidden="true" />
+              </span>
+              {createLabel}
+            </CommandItem>
+            <CommandItem
+              value="import-agent"
+              data-testid="create-import-agent"
+              disabled={createLocked}
+              onSelect={() => onImportAgent()}
+              className="gap-2"
+            >
+              <span className="flex size-[22px] shrink-0 items-center justify-center">
+                <Import size={16} strokeWidth={1.8} aria-hidden="true" />
+              </span>
+              {importLabel}
+            </CommandItem>
             <CommandItem
               value="create-group"
               data-testid="create-new-group"
