@@ -17,7 +17,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  Input,
   SectionHeading,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
@@ -28,7 +27,6 @@ import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
 import { ComputerAwake } from "../../../components/computers/ComputerAwake";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
 import { ErrorBoundary, lazyOverlay, SectionLoadFailed } from "../../../components/ErrorBoundary";
-import { ModelMarkIcon } from "../../../components/models/ModelMarkIcon";
 import { Notice } from "../../../components/Notice";
 import { PagesList } from "../../../components/pages/PagesList";
 import { BotNetworkCard } from "../../../components/vpn/BotNetworkCard";
@@ -47,6 +45,7 @@ import type { ComputerVpnController } from "../use-computer-vpn";
 import { isBotVpnBroken, vpnOutageLabel } from "../use-computer-vpn";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 import { BotAccessSection } from "./bot-access-section";
+import { BotModelLabel, InlineProfileField } from "./bot-inline-profile-field";
 import {
   ConversationModeRow,
   DescriptionGroup,
@@ -688,13 +687,10 @@ export function BotSettings({
             {usage}
           </div>
           {currentModelLabel ? (
-            <div
-              data-testid="bot-model-label"
-              className="mt-1 flex max-w-full items-center justify-center gap-1.5 text-label text-muted-foreground"
-            >
-              <ModelMarkIcon mark={lockedModel ? undefined : selectedMark} className="size-3.5 shrink-0" />
-              <span className="truncate">{currentModelLabel}</span>
-            </div>
+            <BotModelLabel
+              label={currentModelLabel}
+              mark={lockedModel ? undefined : selectedMark}
+            />
           ) : null}
           {email && (email.address || claimingEmail) ? (
             <div data-testid="bot-email" className="mt-2 w-full max-w-sm text-left">
@@ -1004,72 +1000,4 @@ const NO_CATALOG: ModelCatalogEntry[] = [];
 
 function sameStringList(left: readonly string[], right: readonly string[]) {
   return left.length === right.length && left.every((entry, index) => entry === right[index]);
-}
-
-function InlineProfileField({
-  label,
-  editLabel,
-  value,
-  maxLength,
-  className,
-  disabled,
-  onCommit,
-}: {
-  label: string;
-  editLabel: string;
-  value: string;
-  maxLength: number;
-  className: string;
-  disabled?: boolean;
-  onCommit: (value: string) => void;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(value);
-  const cancelled = useRef(false);
-  if (disabled) {
-    return <span className={`min-w-0 max-w-full break-words px-2 ${className}`}>{value}</span>;
-  }
-  function commit() {
-    if (cancelled.current) return;
-    setEditing(false);
-    if (draft.trim() !== value.trim()) onCommit(draft);
-  }
-  return editing ? (
-    <Input
-      autoFocus
-      aria-label={label}
-      value={draft}
-      maxLength={maxLength}
-      className={`h-auto border-transparent bg-transparent p-0 text-center shadow-none ${className}`}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing || event.keyCode === 229) {
-          if (event.key === "Escape") event.stopPropagation();
-          return;
-        }
-        if (event.key === "Enter") {
-          event.preventDefault();
-          commit();
-        }
-        if (event.key === "Escape") {
-          cancelled.current = true;
-          setEditing(false);
-        }
-      }}
-    />
-  ) : (
-    <button
-      type="button"
-      aria-label={editLabel}
-      className={`min-w-0 max-w-full cursor-text break-words rounded px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring ${className}`}
-      onClick={() => {
-        cancelled.current = false;
-        setDraft(value);
-        setEditing(true);
-      }}
-    >
-      {value}
-    </button>
-  );
 }

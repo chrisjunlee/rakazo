@@ -1,7 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -18,12 +17,17 @@ import {
   SettingsSwitch,
 } from "../components/settings/settings-group";
 import { Checkmark } from "../components/ui/row-accessories";
-import { rpc } from "../lib/api/api";
 import { errorText } from "../lib/api/user-error";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useMobileTokens, useThemedStyles } from "../lib/native/native";
-import { invalidateVpnOverview, useVpnOverview } from "../lib/vpn/use-vpn";
+import { rpcQuery, useSave } from "../lib/query/query";
+import { useVpnOverview } from "../lib/vpn/use-vpn";
 import { vpnProfileSummary, vpnRuntimeLabel } from "../lib/vpn/vpn-helpers";
+
+type BotVpnAction =
+  | { kind: "set"; profile: string | null; locked: boolean; autoFallback?: boolean }
+  | { kind: "rotate" }
+  | { kind: "resolvePrompt"; promptId: string; action: "switch" | "decline" };
 
 export default function BotVpnScreen() {
   const { t } = useLingui();
@@ -33,63 +37,62 @@ export default function BotVpnScreen() {
   const styles = useThemedStyles(createStyles);
   const { botId = "" } = useLocalSearchParams<{ botId?: string; name?: string }>();
   const overview = useVpnOverview({ enabled: Boolean(botId) });
-  const [busy, setBusy] = useState(false);
 
   const data = overview.data;
   const botVpn = botId ? data?.bots[botId] : undefined;
   const profiles = data?.profiles ?? [];
   const pendingPrompt = data?.pendingPrompts?.find((p) => p.botId === botId);
 
-  async function applyVpn(patch: {
+  const vpnSave = useSave<BotVpnAction, unknown>({
+    save: async (input, send) => {
+      if (input.kind === "set") {
+        await send("computer/setVpn", {
+          botId,
+          profile: input.profile,
+          locked: input.locked,
+          fallbackProfiles: botVpn?.fallbackProfiles,
+          autoFallback: input.autoFallback ?? botVpn?.autoFallback,
+        });
+      } else if (input.kind === "rotate") {
+        await send("computer/rotateVpn", { botId, reason: "manual" });
+      } else {
+        await send("computer/resolveVpnSwitchPrompt", {
+          promptId: input.promptId,
+          action: input.action,
+        });
+      }
+    },
+    stale: [rpcQuery("computer/vpnState").queryKey],
+    onFailed: (error, input) => {
+      const title =
+        input.kind === "set"
+          ? t`Could not update VPN`
+          : input.kind === "rotate"
+            ? t`Could not rotate VPN`
+            : t`Could not resolve prompt`;
+      Alert.alert(title, errorText(error, t`Try again.`));
+    },
+  });
+
+  const busy = vpnSave.pending;
+
+  function applyVpn(patch: {
     profile: string | null;
     locked: boolean;
     autoFallback?: boolean;
   }) {
     if (!botId) return;
-    setBusy(true);
-    try {
-      await rpc("computer/setVpn", {
-        botId,
-        profile: patch.profile,
-        locked: patch.locked,
-        fallbackProfiles: botVpn?.fallbackProfiles,
-        autoFallback: patch.autoFallback ?? botVpn?.autoFallback,
-      });
-      await invalidateVpnOverview();
-    } catch (error) {
-      Alert.alert(t`Could not update VPN`, errorText(error, t`Try again.`));
-    } finally {
-      setBusy(false);
-    }
+    vpnSave.run({ kind: "set", ...patch });
   }
 
-  async function handleRotate() {
+  function handleRotate() {
     if (!botId) return;
-    setBusy(true);
-    try {
-      await rpc("computer/rotateVpn", { botId, reason: "manual" });
-      await invalidateVpnOverview();
-    } catch (error) {
-      Alert.alert(t`Could not rotate VPN`, errorText(error, t`Try again.`));
-    } finally {
-      setBusy(false);
-    }
+    vpnSave.run({ kind: "rotate" });
   }
 
-  async function handlePrompt(action: "switch" | "decline") {
+  function handlePrompt(action: "switch" | "decline") {
     if (!pendingPrompt) return;
-    setBusy(true);
-    try {
-      await rpc("computer/resolveVpnSwitchPrompt", {
-        promptId: pendingPrompt.id,
-        action,
-      });
-      await invalidateVpnOverview();
-    } catch (error) {
-      Alert.alert(t`Could not resolve prompt`, errorText(error, t`Try again.`));
-    } finally {
-      setBusy(false);
-    }
+    vpnSave.run({ kind: "resolvePrompt", promptId: pendingPrompt.id, action });
   }
 
   return (

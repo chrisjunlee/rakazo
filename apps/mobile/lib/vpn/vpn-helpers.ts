@@ -38,7 +38,7 @@ export function vpnProfileSummary(profile: VpnProfileInfo): string {
     const mins = Math.ceil(profile.cooldown.remainingSec / 60);
     parts.push(`Cooldown ${mins}m`);
   }
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 export function botVpnRowValue(
@@ -49,9 +49,9 @@ export function botVpnRowValue(
   if (!status.vpnProfile) return "Direct";
   const matched = profiles.find((p) => p.id === status.vpnProfile);
   const name = matched?.name ?? status.vpnProfile;
-  if (status.state === "blocked") return `${name} · Blocked`;
-  if (status.state === "fallback") return `${name} · Fallback`;
-  if (status.vpnLocked) return `${name} · Locked`;
+  if (status.state === "blocked") return `${name} (Blocked)`;
+  if (status.state === "fallback") return `${name} (Fallback)`;
+  if (status.vpnLocked) return `${name} (Locked)`;
   return name;
 }
 
@@ -63,7 +63,7 @@ export function vpnTestOutcomeText(result: VpnTestResult): string {
         result.exitCountry?.toUpperCase(),
         typeof result.latencyMs === "number" ? `${result.latencyMs}ms` : null,
       ].filter(Boolean);
-      return `Connected (${details.join(" · ")})`;
+      return `Connected (${details.join(", ")})`;
     }
     case "no_handshake":
       return "No handshake — server did not respond.";

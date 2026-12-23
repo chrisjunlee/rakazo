@@ -16,12 +16,19 @@ import {
 } from "react-native";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
-import { rpc } from "../../lib/api/api";
+import { rpcQuery, useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/api/user-error";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useMobileTokens, useThemedStyles } from "../../lib/native/native";
-import { invalidateVpnOverview, useVpnOverview } from "../../lib/vpn/use-vpn";
+import { useVpnOverview } from "../../lib/vpn/use-vpn";
 import { vpnProfileSummary, vpnTestOutcomeText } from "../../lib/vpn/vpn-helpers";
+
+type VpnAction =
+  | { kind: "upload"; files: Array<{ name: string; config: string }> }
+  | { kind: "test"; id: string }
+  | { kind: "clearCooldown"; id: string }
+  | { kind: "remove"; id: string }
+  | { kind: "resolvePrompt"; promptId: string; action: "switch" | "decline" };
 
 export default function VpnSettingsScreen() {
   const { t } = useLingui();
@@ -29,14 +36,70 @@ export default function VpnSettingsScreen() {
   const tokens = useMobileTokens();
   const styles = useThemedStyles(createStyles);
   const overview = useVpnOverview();
-  const [uploading, setUploading] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, string>>({});
+  const [picking, setPicking] = useState(false);
+
+  const vpnSave = useSave<
+    VpnAction,
+    | { kind: "upload"; failed: Array<{ name: string; message: string }> }
+    | { kind: "test"; id: string; text: string }
+    | { kind: "done" }
+  >({
+    save: async (input, send) => {
+      switch (input.kind) {
+        case "upload": {
+          const result = await send("computer/addVpnProfiles", { files: input.files });
+          return { kind: "upload", failed: result.failed };
+        }
+        case "test": {
+          const result = await send("computer/testVpnProfile", { id: input.id });
+          return { kind: "test", id: input.id, text: vpnTestOutcomeText(result) };
+        }
+        case "clearCooldown":
+          await send("computer/clearVpnCooldown", { id: input.id });
+          return { kind: "done" };
+        case "remove":
+          await send("computer/removeVpnProfile", { id: input.id });
+          return { kind: "done" };
+        case "resolvePrompt":
+          await send("computer/resolveVpnSwitchPrompt", {
+            promptId: input.promptId,
+            action: input.action,
+          });
+          return { kind: "done" };
+      }
+    },
+    stale: [rpcQuery("computer/vpnState").queryKey],
+    onSaved: (result) => {
+      if (result.kind === "test") {
+        setTestResults((prev) => ({ ...prev, [result.id]: result.text }));
+      } else if (result.kind === "upload" && result.failed.length > 0) {
+        Alert.alert(
+          t`Some profiles were not added`,
+          result.failed.map((f) => `${f.name}: ${f.message}`).join("\n"),
+        );
+      }
+    },
+    onFailed: (error, input) => {
+      const title =
+        input.kind === "upload"
+          ? t`Could not upload VPN profile`
+          : input.kind === "test"
+            ? t`Test failed`
+            : input.kind === "clearCooldown"
+              ? t`Could not clear cooldown`
+              : input.kind === "remove"
+                ? t`Could not remove profile`
+                : t`Could not resolve prompt`;
+      Alert.alert(title, errorText(error, t`Try again.`));
+    },
+  });
 
   const data = overview.data;
+  const uploading = picking || (vpnSave.pending && vpnSave.input?.kind === "upload");
 
   async function handleUpload() {
-    setUploading(true);
+    setPicking(true);
     try {
       const picked = await DocumentPicker.getDocumentAsync({
         multiple: true,
@@ -57,44 +120,20 @@ export default function VpnSettingsScreen() {
         }
         files.push({ name: asset.name, config });
       }
-      const result = await rpc("computer/addVpnProfiles", { files });
-      await invalidateVpnOverview();
-      if (result.failed.length > 0) {
-        Alert.alert(
-          t`Some profiles were not added`,
-          result.failed.map((f) => `${f.name}: ${f.message}`).join("\n"),
-        );
-      }
+      vpnSave.run({ kind: "upload", files });
     } catch (error) {
       Alert.alert(t`Could not upload VPN profile`, errorText(error, t`Try again.`));
     } finally {
-      setUploading(false);
+      setPicking(false);
     }
   }
 
-  async function handleTest(profile: VpnProfileInfo) {
-    setBusyId(profile.id);
-    try {
-      const result = await rpc("computer/testVpnProfile", { id: profile.id });
-      setTestResults((prev) => ({ ...prev, [profile.id]: vpnTestOutcomeText(result) }));
-      await invalidateVpnOverview();
-    } catch (error) {
-      Alert.alert(t`Test failed`, errorText(error, t`Try again.`));
-    } finally {
-      setBusyId((current) => (current === profile.id ? null : current));
-    }
+  function handleTest(profile: VpnProfileInfo) {
+    vpnSave.run({ kind: "test", id: profile.id });
   }
 
-  async function handleClearCooldown(profile: VpnProfileInfo) {
-    setBusyId(profile.id);
-    try {
-      await rpc("computer/clearVpnCooldown", { id: profile.id });
-      await invalidateVpnOverview();
-    } catch (error) {
-      Alert.alert(t`Could not clear cooldown`, errorText(error, t`Try again.`));
-    } finally {
-      setBusyId((current) => (current === profile.id ? null : current));
-    }
+  function handleClearCooldown(profile: VpnProfileInfo) {
+    vpnSave.run({ kind: "clearCooldown", id: profile.id });
   }
 
   function confirmRemove(profile: VpnProfileInfo) {
@@ -103,30 +142,13 @@ export default function VpnSettingsScreen() {
       {
         text: t`Remove`,
         style: "destructive",
-        onPress: () => {
-          setBusyId(profile.id);
-          void rpc("computer/removeVpnProfile", { id: profile.id })
-            .then(() => invalidateVpnOverview())
-            .catch((error) => Alert.alert(t`Could not remove profile`, errorText(error, t`Try again.`)))
-            .finally(() => setBusyId((current) => (current === profile.id ? null : current)));
-        },
+        onPress: () => vpnSave.run({ kind: "remove", id: profile.id }),
       },
     ]);
   }
 
-  async function handleResolvePrompt(prompt: VpnSwitchPrompt, action: "switch" | "decline") {
-    setBusyId(prompt.id);
-    try {
-      await rpc("computer/resolveVpnSwitchPrompt", {
-        promptId: prompt.id,
-        action,
-      });
-      await invalidateVpnOverview();
-    } catch (error) {
-      Alert.alert(t`Could not resolve prompt`, errorText(error, t`Try again.`));
-    } finally {
-      setBusyId((current) => (current === prompt.id ? null : current));
-    }
+  function handleResolvePrompt(prompt: VpnSwitchPrompt, action: "switch" | "decline") {
+    vpnSave.run({ kind: "resolvePrompt", promptId: prompt.id, action });
   }
 
   return (
@@ -179,7 +201,7 @@ export default function VpnSettingsScreen() {
           {data.pendingPrompts?.length ? (
             <SettingsGroup label={t`Pending switch requests`}>
               {data.pendingPrompts.map((prompt) => {
-                const busy = busyId === prompt.id;
+                const isPending = vpnSave.pending;
                 return (
                   <View key={prompt.id} style={[styles.card, { backgroundColor: tokens.card }]}>
                     <Text style={styles.title}>
@@ -194,13 +216,13 @@ export default function VpnSettingsScreen() {
                       <NativeActionButton
                         label={t`Switch`}
                         prominence="primary"
-                        disabled={busy || !prompt.suggestedProfile}
+                        disabled={isPending || !prompt.suggestedProfile}
                         onPress={() => void handleResolvePrompt(prompt, "switch")}
                       />
                       <NativeActionButton
                         label={t`Decline`}
                         prominence="secondary"
-                        disabled={busy}
+                        disabled={isPending}
                         onPress={() => void handleResolvePrompt(prompt, "decline")}
                       />
                     </View>
@@ -223,7 +245,7 @@ export default function VpnSettingsScreen() {
               <Text style={styles.mutedText}>{t`No VPN profiles added yet.`}</Text>
             ) : (
               data.profiles.map((profile) => {
-                const busy = busyId === profile.id;
+                const isPending = vpnSave.pending;
                 const testText = testResults[profile.id];
                 return (
                   <View key={profile.id} style={[styles.card, { backgroundColor: tokens.card }]}>
@@ -237,14 +259,14 @@ export default function VpnSettingsScreen() {
                       <NativeActionButton
                         label={t`Test`}
                         prominence="secondary"
-                        disabled={busy}
+                        disabled={isPending}
                         onPress={() => void handleTest(profile)}
                       />
                       {profile.cooldown ? (
                         <NativeActionButton
                           label={t`Clear cooldown`}
                           prominence="secondary"
-                          disabled={busy}
+                          disabled={isPending}
                           onPress={() => void handleClearCooldown(profile)}
                         />
                       ) : null}
@@ -252,7 +274,7 @@ export default function VpnSettingsScreen() {
                         <NativeActionButton
                           label={t`Remove`}
                           prominence="secondary"
-                          disabled={busy}
+                          disabled={isPending}
                           onPress={() => confirmRemove(profile)}
                         />
                       ) : null}

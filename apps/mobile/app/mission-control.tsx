@@ -124,8 +124,8 @@ export default function MissionControlScreen() {
                     accessibilityRole="button"
                     chevron="right"
                     title={bot.name}
-                    detail={detailParts.join(" · ") || undefined}
-                    value={rightParts.join(" · ")}
+                    detail={detailParts.join(", ") || undefined}
+                    value={rightParts.join(", ")}
                     leading={
                       <NativeSymbol
                         ios={bot.runStatus === "working" ? "bolt.circle.fill" : "circle.fill"}

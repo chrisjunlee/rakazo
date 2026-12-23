@@ -44,6 +44,7 @@ const settingsScreens = new Set([
   "tool-source",
   "vault",
   "voice",
+  "vpn",
   "wallet",
 ]);
 

@@ -115,7 +115,7 @@ export default function ApprovalsInboxScreen() {
                 </View>
                 {metaParts.length > 0 ? (
                   <Text numberOfLines={1} style={styles.metaText}>
-                    {metaParts.join(" · ")}
+                    {metaParts.join(", ")}
                   </Text>
                 ) : null}
               </View>

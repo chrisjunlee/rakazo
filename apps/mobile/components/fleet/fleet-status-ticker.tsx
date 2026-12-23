@@ -39,8 +39,8 @@ export function FleetStatusTicker({ enabled }: { enabled: boolean }) {
         />
         <Text numberOfLines={1} style={styles.summaryText}>
           {summary.workingCount > 0
-            ? t`${ph({ count: summary.workingCount })} active · ${ph({ cost: costLabel })}`
-            : t`${ph({ count: summary.totalBots })} bots · ${ph({ cost: costLabel })}`}
+            ? t`${ph({ count: summary.workingCount })} active, ${ph({ cost: costLabel })}`
+            : t`${ph({ count: summary.totalBots })} bots, ${ph({ cost: costLabel })}`}
         </Text>
       </Pressable>
       <Pressable

@@ -2,7 +2,7 @@
   "apps/api/src/app.ts": 2,
   "apps/api/src/routes/bots.ts": 8,
   "apps/mobile/modules/rakazo-notifications/android/src/main/java/com/rakazo/notifications/RakazoNotificationService.kt": 111,
-  "apps/web/src/pages/shell/bots/bot-panel.tsx": 62,
+  "apps/web/src/pages/shell/bots/bot-panel.tsx": 3,
   "apps/web/src/pages/shell/composer/composer.tsx": 19,
   "apps/www/src/components/ProductDemo.tsx": 422,
   "apps/www/src/styles/global.css": 5047,

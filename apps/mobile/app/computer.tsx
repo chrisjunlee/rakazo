@@ -548,23 +548,9 @@ export default function Computer() {
       {stats || vpnBadge ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 12 }}>
           {stats ? (
-            <View
-              style={{
-                paddingHorizontal: 10,
-                paddingVertical: 4,
-                borderRadius: 999,
-                backgroundColor: tokens.card,
-              }}
-            >
-              <Text
-                style={{
-                  color: tokens.mutedForeground,
-                  fontSize: 12,
-                  fontWeight: "600",
-                  fontVariant: ["tabular-nums"],
-                }}
-              >
-                {t`LIVE · RAM ${stats.memory} · CPU ${stats.cpu}`}
+            <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: tokens.card }}>
+              <Text style={{ color: tokens.mutedForeground, fontSize: 12, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
+                {t`LIVE RAM ${stats.memory}, CPU ${stats.cpu}`}
               </Text>
             </View>
           ) : null}
@@ -573,21 +559,10 @@ export default function Computer() {
               accessibilityRole="button"
               accessibilityLabel={t`VPN`}
               onPress={() => router.push({ pathname: "/bot-vpn", params: { botId, name } })}
-              style={{
-                paddingHorizontal: 10,
-                paddingVertical: 4,
-                borderRadius: 999,
-                backgroundColor: tokens.card,
-              }}
+              style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: tokens.card }}
             >
-              <Text
-                style={{
-                  color: tokens.mutedForeground,
-                  fontSize: 12,
-                  fontWeight: "600",
-                }}
-              >
-                {t`VPN · ${vpnBadge}`}
+              <Text style={{ color: tokens.mutedForeground, fontSize: 12, fontWeight: "600" }}>
+                {t`VPN ${vpnBadge}`}
               </Text>
             </Pressable>
           ) : null}

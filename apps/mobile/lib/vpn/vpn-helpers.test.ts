@@ -30,7 +30,7 @@ describe("vpn-helpers", () => {
   });
 
   it("formats profile summary with latency, down state, and cooldown", () => {
-    expect(vpnProfileSummary(profile)).toBe("US · 42ms");
+    expect(vpnProfileSummary(profile)).toBe("US, 42ms");
     expect(
       vpnProfileSummary({
         ...profile,
@@ -38,7 +38,7 @@ describe("vpn-helpers", () => {
         latencyMs: null,
         cooldown: { scope: "all", reason: "403", until: 999999, remainingSec: 90, domains: [] },
       }),
-    ).toBe("US · Down · Cooldown 2m");
+    ).toBe("US, Down, Cooldown 2m");
   });
 
   it("formats bot VPN row value across direct, connected, locked, and blocked", () => {
@@ -61,10 +61,10 @@ describe("vpn-helpers", () => {
       botVpnRowValue({ ...base, vpnProfile: "us-nyc-01", vpnLocked: true, state: "vpn" }, [
         profile,
       ]),
-    ).toBe("us-nyc · Locked");
+    ).toBe("us-nyc (Locked)");
     expect(
       botVpnRowValue({ ...base, vpnProfile: "us-nyc-01", state: "blocked" }, [profile]),
-    ).toBe("us-nyc · Blocked");
+    ).toBe("us-nyc (Blocked)");
   });
 
   it("formats VPN test outcomes cleanly", () => {
@@ -76,7 +76,7 @@ describe("vpn-helpers", () => {
         exitCountry: "us",
         latencyMs: 38,
       }),
-    ).toBe("Connected (1.2.3.4 · US · 38ms)");
+    ).toBe("Connected (1.2.3.4, US, 38ms)");
     expect(
       vpnTestOutcomeText({
         profile,

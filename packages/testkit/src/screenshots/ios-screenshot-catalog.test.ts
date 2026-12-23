@@ -12,6 +12,8 @@ const catalogDir = path.join(mobileDir, "e2e", "ios-screenshots");
 
 /** Screens the catalog cannot reach yet, and why. Capture one and remove it here. */
 const UNCOVERED: Record<string, string> = {
+  "approvals-inbox": "requires pending fleet approvals; the catalog fixtures have none",
+  "bot-vpn": "opens from a bot's computer with VPN configured; the catalog fixtures do not enable VPN",
   "calendar/index": "behind the calendar Labs toggle; the catalog fixtures do not enable it",
   "collections/index": "behind the collections Labs toggle; the catalog fixtures do not enable it",
   "feedback/index": "opens only on billing deployments; the catalog fixtures run without billing",
@@ -20,6 +22,7 @@ const UNCOVERED: Record<string, string> = {
   "meeting-calendar": "the catalog fixtures do not enable a meeting calendar",
   "meeting-transcript": "the catalog fixtures produce no meeting transcripts",
   meetings: "the catalog fixtures do not enable a meeting provider",
+  "mission-control": "requires fleet overview fixtures; the catalog flow does not open it yet",
   "model-settings": "opens only for a model the catalog cannot describe; the fixtures connect none",
   "new-section":
     "opens on Android or when the account has multiple spaces; single-space iOS uses the native prompt",
@@ -28,6 +31,7 @@ const UNCOVERED: Record<string, string> = {
   "bot-templates/share":
     "opens from a bot's own menu with its id; the catalog flow does not open one yet",
   "this-phone": "Android only: iOS has no app usage action yet",
+  vpn: "VPN is disabled in the catalog fixtures",
 };
 
 /** Route names under app/, without route groups, layouts, or Expo Router hooks. */
