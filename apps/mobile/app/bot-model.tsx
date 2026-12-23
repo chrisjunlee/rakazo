@@ -3,6 +3,7 @@ import { botModelState } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { ModelPickerList } from "../components/models/model-picker-list";
+import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
 import { errorText } from "../lib/api/user-error";
 import { connectableCliChoices, connectableCliHref } from "../lib/models/model-connection-request";
 import { rpcQuery } from "../lib/query/query";
@@ -39,6 +40,16 @@ export default function BotModelScreen() {
       // A bot that follows the Space default shows the default's model checked.
       selectedKey={state?.shownKey ?? value}
       error={error}
+      footer={
+        <SettingsGroup>
+          <SettingsRow
+            accessibilityRole="button"
+            chevron="right"
+            onPress={() => router.push("/models")}
+            title={t`Manage providers`}
+          />
+        </SettingsGroup>
+      }
       onSelect={(item) => {
         const href = connectableCliHref(item, {
           needsModel: me.data?.needsModel || me.data?.starterCredits,

@@ -357,6 +357,17 @@ function profileRpc(
     },
     history = async () => ({ runs: [], nextCursor: null }),
     computer = async () => ({ state: "stopped" }),
+    me = async () => ({ defaultProvider: "local", defaultModel: "qwen4-openuncensored-q8" }),
+    models = async () => [
+      {
+        provider: "local",
+        id: "qwen4-openuncensored-q8",
+        label: "qwen4-openuncensored-q8",
+        providerName: "LiteLLM",
+      },
+    ],
+    credentials = async () => [{ provider: "local", label: "LiteLLM" }],
+    spacePolicy = async () => ({}),
   }: {
     bot?: () => Promise<unknown>;
     update?: (input: { notifyOnFinish?: boolean }) => Promise<unknown>;
@@ -364,6 +375,10 @@ function profileRpc(
     removeRoutine?: (input: { routineId: string }) => Promise<unknown>;
     history?: (input: { routineId: string; before?: unknown }) => Promise<unknown>;
     computer?: () => Promise<unknown>;
+    me?: () => Promise<unknown>;
+    models?: () => Promise<unknown>;
+    credentials?: () => Promise<unknown>;
+    spacePolicy?: () => Promise<unknown>;
   } = {},
 ) {
   rpc.mockImplementation((procedure: string, input: never) => {
@@ -374,6 +389,10 @@ function profileRpc(
     if (procedure === "routines/remove") return removeRoutine(input);
     if (procedure === "routines/history") return history(input);
     if (procedure === "computer/status") return computer();
+    if (procedure === "me") return me();
+    if (procedure === "models/list") return models();
+    if (procedure === "models/credentials") return credentials();
+    if (procedure === "spacePolicy/get") return spacePolicy();
     return Promise.reject(new Error(`unexpected ${procedure}`));
   });
 }
@@ -388,9 +407,10 @@ describe("bot profile", () => {
 
     expect(container.textContent).toContain("Fixture");
     const rows = [...container.querySelectorAll("button")].map((node) => node.textContent);
-    expect(rows.slice(0, 6)).toEqual([
+    expect(rows.slice(0, 7)).toEqual([
       "Edit",
       "Computer",
+      "Modelqwen4-openuncensored-q8 (LiteLLM)",
       "Routines0 on",
       "Pages",
       "Artifacts",
@@ -398,6 +418,7 @@ describe("bot profile", () => {
     ]);
     button("Edit").click();
     button("Computer").click();
+    button("Model").click();
     routinesRow().click();
     button("Pages").click();
     button("Artifacts").click();
@@ -405,6 +426,7 @@ describe("bot profile", () => {
     expect(push.mock.calls).toEqual([
       [{ pathname: "/bot-settings", params: { botId: "bot-fixture" } }],
       [{ pathname: "/computer", params: { botId: "bot-fixture", name: "Fixture" } }],
+      [{ pathname: "/chat-model", params: { botId: "bot-fixture" } }],
       [{ pathname: "/routines", params: { botId: "bot-fixture", name: "Fixture" } }],
       [{ pathname: "/pages", params: { botId: "bot-fixture" } }],
       [{ pathname: "/artifacts", params: { botId: "bot-fixture" } }],

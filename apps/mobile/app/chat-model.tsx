@@ -65,6 +65,16 @@ export default function ChatModelScreen() {
       connectChoices={connectChoices}
       selectedKey={state?.shownKey ?? ""}
       error={failure && !choices ? errorText(failure, t`Could not load model settings`) : null}
+      footer={
+        <SettingsGroup>
+          <SettingsRow
+            accessibilityRole="button"
+            chevron="right"
+            onPress={() => router.push("/models")}
+            title={t`Manage providers`}
+          />
+        </SettingsGroup>
+      }
       onSelect={(choice) => {
         const href = connectableCliHref(choice, {
           needsModel: me.data?.needsModel || me.data?.starterCredits,

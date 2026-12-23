@@ -1,6 +1,8 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { displayName } from "@rakazo/core";
+import { memberLimits } from "@rakazo/contracts";
+import { botModelKey, botModelState, displayName } from "@rakazo/core";
+import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -49,6 +51,29 @@ function BotProfileScreen() {
   const name = displayName(bot?.name ?? nameParam, t`Bot`);
   const { routines } = useBotRoutines(botId);
   const me = useScreenQuery(rpcQuery("me")).data;
+  const catalog = useScreenQuery(rpcQuery("models/list")).data;
+  const credentials = useScreenQuery(rpcQuery("models/credentials")).data;
+  const spacePolicy = useScreenQuery(rpcQuery("spacePolicy/get")).data;
+  const lockedModel = memberLimits(spacePolicy).model;
+  const modelState =
+    bot && me && catalog && credentials
+      ? botModelState({
+          credentials,
+          catalog: catalog.map(localizeModelEntry),
+          me,
+          modelKey: botModelKey(bot),
+        })
+      : null;
+  const modelLabel = lockedModel
+    ? (catalog
+        ?.map(localizeModelEntry)
+        .find(
+          (entry) => entry.provider === lockedModel.provider && entry.id === lockedModel.modelId,
+        )?.label ?? lockedModel.modelId)
+    : (modelState?.choices.find((choice) => choice.key === modelState.shownKey)?.label ??
+      modelState?.selectedName ??
+      undefined);
+  const canChangeModel = Boolean(bot) && !lockedModel && (bot?.canEdit ?? true);
   const actions = useBotProfileActions(botId, name, {
     shareable: Boolean(me?.templateSharingEnabled && bot?.ownerId === me.userId),
     canManageAccess: bot?.canManageAccess ?? true,
@@ -117,6 +142,28 @@ function BotProfileScreen() {
           }
           onPress={() => router.push({ pathname: "/computer", params: { botId, name } })}
         />
+        {bot ? (
+          <SettingsRow
+            key="model"
+            accessibilityRole={canChangeModel ? "button" : undefined}
+            chevron={canChangeModel ? "right" : undefined}
+            disabled={!canChangeModel}
+            title={t`Model`}
+            leading={
+              <NativeSymbol
+                ios="cpu"
+                android="hardware-chip-outline"
+                color={tokens.mutedForeground}
+              />
+            }
+            value={modelLabel}
+            onPress={
+              canChangeModel
+                ? () => router.push({ pathname: "/chat-model", params: { botId } })
+                : undefined
+            }
+          />
+        ) : null}
         <SettingsRow
           key="routines"
           accessibilityRole="button"

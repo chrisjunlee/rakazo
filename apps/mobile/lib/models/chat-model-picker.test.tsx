@@ -13,6 +13,7 @@ import SettingsModelPickerScreen from "../../app/(settings)/model-picker";
 import Models from "../../app/(settings)/models";
 import BotModelScreen from "../../app/bot-model";
 import BotSettingsScreen from "../../app/bot-settings";
+import ChatModelScreen from "../../app/chat-model";
 import { ModelPickerList } from "../../components/models/model-picker-list";
 import { queryClient } from "../query/query";
 import type { ModelConnectionRequest } from "./model-connection-request";
@@ -474,6 +475,7 @@ vi.mock("react-native", () => {
       keyExtractor: (item: { key: string }) => string;
       ListEmptyComponent: ReactNode;
       ListHeaderComponent?: ReactNode;
+      ListFooterComponent?: ReactNode;
       automaticallyAdjustKeyboardInsets: boolean;
       contentContainerStyle: unknown;
       contentInsetAdjustmentBehavior: string;
@@ -485,6 +487,7 @@ vi.mock("react-native", () => {
         keyExtractor,
         ListEmptyComponent,
         ListHeaderComponent,
+        ListFooterComponent,
       } = props;
       useImperativeHandle(
         ref,
@@ -523,6 +526,7 @@ vi.mock("react-native", () => {
               ),
             )
           : ListEmptyComponent,
+        ListFooterComponent,
       );
     },
   };
@@ -722,7 +726,6 @@ afterEach(() => {
 describe("chat settings model row", () => {
   const render = async () => {
     await act(async () => root.render(<BotSettingsScreen />));
-    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Advanced"]')!.click());
   };
 
   it("opens the searchable model list when there are too many models for a menu", async () => {
@@ -817,6 +820,26 @@ describe("chat model list", () => {
     });
   });
 
+  it("navigates to /models from the Manage providers footer row in BotModelScreen and ChatModelScreen", async () => {
+    mocks.params = { botId: "bot-fixture", value: "" };
+    await act(async () => root.render(<BotModelScreen />));
+    const manageFromBot = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Manage providers"]',
+    );
+    expect(manageFromBot).not.toBeNull();
+    act(() => manageFromBot!.click());
+    expect(mocks.push).toHaveBeenCalledWith("/models");
+
+    mocks.push.mockClear();
+    await act(async () => root.render(<ChatModelScreen />));
+    const manageFromChat = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Manage providers"]',
+    );
+    expect(manageFromChat).not.toBeNull();
+    act(() => manageFromChat!.click());
+    expect(mocks.push).toHaveBeenCalledWith("/models");
+  });
+
   it("remounts the list only when the search query changes", async () => {
     mocks.params = { botId: "bot-fixture", value: "" };
     await act(async () => root.render(<BotModelScreen />));
@@ -846,7 +869,7 @@ describe("chat model list", () => {
     await act(async () => root.render(<BotModelScreen />));
     search("no such model");
     expect(rows()).toHaveLength(0);
-    expect(container.textContent).toBe("No matching models");
+    expect(container.textContent).toContain("No matching models");
     expect(mocks.announce).toHaveBeenCalledExactlyOnceWith("No matching models");
   });
 });

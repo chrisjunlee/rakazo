@@ -38,7 +38,7 @@ export function useComposerModel(
   const deviceModelPicker = useSyncExternalStore(
     subscribeComposerModelPicker,
     getCachedComposerModelPicker,
-    () => false,
+    () => true,
   );
   const on = me?.chatPreferences?.composerModelPicker ?? deviceModelPicker;
   const enabled = on && Boolean(botId);

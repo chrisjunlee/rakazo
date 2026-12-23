@@ -50,6 +50,7 @@ export function ModelPickerList({
   emptyMessage,
   connectChoices,
   header,
+  footer,
   latestOnly = false,
 }: {
   choices: readonly ChatModelChoice[] | null;
@@ -57,6 +58,8 @@ export function ModelPickerList({
   latestOnly?: boolean;
   /** Settings for the chosen model, above the list so they never need a scroll. */
   header?: ReactElement;
+  /** Actions shown below the model list without disabling auto-scroll to the selected model. */
+  footer?: ReactElement;
   /** Providers that need a connection first, listed after the models. */
   connectChoices?: readonly ChatModelChoice[];
   selectedKey: string;
@@ -307,6 +310,7 @@ export function ModelPickerList({
           header
         )
       }
+      ListFooterComponent={footer}
       ListEmptyComponent={
         error || noMatches ? (
           <Text style={styles.empty}>{error ?? noMatchesMessage}</Text>

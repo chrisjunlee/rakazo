@@ -615,6 +615,57 @@ function BotSettings() {
           />
         ) : null}
         {botId ? <MemorySuggestions key={`${botId}-suggestions`} botId={botId} /> : null}
+        <View
+          style={{ marginTop: 24 }}
+          onLayout={(event) => {
+            modelY.current = event.nativeEvent.layout.y;
+            if (focus === "model" || pickedModel !== undefined)
+              scrollRef.current?.scrollTo({ y: modelY.current, animated: true });
+          }}
+        >
+          <SettingsGroup label={t`Model`} footer={modelMetaError ?? undefined}>
+            {lockedModelLabel ? (
+              // The Space runs every bot on this model.
+              <MenuPicker
+                choices={[{ key: "locked", label: lockedModelLabel }]}
+                label={t`Model`}
+                showLabel={false}
+                onChange={() => undefined}
+                value="locked"
+                disabled
+              />
+            ) : (
+              <MenuPicker
+                choices={visibleModelChoices}
+                label={t`Model`}
+                showLabel={false}
+                onChange={selectModel}
+                disabled={!canEdit}
+                onPress={
+                  canEdit && visibleModelChoices.length > MODEL_SEARCH_THRESHOLD
+                    ? () =>
+                        router.push({
+                          pathname: "/bot-model",
+                          params: { botId, value: shownKey },
+                        })
+                    : undefined
+                }
+                value={shownKey}
+              />
+            )}
+            {thinkingOptions.length && !lockedModelLabel ? (
+              <MenuPicker
+                choices={thinkingChoices}
+                label={t`Thinking`}
+                disabled={!canEdit}
+                onChange={(level) =>
+                  setThinkingLevel(savedThinkingLevel(level as ThinkingLevel) ?? "")
+                }
+                value={thinkingLevel || defaultThinkingLevel}
+              />
+            ) : null}
+          </SettingsGroup>
+        </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t`Advanced`}
@@ -634,14 +685,7 @@ function BotSettings() {
           <Chevron expanded={advancedOpen} />
         </Pressable>
         {advancedOpen ? (
-          <View
-            style={{ gap: 24, marginTop: 24 }}
-            onLayout={(event) => {
-              modelY.current = event.nativeEvent.layout.y;
-              if (focus === "model" || pickedModel !== undefined)
-                scrollRef.current?.scrollTo({ y: modelY.current, animated: true });
-            }}
-          >
+          <View style={{ gap: 24, marginTop: 24 }}>
             {botId ? (
               <BotContextCards
                 key={`${botId}-memory`}
@@ -651,48 +695,6 @@ function BotSettings() {
                 canEditBotMemory={canEdit}
               />
             ) : null}
-            <SettingsGroup label={t`Model`} footer={modelMetaError ?? undefined}>
-              {lockedModelLabel ? (
-                // The Space runs every bot on this model.
-                <MenuPicker
-                  choices={[{ key: "locked", label: lockedModelLabel }]}
-                  label={t`Model`}
-                  showLabel={false}
-                  onChange={() => undefined}
-                  value="locked"
-                  disabled
-                />
-              ) : (
-                <MenuPicker
-                  choices={visibleModelChoices}
-                  label={t`Model`}
-                  showLabel={false}
-                  onChange={selectModel}
-                  disabled={!canEdit}
-                  onPress={
-                    canEdit && visibleModelChoices.length > MODEL_SEARCH_THRESHOLD
-                      ? () =>
-                          router.push({
-                            pathname: "/bot-model",
-                            params: { botId, value: shownKey },
-                          })
-                      : undefined
-                  }
-                  value={shownKey}
-                />
-              )}
-              {thinkingOptions.length && !lockedModelLabel ? (
-                <MenuPicker
-                  choices={thinkingChoices}
-                  label={t`Thinking`}
-                  disabled={!canEdit}
-                  onChange={(level) =>
-                    setThinkingLevel(savedThinkingLevel(level as ThinkingLevel) ?? "")
-                  }
-                  value={thinkingLevel || defaultThinkingLevel}
-                />
-              ) : null}
-            </SettingsGroup>
             <SettingsGroup>
               <SettingsSwitch
                 label={t`Own computer`}
