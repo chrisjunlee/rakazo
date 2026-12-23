@@ -21,6 +21,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BotOrganizeModal } from "../components/inbox/bot-organize-modal";
+import { FleetStatusTicker } from "../components/fleet/fleet-status-ticker";
 import { BotReorderList } from "../components/inbox/bot-reorder-list";
 import { ActivitySection } from "../components/inbox/inbox-activity";
 import { InboxErrorState } from "../components/inbox/inbox-error-state";
@@ -806,6 +807,7 @@ function Home({
           <Text style={styles.spaceTitle}>{t`Try again.`}</Text>
         </Pressable>
       ) : null}
+      <FleetStatusTicker enabled={Boolean(ready && hasSession && !onShareSelect)} />
       {showPins ? <PinnedPagesSection enabled /> : null}
       {showOnboarding ? (
         <OnboardingChecklist

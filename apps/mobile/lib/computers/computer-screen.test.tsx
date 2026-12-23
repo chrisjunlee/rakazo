@@ -237,6 +237,16 @@ vi.mock("../native/native", () => ({
 
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
+vi.mock("../query/query", () => ({
+  queryClient: {},
+  rpcQuery: (proc: string, input?: unknown) => ({
+    queryKey: [proc, input],
+    queryFn: () => rpc(proc, input),
+  }),
+}));
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: () => ({ data: null }),
+}));
 
 const botWorking: ComputerStatus = {
   botId: "bot-1",

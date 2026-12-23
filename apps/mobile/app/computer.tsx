@@ -71,7 +71,10 @@ import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens } from "../lib/native/native";
 import { iosAtLeast } from "../lib/native/native-controls";
 import { useScreenHeader } from "../lib/navigation/screen-header";
+import { useQuery } from "@tanstack/react-query";
+import { formatComputerStats } from "../lib/computers/computer-stats";
 import { useAppForeground } from "../lib/platform/app-foreground";
+import { queryClient, rpcQuery } from "../lib/query/query";
 
 export default function Computer() {
   const sideInsets = useSideInsets();
@@ -177,6 +180,15 @@ export default function Computer() {
   const label = computerLabel(computer?.mode, name);
 
   useScreenHeader({ title: label });
+  const statsRead = useQuery(
+    {
+      ...rpcQuery("computer/stats", { botId: botId ?? "" }),
+      enabled: Boolean(botId) && foreground && computer?.state === "running",
+      refetchInterval: 5_000,
+    },
+    queryClient,
+  );
+  const stats = computer?.state === "running" ? formatComputerStats(statsRead.data) : null;
 
   const refresh = refreshController.refresh;
 
@@ -524,6 +536,29 @@ export default function Computer() {
             )
           }
         />
+      ) : null}
+      {stats ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 12 }}>
+          <View
+            style={{
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+              borderRadius: 999,
+              backgroundColor: tokens.card,
+            }}
+          >
+            <Text
+              style={{
+                color: tokens.mutedForeground,
+                fontSize: 12,
+                fontWeight: "600",
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {t`LIVE · RAM ${stats.memory} · CPU ${stats.cpu}`}
+            </Text>
+          </View>
+        </View>
       ) : null}
       <View
         style={{

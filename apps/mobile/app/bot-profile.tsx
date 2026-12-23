@@ -21,8 +21,10 @@ import {
 import { errorText } from "../lib/api/user-error";
 import { useNotifyOnFinish } from "../lib/bots/bot-setting";
 import { useSideInsets } from "../lib/layout/side-insets";
+import { formatComputerStats } from "../lib/computers/computer-stats";
 import { native, useMobileTokens, useThemedStyles } from "../lib/native/native";
-import { rpcQuery } from "../lib/query/query";
+import { useQuery } from "@tanstack/react-query";
+import { queryClient, rpcQuery } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 import { useBotRoutines } from "../lib/routines/routine-store";
 
@@ -48,6 +50,15 @@ function BotProfileScreen() {
   // A stale Running or Asleep is worse than no state, so only this visit's answer shows.
   const computer =
     computerRead.isFetchedAfterMount && !computerRead.isError ? computerRead.data : null;
+  const statsRead = useQuery(
+    {
+      ...rpcQuery("computer/stats", { botId }),
+      enabled: Boolean(botId) && computer?.state === "running",
+      refetchInterval: 5_000,
+    },
+    queryClient,
+  );
+  const stats = computer?.state === "running" ? formatComputerStats(statsRead.data) : null;
   const name = displayName(bot?.name ?? nameParam, t`Bot`);
   const { routines } = useBotRoutines(botId);
   const me = useScreenQuery(rpcQuery("me")).data;
@@ -113,6 +124,16 @@ function BotProfileScreen() {
         <Text accessibilityRole="header" style={styles.name}>
           {name}
         </Text>
+        {stats ? (
+          <View style={styles.telemetryRow}>
+            <View style={styles.telemetryPill}>
+              <Text style={styles.telemetryText}>{t`RAM ${stats.memory}`}</Text>
+            </View>
+            <View style={styles.telemetryPill}>
+              <Text style={styles.telemetryText}>{t`CPU ${stats.cpu}`}</Text>
+            </View>
+          </View>
+        ) : null}
         <NativeActionButton
           label={t`Edit`}
           prominence="secondary"
@@ -241,6 +262,24 @@ function createStyles() {
     edit: { alignSelf: "center", marginTop: 4 },
     avatarSpace: { width: 96, height: 96 },
     name: { color: native.label, fontSize: 22, fontWeight: "600", textAlign: "center" },
+    telemetryRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+    },
+    telemetryPill: {
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 999,
+      backgroundColor: native.fill,
+    },
+    telemetryText: {
+      color: native.secondaryLabel,
+      fontSize: 12,
+      fontWeight: "600",
+      fontVariant: ["tabular-nums"],
+    },
   });
 }
 

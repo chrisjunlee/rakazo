@@ -807,6 +807,14 @@ function LayoutContent() {
                       <Stack.Screen name="collections/index" options={glassHeaderOptions(t`CRM`)} />
                       <Stack.Screen name="computer" options={{ title: t`Computer` }} />
                       <Stack.Screen
+                        name="mission-control"
+                        options={glassHeaderOptions(t`Mission Control`)}
+                      />
+                      <Stack.Screen
+                        name="approvals-inbox"
+                        options={glassHeaderOptions(t`Approvals`)}
+                      />
+                      <Stack.Screen
                         name="image"
                         options={{
                           headerShown: false,

@@ -357,6 +357,7 @@ function profileRpc(
     },
     history = async () => ({ runs: [], nextCursor: null }),
     computer = async () => ({ state: "stopped" }),
+    computerStats = async () => null,
     me = async () => ({ defaultProvider: "local", defaultModel: "qwen4-openuncensored-q8" }),
     models = async () => [
       {
@@ -375,6 +376,7 @@ function profileRpc(
     removeRoutine?: (input: { routineId: string }) => Promise<unknown>;
     history?: (input: { routineId: string; before?: unknown }) => Promise<unknown>;
     computer?: () => Promise<unknown>;
+    computerStats?: () => Promise<unknown>;
     me?: () => Promise<unknown>;
     models?: () => Promise<unknown>;
     credentials?: () => Promise<unknown>;
@@ -389,6 +391,7 @@ function profileRpc(
     if (procedure === "routines/remove") return removeRoutine(input);
     if (procedure === "routines/history") return history(input);
     if (procedure === "computer/status") return computer();
+    if (procedure === "computer/stats") return computerStats();
     if (procedure === "me") return me();
     if (procedure === "models/list") return models();
     if (procedure === "models/credentials") return credentials();
@@ -486,6 +489,20 @@ describe("bot profile", () => {
     profileRpc(async () => [], { computer: async () => ({ state }) });
     await render(createElement(BotProfile));
     expect(button("Computer").textContent).toBe(`Computer${value}`);
+  });
+
+  it("shows live RAM and CPU pills when the computer is running and stats arrive", async () => {
+    profileRpc(async () => [], {
+      computer: async () => ({ state: "running" }),
+      computerStats: async () => ({
+        memoryBytes: 1_825_361_100,
+        memoryLimitBytes: 3_221_225_472,
+        cpuPercent: 9.2,
+      }),
+    });
+    await render(createElement(BotProfile));
+    expect(container.textContent).toContain("RAM 1.7 GB");
+    expect(container.textContent).toContain("CPU 9%");
   });
 
   it("shows no computer state from an earlier visit until this one's read answers", async () => {
