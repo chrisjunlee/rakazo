@@ -28,6 +28,7 @@ export const APP_ICON_IMAGES: Record<AppIcon, ImageSourcePropType> = {
   flower: require("../../assets/app-icons/flower.png"),
   sprout: require("../../assets/app-icons/sprout.png"),
   feet: require("../../assets/app-icons/feet.png"),
+  hyrax: require("../../assets/app-icons/hyrax.png"),
 };
 
 export async function appIconSupported(): Promise<boolean> {

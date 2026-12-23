@@ -13,6 +13,7 @@ export const APP_ICONS = [
   "flower",
   "sprout",
   "feet",
+  "hyrax",
 ] as const;
 
 export type AppIcon = (typeof APP_ICONS)[number];

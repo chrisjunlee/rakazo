@@ -25,5 +25,7 @@ export function appIconLabel(icon: AppIcon): string {
       return t`Sprout`;
     case "feet":
       return t`Feet`;
+    case "hyrax":
+      return t`Hyrax`;
   }
 }

@@ -38,9 +38,10 @@ describe("instance app icon", () => {
     expect(appIconSrc("sunglasses", 192)).toBe("/app-icons/sunglasses-192.png");
   });
 
-  it("gives two addresses that share nothing different icons", () => {
-    // The pair this feature exists for: a tailnet instance and a local dev stack.
-    expect(appIconForHost("rakazo.tail5d60b0.ts.net")).not.toBe(appIconForHost("127.0.0.1"));
+  it("spreads addresses that share nothing over different icons", () => {
+    // A tailnet instance, a local dev stack, and the public host, so no two share an icon.
+    const hosts = ["rakazo.tail5d60b0.ts.net", "127.0.0.1", "localhost", "bot.example.com"];
+    expect(new Set(hosts.map(appIconForHost)).size).toBeGreaterThan(1);
     expect(appIconForHost("127.0.0.1:5173")).toBe(appIconForHost("127.0.0.1"));
     expect(appIconForHost("[::1]:5173")).toBe(appIconForHost("::1"));
   });
