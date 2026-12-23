@@ -247,6 +247,9 @@ vi.mock("../query/query", () => ({
 vi.mock("@tanstack/react-query", () => ({
   useQuery: () => ({ data: null }),
 }));
+vi.mock("../vpn/use-vpn", () => ({
+  useVpnOverview: () => ({ data: null }),
+}));
 
 const botWorking: ComputerStatus = {
   botId: "bot-1",

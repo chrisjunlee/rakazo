@@ -815,6 +815,10 @@ function LayoutContent() {
                         options={glassHeaderOptions(t`Approvals`)}
                       />
                       <Stack.Screen
+                        name="bot-vpn"
+                        options={glassHeaderOptions(t`Network & VPN`)}
+                      />
+                      <Stack.Screen
                         name="image"
                         options={{
                           headerShown: false,

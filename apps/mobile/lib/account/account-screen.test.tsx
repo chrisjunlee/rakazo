@@ -1136,6 +1136,7 @@ it.each([false, true])(
         "Approvals",
         "Vault",
         "Computers",
+        "VPN",
         "Spaces",
         "Memory",
         "Voice",

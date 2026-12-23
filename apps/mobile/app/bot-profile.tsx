@@ -22,6 +22,8 @@ import { errorText } from "../lib/api/user-error";
 import { useNotifyOnFinish } from "../lib/bots/bot-setting";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { formatComputerStats } from "../lib/computers/computer-stats";
+import { useVpnOverview } from "../lib/vpn/use-vpn";
+import { botVpnRowValue } from "../lib/vpn/vpn-helpers";
 import { native, useMobileTokens, useThemedStyles } from "../lib/native/native";
 import { useQuery } from "@tanstack/react-query";
 import { queryClient, rpcQuery } from "../lib/query/query";
@@ -59,6 +61,10 @@ function BotProfileScreen() {
     queryClient,
   );
   const stats = computer?.state === "running" ? formatComputerStats(statsRead.data) : null;
+  const vpnOverview = useVpnOverview({ enabled: Boolean(botId) });
+  const vpnLabel = vpnOverview.data?.supported
+    ? botVpnRowValue(vpnOverview.data.bots[botId], vpnOverview.data.profiles)
+    : undefined;
   const name = displayName(bot?.name ?? nameParam, t`Bot`);
   const { routines } = useBotRoutines(botId);
   const me = useScreenQuery(rpcQuery("me")).data;
@@ -163,6 +169,23 @@ function BotProfileScreen() {
           }
           onPress={() => router.push({ pathname: "/computer", params: { botId, name } })}
         />
+        {bot && vpnOverview.data?.supported ? (
+          <SettingsRow
+            key="vpn"
+            accessibilityRole="button"
+            chevron="right"
+            title={t`VPN`}
+            leading={
+              <NativeSymbol
+                ios="network"
+                android="globe-outline"
+                color={tokens.mutedForeground}
+              />
+            }
+            value={vpnLabel}
+            onPress={() => router.push({ pathname: "/bot-vpn", params: { botId, name } })}
+          />
+        ) : null}
         {bot ? (
           <SettingsRow
             key="model"

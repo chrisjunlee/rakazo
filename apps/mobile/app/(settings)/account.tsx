@@ -537,6 +537,11 @@ export default function Account() {
             href: "/computers",
             icon: { ios: "desktopcomputer", android: "desktop-outline" },
           })}
+          {settingsLink({
+            title: t`VPN`,
+            href: "/vpn",
+            icon: { ios: "network", android: "globe-outline" },
+          })}
           {appUsageSupported
             ? settingsLink({
                 title: t`This phone`,

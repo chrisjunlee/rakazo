@@ -358,6 +358,14 @@ function profileRpc(
     history = async () => ({ runs: [], nextCursor: null }),
     computer = async () => ({ state: "stopped" }),
     computerStats = async () => null,
+    vpnState = async () => ({
+      supported: false,
+      killSwitchAvailable: false,
+      hostIp: null,
+      hostCountry: null,
+      profiles: [],
+      bots: {},
+    }),
     me = async () => ({ defaultProvider: "local", defaultModel: "qwen4-openuncensored-q8" }),
     models = async () => [
       {
@@ -377,6 +385,7 @@ function profileRpc(
     history?: (input: { routineId: string; before?: unknown }) => Promise<unknown>;
     computer?: () => Promise<unknown>;
     computerStats?: () => Promise<unknown>;
+    vpnState?: () => Promise<unknown>;
     me?: () => Promise<unknown>;
     models?: () => Promise<unknown>;
     credentials?: () => Promise<unknown>;
@@ -392,6 +401,7 @@ function profileRpc(
     if (procedure === "routines/history") return history(input);
     if (procedure === "computer/status") return computer();
     if (procedure === "computer/stats") return computerStats();
+    if (procedure === "computer/vpnState") return vpnState();
     if (procedure === "me") return me();
     if (procedure === "models/list") return models();
     if (procedure === "models/credentials") return credentials();
@@ -503,6 +513,48 @@ describe("bot profile", () => {
     await render(createElement(BotProfile));
     expect(container.textContent).toContain("RAM 1.7 GB");
     expect(container.textContent).toContain("CPU 9%");
+  });
+
+  it("shows the VPN row when supported and navigates to /bot-vpn", async () => {
+    profileRpc(async () => [], {
+      vpnState: async () => ({
+        supported: true,
+        killSwitchAvailable: true,
+        hostIp: "203.0.113.10",
+        hostCountry: "us",
+        profiles: [
+          {
+            id: "us-nyc-01",
+            name: "us-nyc",
+            countryCode: "us",
+            countryName: "United States",
+            serverLabel: "NYC",
+            up: true,
+            handshakeAgeSec: 8,
+            shared: false,
+          },
+        ],
+        bots: {
+          "bot-fixture": {
+            botId: "bot-fixture",
+            computerId: "comp-1",
+            computerMode: "dedicated",
+            vpnProfile: "us-nyc-01",
+            vpnLocked: true,
+            state: "vpn",
+            exitIp: "198.51.100.2",
+            exitCountry: "us",
+          },
+        },
+      }),
+    });
+    await render(createElement(BotProfile));
+    expect(button("VPN").textContent).toContain("us-nyc · Locked");
+    button("VPN").click();
+    expect(push).toHaveBeenCalledWith({
+      pathname: "/bot-vpn",
+      params: { botId: "bot-fixture", name: "Fixture" },
+    });
   });
 
   it("shows no computer state from an earlier visit until this one's read answers", async () => {

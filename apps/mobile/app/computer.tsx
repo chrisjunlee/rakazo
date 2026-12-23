@@ -75,6 +75,8 @@ import { useQuery } from "@tanstack/react-query";
 import { formatComputerStats } from "../lib/computers/computer-stats";
 import { useAppForeground } from "../lib/platform/app-foreground";
 import { queryClient, rpcQuery } from "../lib/query/query";
+import { useVpnOverview } from "../lib/vpn/use-vpn";
+import { botVpnRowValue } from "../lib/vpn/vpn-helpers";
 
 export default function Computer() {
   const sideInsets = useSideInsets();
@@ -189,6 +191,12 @@ export default function Computer() {
     queryClient,
   );
   const stats = computer?.state === "running" ? formatComputerStats(statsRead.data) : null;
+  const vpnOverview = useVpnOverview({ enabled: Boolean(botId) && foreground });
+  const botVpn = botId ? vpnOverview.data?.bots[botId] : undefined;
+  const vpnBadge =
+    vpnOverview.data?.supported && botVpn?.vpnProfile
+      ? botVpnRowValue(botVpn, vpnOverview.data.profiles)
+      : undefined;
 
   const refresh = refreshController.refresh;
 
@@ -537,27 +545,52 @@ export default function Computer() {
           }
         />
       ) : null}
-      {stats ? (
+      {stats || vpnBadge ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 12 }}>
-          <View
-            style={{
-              paddingHorizontal: 10,
-              paddingVertical: 4,
-              borderRadius: 999,
-              backgroundColor: tokens.card,
-            }}
-          >
-            <Text
+          {stats ? (
+            <View
               style={{
-                color: tokens.mutedForeground,
-                fontSize: 12,
-                fontWeight: "600",
-                fontVariant: ["tabular-nums"],
+                paddingHorizontal: 10,
+                paddingVertical: 4,
+                borderRadius: 999,
+                backgroundColor: tokens.card,
               }}
             >
-              {t`LIVE · RAM ${stats.memory} · CPU ${stats.cpu}`}
-            </Text>
-          </View>
+              <Text
+                style={{
+                  color: tokens.mutedForeground,
+                  fontSize: 12,
+                  fontWeight: "600",
+                  fontVariant: ["tabular-nums"],
+                }}
+              >
+                {t`LIVE · RAM ${stats.memory} · CPU ${stats.cpu}`}
+              </Text>
+            </View>
+          ) : null}
+          {vpnBadge ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t`VPN`}
+              onPress={() => router.push({ pathname: "/bot-vpn", params: { botId, name } })}
+              style={{
+                paddingHorizontal: 10,
+                paddingVertical: 4,
+                borderRadius: 999,
+                backgroundColor: tokens.card,
+              }}
+            >
+              <Text
+                style={{
+                  color: tokens.mutedForeground,
+                  fontSize: 12,
+                  fontWeight: "600",
+                }}
+              >
+                {t`VPN · ${vpnBadge}`}
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
       <View
