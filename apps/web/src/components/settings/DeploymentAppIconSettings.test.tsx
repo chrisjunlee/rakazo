@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { appIconForHost } from "@rakazo/contracts";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createQueryRoot } from "../../lib/query/query-root.test-support";
@@ -60,7 +61,7 @@ it("names the icon an address derives while nobody has chosen one", async () => 
   await act(async () => root.render(<DeploymentAppIconSettings />));
   // jsdom's address, derived by the same rule the web server uses.
   await vi.waitFor(() => expect(container.textContent).toContain("install"));
-  expect(container.textContent).toContain("scarf");
+  expect(container.textContent).toContain(appIconForHost(window.location.hostname));
   expect(container.querySelector("[aria-pressed=true]")).toBeNull();
 });
 
