@@ -397,6 +397,31 @@ it("asks once before switching who sees the bot's chats", async () => {
 });
 
 describe("BotSettings model choices", () => {
+  it("shows the current model label under the bot name without opening settings", async () => {
+    vi.mocked(rpc.models.credentials).mockResolvedValueOnce([
+      { id: "cred-1", provider: "example", auth: "api_key", label: "Example", verified: true } as never,
+    ]);
+    vi.mocked(rpc.models.list).mockResolvedValueOnce([
+      {
+        provider: "example",
+        providerName: "Example",
+        id: "qwen-m5",
+        label: "Example: Qwen M5",
+        auth: "api_key",
+      } as never,
+    ]);
+    await render("Billing", {
+      modelProvider: "example",
+      modelId: "qwen-m5",
+      modelCredentialId: "cred-1",
+    });
+    expect(settingsButton().getAttribute("aria-expanded")).toBe("false");
+    expect(
+      container.querySelector('[data-testid="bot-profile-header"] [data-testid="bot-model-label"]')
+        ?.textContent,
+    ).toBe("Qwen M5");
+  });
+
   it("offers an email address under the name until the bot has one", async () => {
     vi.mocked(rpc.bots.emailAddress).mockResolvedValueOnce({ domain: "bots.test", address: null });
     await render();

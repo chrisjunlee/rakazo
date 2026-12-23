@@ -28,6 +28,7 @@ import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
 import { ComputerAwake } from "../../../components/computers/ComputerAwake";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
 import { ErrorBoundary, lazyOverlay, SectionLoadFailed } from "../../../components/ErrorBoundary";
+import { ModelMarkIcon } from "../../../components/models/ModelMarkIcon";
 import { Notice } from "../../../components/Notice";
 import { PagesList } from "../../../components/pages/PagesList";
 import { BotNetworkCard } from "../../../components/vpn/BotNetworkCard";
@@ -317,6 +318,8 @@ export function BotSettings({
 
   const {
     selectedModel,
+    selectedName,
+    selectedMark,
     shownKey,
     choices: modelChoices,
     connectableCliProviders,
@@ -338,6 +341,7 @@ export function BotSettings({
           (entry) => entry.provider === lockedModel.provider && entry.id === lockedModel.modelId,
         )?.label ?? lockedModel.modelId)
     : undefined;
+  const currentModelLabel = lockedModelLabel ?? selectedName;
 
   async function executeSave(
     patchOverrides?: {
@@ -683,6 +687,15 @@ export function BotSettings({
             />
             {usage}
           </div>
+          {currentModelLabel ? (
+            <div
+              data-testid="bot-model-label"
+              className="mt-1 flex max-w-full items-center justify-center gap-1.5 text-label text-muted-foreground"
+            >
+              <ModelMarkIcon mark={lockedModel ? undefined : selectedMark} className="size-3.5 shrink-0" />
+              <span className="truncate">{currentModelLabel}</span>
+            </div>
+          ) : null}
           {email && (email.address || claimingEmail) ? (
             <div data-testid="bot-email" className="mt-2 w-full max-w-sm text-left">
               <BotEmailAddressField
