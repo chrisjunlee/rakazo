@@ -7,7 +7,7 @@ import { currentApiBase } from "../api/api";
 import { fetchServer } from "../api/server-headers";
 import { loadSessionToken } from "../api/session";
 
-export interface FleetInboxResolveResponse {
+interface FleetInboxResolveResponse {
   resolved: number;
   failed: Array<{ id: string; error: string }>;
 }

@@ -549,7 +549,7 @@ describe("bot profile", () => {
       }),
     });
     await render(createElement(BotProfile));
-    expect(button("VPN").textContent).toContain("us-nyc · Locked");
+    expect(button("VPN").textContent).toContain("us-nyc (Locked)");
     button("VPN").click();
     expect(push).toHaveBeenCalledWith({
       pathname: "/bot-vpn",

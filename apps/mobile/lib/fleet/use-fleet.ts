@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { queryClient } from "../query/query";
 import { fetchFleetInbox, fetchFleetOverview, resolveFleetInboxItems } from "./fleet-api";
 
-export const fleetKeys = {
+const fleetKeys = {
   all: ["fleet"] as const,
   overview: (spaceId?: string) => ["fleet", "overview", spaceId ?? "all"] as const,
   inbox: (spaceId?: string) => ["fleet", "inbox", spaceId ?? "all"] as const,

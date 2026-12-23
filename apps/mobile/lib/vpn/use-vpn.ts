@@ -18,7 +18,3 @@ export function useVpnOverview({
     queryClient,
   );
 }
-
-export function invalidateVpnOverview(): Promise<void> {
-  return queryClient.invalidateQueries({ queryKey: rpcQuery("computer/vpnState").queryKey });
-}
