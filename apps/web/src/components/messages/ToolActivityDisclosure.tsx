@@ -210,6 +210,8 @@ export function StandaloneThinkingActivity({ text, live }: { text: string; live:
 }
 
 const RING_LINE_HEIGHT = "1.25rem";
+// off-scale: 13px pairs with the ring's fixed 1.25rem line height, which the type scale cannot express.
+const RING_TEXT_SIZE = "text-[13px]";
 
 /**
  * Live thinking and tool steps, clipped to five lines. A long sentence wraps inside the
@@ -231,7 +233,7 @@ export function ActivityRing({
       data-line-limit={ACTIVITY_RING_LINES}
     >
       <div
-        className="flex max-w-full flex-col justify-end overflow-hidden text-[13px] text-muted-foreground"
+        className={`flex max-w-full flex-col justify-end overflow-hidden ${RING_TEXT_SIZE} text-muted-foreground`}
         style={{
           maxHeight: `calc(${ACTIVITY_RING_LINES} * ${RING_LINE_HEIGHT})`,
           lineHeight: RING_LINE_HEIGHT,
