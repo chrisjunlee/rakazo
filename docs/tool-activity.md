@@ -9,18 +9,14 @@ tools the bot called during the run.
 - The choice is stored in the browser's local storage (`rakazo.showToolActivity`), so it
   applies to that browser or desktop install only. It is not saved to the account and does
   not sync between devices.
-- While a run is live, the card starts open and lists the last six steps, with a count
-  of the earlier steps. A step can represent repeated calls to the same tool.
-- When the provider streams reasoning text during a live run, each thinking burst also
-  appears as a collapsed row (`Thinking…` while streaming, `Thought` once a step or reply
-  follows it) that expands on click. Reasoning is live-only and is not stored when the
-  run finishes.
-- Collapsing a live card keeps it collapsed while that card stays mounted. If a tools-only
-  message gains narration text, the card moves into a reply bubble and opens again.
-- When the run finishes, the card folds to one line with the tool count and duration.
-  Expanding it lists every step.
-- A bot message that so far contains only tool calls renders as a slim line between
-  messages, not as a chat bubble.
+- While a run is live, thinking text and tool steps share one rotating ring of five lines.
+  A long thinking sentence wraps inside that window; older lines drop off as new thinking
+  or tool steps arrive, so a long run does not fill the chat. Reasoning is live-only and
+  is not stored when the run finishes.
+- A live tools-only message is that ring, not a chat bubble. Once the reply has text, the
+  same ring sits with the text instead of a stack of thinking rows.
+- When the run finishes, the tool card folds to one line with the tool count and duration.
+  Expanding it lists every step. Thinking text is already gone.
 - With the setting off, tool calls are hidden and only the bot's written reply shows.
 
 The setting only changes what the client renders. The thread events, stored messages, and

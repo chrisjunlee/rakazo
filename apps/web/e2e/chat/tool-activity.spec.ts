@@ -50,40 +50,18 @@ test("tool activity shows for live and finished runs when the user turned it on"
     await page.setViewportSize(viewport);
 
     await openThread(page, "live");
-    const liveLine = page.getByTestId("tool-activity-line");
-    await expect(liveLine).toHaveCount(1);
+    const ring = page.getByTestId("activity-ring");
+    await expect(ring).toHaveCount(1);
     await expect(page.getByTestId("message-bot-bubble")).toHaveCount(0);
-    const liveCard = page.getByTestId("tool-activity");
-    await expect(liveCard.locator("button[aria-expanded]")).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
-    await expect(liveCard.locator("button[aria-expanded]")).toContainText(/Working…\s*8 tools/);
-    await expect(page.getByTestId("tool-rows-hidden")).toHaveText("+2 earlier steps");
-    await expect(page.getByTestId("tool-rows")).not.toContainText("Open calendar");
-    await expect(page.getByTestId("tool-rows")).toContainText("Check conflicts");
+    await expect(page.getByTestId("tool-activity")).toHaveCount(0);
+    await expect(page.getByTestId("thinking-activity")).toHaveCount(0);
+    await expect(ring).toHaveAttribute("data-line-limit", "5");
+    await expect(ring).toContainText(THINKING_TEXT);
+    await expect(ring).toContainText("Check conflicts");
+    await expect(ring).not.toContainText("Open calendar");
     await expect(page.getByTestId("tool-step-note")).toHaveCount(0);
-    const thinkingCard = page.getByTestId("thinking-activity");
-    await expect(thinkingCard).toHaveCount(1);
-    await expect(thinkingCard.locator("button[aria-expanded]")).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
     await expect(page.locator("body")).toHaveJSProperty("scrollWidth", viewport.width);
     await captureScreenshot(page, testInfo, `default-live-${viewport.name}`);
-
-    await thinkingCard.locator("button[aria-expanded]").click();
-    await expect(thinkingCard.locator("button[aria-expanded]")).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
-    await expect(page.getByTestId("thinking-content")).toContainText(THINKING_TEXT);
-
-    await liveCard.locator("button[aria-expanded]").click();
-    await expect(liveCard.locator("button[aria-expanded]")).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
 
     await openThread(page, "done");
     await expect(page.getByTestId("message-bot-bubble")).toContainText(REPLY_TEXT);
@@ -136,6 +114,7 @@ test("the settings toggle hides and restores tool activity", async ({ page }, te
   await expect(page.getByTestId("tool-activity")).toHaveCount(0);
   await expect(page.getByTestId("tool-activity-line")).toHaveCount(0);
   await expect(page.getByTestId("thinking-activity")).toHaveCount(0);
+  await expect(page.getByTestId("activity-ring")).toHaveCount(0);
   await expect(page.getByTestId("message-bot-bubble")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "off-live");
 

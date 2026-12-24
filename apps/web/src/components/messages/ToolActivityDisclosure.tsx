@@ -10,7 +10,11 @@ import {
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Fragment, useState } from "react";
-import { toolStepCount } from "../../lib/chat/tool-activity-view";
+import {
+  ACTIVITY_RING_LINES,
+  activityRingItems,
+  toolStepCount,
+} from "../../lib/chat/tool-activity-view";
 
 type ToolStep = Extract<ThreadMessage["blocks"][number], { kind: "steps" }>["steps"][number];
 
@@ -205,6 +209,71 @@ export function StandaloneThinkingActivity({ text, live }: { text: string; live:
   );
 }
 
+const RING_LINE_HEIGHT = "1.25rem";
+
+/**
+ * Live thinking and tool steps, clipped to five lines. A long sentence wraps inside the
+ * window; older lines rotate out as the run continues.
+ */
+export function ActivityRing({
+  blocks,
+  live,
+}: {
+  blocks: readonly ThreadMessage["blocks"][number][];
+  live: boolean;
+}) {
+  const items = activityRingItems(blocks, live);
+  if (items.length === 0) return null;
+  return (
+    <div
+      className="ms-[7px] max-w-full min-w-0 border-s border-border ps-3"
+      data-testid="activity-ring"
+      data-line-limit={ACTIVITY_RING_LINES}
+    >
+      <div
+        className="flex max-w-full flex-col justify-end overflow-hidden text-[13px] text-muted-foreground"
+        style={{
+          maxHeight: `calc(${ACTIVITY_RING_LINES} * ${RING_LINE_HEIGHT})`,
+          lineHeight: RING_LINE_HEIGHT,
+        }}
+      >
+        {items.map((item) =>
+          item.kind === "thinking" ? (
+            <div
+              key={item.key}
+              className="max-w-full whitespace-pre-wrap break-words text-foreground/75"
+              data-testid="activity-ring-thinking"
+              dir="auto"
+            >
+              {item.text}
+            </div>
+          ) : (
+            <div
+              key={item.key}
+              className="flex h-5 min-w-0 items-center gap-2"
+              data-testid="activity-ring-tool"
+              data-current={item.current || undefined}
+            >
+              <span
+                className={`text-label ${
+                  item.current
+                    ? "text-warning motion-safe:animate-[rkPulse_1.2s_ease-in-out_infinite]"
+                    : "text-success"
+                }`}
+              >
+                {item.current ? "\u25f7" : "\u2713"}
+              </span>
+              <span className="min-w-0 flex-1 truncate" title={item.label}>
+                {item.label}
+              </span>
+            </div>
+          ),
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** A bot message whose only visible blocks are tool or thinking cards: slim lines, no bubble. */
 export function ToolOnlyNarration({
   blocks,
@@ -213,25 +282,67 @@ export function ToolOnlyNarration({
   blocks: readonly ThreadMessage["blocks"][number][];
   live: boolean;
 }) {
+  if (live) {
+    return (
+      <div className="flex max-w-full justify-start" dir="ltr" data-testid="activity-ring-line">
+        <div className="max-w-full min-w-0 ps-1">
+          <ActivityRing blocks={blocks} live />
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="space-y-1">
       {blocks.map((block, i) =>
         block.kind === "steps" ? (
           <StandaloneToolActivity
             key={i}
-            live={live}
+            live={false}
             steps={block.steps}
             stepCount={toolStepCount(block.steps)}
             durationMs={block.durationMs}
           />
         ) : block.kind === "thinking" ? (
-          <StandaloneThinkingActivity
-            key={i}
-            text={block.text}
-            live={live && i === blocks.length - 1}
-          />
+          <StandaloneThinkingActivity key={i} text={block.text} live={false} />
         ) : null,
       )}
     </div>
   );
+}
+
+/**
+ * Live narration that has started a reply: one five-line ring for each run of thinking
+ * and tools, with written text left in place between them.
+ */
+export function LiveNarration({
+  blocks,
+  renderText,
+}: {
+  blocks: readonly ThreadMessage["blocks"][number][];
+  renderText: (
+    block: Extract<ThreadMessage["blocks"][number], { kind: "text" | "progress" }>,
+    index: number,
+  ) => ReactNode;
+}) {
+  const nodes: ReactNode[] = [];
+  let activity: ThreadMessage["blocks"][number][] = [];
+  let activityStart = 0;
+  const flush = () => {
+    if (activity.length === 0) return;
+    nodes.push(<ActivityRing key={`activity-${activityStart}`} blocks={activity} live />);
+    activity = [];
+  };
+  blocks.forEach((block, index) => {
+    if (block.kind === "thinking" || block.kind === "steps") {
+      if (activity.length === 0) activityStart = index;
+      activity.push(block);
+      return;
+    }
+    flush();
+    if (block.kind === "text" || block.kind === "progress") {
+      nodes.push(<Fragment key={`text-${index}`}>{renderText(block, index)}</Fragment>);
+    }
+  });
+  flush();
+  return <>{nodes}</>;
 }

@@ -34,7 +34,8 @@ import { CloudAgentCard } from "../../../components/messages/CloudAgentCard";
 import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCard";
 import { SubagentCard } from "../../../components/messages/SubagentCard";
 import {
-  LIVE_TOOL_STEP_WINDOW,
+  ActivityRing,
+  LiveNarration,
   StandaloneThinkingActivity,
   StandaloneToolActivity,
   ThinkingDisclosure,
@@ -364,38 +365,11 @@ export const MessageView = memo(function MessageView({
         <div className="relative w-fit max-w-full [@media(hover:none)]:w-full">
           <div className="flex w-fit max-w-full justify-start [@media(hover:none)]:w-full">
             <ChatBubble speaker="bot" className="space-y-2.5">
-              {visibleNarrationBlocks.map((block, i) => {
-                if (block.kind === "thinking") {
-                  return (
-                    <ThinkingDisclosure
-                      key={i}
-                      text={block.text}
-                      live={isLive && i === visibleNarrationBlocks.length - 1}
-                    />
-                  );
-                }
-                if (block.kind === "steps") {
-                  return (
-                    <ToolActivityDisclosure
-                      key={i}
-                      live={isLive}
-                      stepCount={toolStepCount(block.steps)}
-                      durationMs={block.durationMs}
-                    >
-                      <ToolSteps
-                        steps={block.steps}
-                        currentIndex={isLive ? block.steps.length - 1 : undefined}
-                        limit={isLive ? LIVE_TOOL_STEP_WINDOW : undefined}
-                      />
-                    </ToolActivityDisclosure>
-                  );
-                }
-                if (block.kind === "text" || block.kind === "progress") {
-                  return (
-                    <div
-                      key={i}
-                      data-quote-message-id={block.kind === "text" ? quoteMessageId : undefined}
-                    >
+              {isLive ? (
+                <LiveNarration
+                  blocks={visibleNarrationBlocks}
+                  renderText={(block) => (
+                    <div data-quote-message-id={block.kind === "text" ? quoteMessageId : undefined}>
                       <ChatMarkdown
                         streaming={block.kind === "progress"}
                         renderMention={renderMention}
@@ -404,10 +378,44 @@ export const MessageView = memo(function MessageView({
                         {block.text}
                       </ChatMarkdown>
                     </div>
-                  );
-                }
-                return null;
-              })}
+                  )}
+                />
+              ) : (
+                visibleNarrationBlocks.map((block, i) => {
+                  if (block.kind === "thinking") {
+                    return <ThinkingDisclosure key={i} text={block.text} live={false} />;
+                  }
+                  if (block.kind === "steps") {
+                    return (
+                      <ToolActivityDisclosure
+                        key={i}
+                        live={false}
+                        stepCount={toolStepCount(block.steps)}
+                        durationMs={block.durationMs}
+                      >
+                        <ToolSteps steps={block.steps} />
+                      </ToolActivityDisclosure>
+                    );
+                  }
+                  if (block.kind === "text" || block.kind === "progress") {
+                    return (
+                      <div
+                        key={i}
+                        data-quote-message-id={block.kind === "text" ? quoteMessageId : undefined}
+                      >
+                        <ChatMarkdown
+                          streaming={block.kind === "progress"}
+                          renderMention={renderMention}
+                          onOpenPage={openPage}
+                        >
+                          {block.text}
+                        </ChatMarkdown>
+                      </div>
+                    );
+                  }
+                  return null;
+                })
+              )}
             </ChatBubble>
           </div>
           {hoverActions}
@@ -427,16 +435,8 @@ export const MessageView = memo(function MessageView({
       >
         {blocks.map((block, i) => {
           if (block.kind === "thinking" && shouldRenderToolCard(block, showToolActivity)) {
-            const trailingOnlyActivity = blocks
-              .slice(i + 1)
-              .every((later) => later.kind === "progress" && later.activity === true);
-            return (
-              <StandaloneThinkingActivity
-                key={i}
-                text={block.text}
-                live={isLive && trailingOnlyActivity}
-              />
-            );
+            if (isLive) return <ActivityRing key={i} blocks={[block]} live />;
+            return <StandaloneThinkingActivity key={i} text={block.text} live={false} />;
           }
           if (block.kind === "steps" && shouldRenderToolCard(block, showToolActivity)) {
             return (

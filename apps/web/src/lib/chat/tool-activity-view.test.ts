@@ -1,6 +1,7 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  activityRingItems,
   isToolOnlyNarration,
   messageHasVisibleBlocks,
   renderableMessageBlocks,
@@ -14,6 +15,46 @@ const thinkingBlock: MessageBlock = { kind: "thinking", text: "Comparing the two
 const textBlock: MessageBlock = { kind: "text", text: "Here you go." };
 const liveActivity: MessageBlock = { kind: "progress", text: "Using shell", activity: true };
 const narration: MessageBlock = { kind: "progress", text: "Let me check that." };
+
+describe("activity ring", () => {
+  it("keeps a long thinking sentence to the recent tail", () => {
+    const text = Array.from({ length: 200 }, (_, index) => `w${index}`).join(" ");
+    const [item] = activityRingItems([{ kind: "thinking", text }], true);
+    expect(item).toMatchObject({ kind: "thinking" });
+    if (item?.kind !== "thinking") return;
+    expect(item.text).toContain("w199");
+    expect(item.text).not.toContain("w0 ");
+    expect(item.text.length).toBeLessThan(text.length);
+  });
+
+  it("rotates earlier tool steps out of a five-line window", () => {
+    const steps = Array.from({ length: 8 }, (_, index) => ({
+      label: `step-${index}`,
+      count: 1,
+    }));
+    const items = activityRingItems(
+      [
+        { kind: "steps", steps },
+        { kind: "thinking", text: "tail thought" },
+      ],
+      true,
+    );
+    expect(items.some((item) => item.kind === "tool" && item.label === "step-0")).toBe(false);
+    expect(items.at(-1)).toMatchObject({ kind: "thinking", text: "tail thought" });
+    expect(items.filter((item) => item.kind === "tool")).toHaveLength(5);
+  });
+
+  it("marks only the latest tool current while the run is live", () => {
+    const items = activityRingItems(
+      [{ kind: "steps", steps: [{ label: "Shell", count: 2 }] }],
+      true,
+    );
+    expect(items).toEqual([{ kind: "tool", label: "Shell \u00d72", current: true, key: "s-0-0" }]);
+    expect(
+      activityRingItems([{ kind: "steps", steps: [{ label: "Shell", count: 1 }] }], false)[0],
+    ).toMatchObject({ current: false });
+  });
+});
 
 describe("tool step count", () => {
   it("sums each row's count", () => {

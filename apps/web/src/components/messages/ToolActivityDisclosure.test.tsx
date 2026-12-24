@@ -215,13 +215,16 @@ describe("StandaloneToolActivity", () => {
 });
 
 describe("ToolOnlyNarration", () => {
-  it("renders a live tools-only message as an open slim line, not a bubble", () => {
+  it("renders a live tools-only message as a five-line ring, not a bubble", () => {
     const html = renderToStaticMarkup(
       <ToolOnlyNarration live blocks={[{ kind: "steps", steps: stepsOf(2) }]} />,
     );
-    expect(html).toContain('data-testid="tool-activity-line"');
-    expect(visibleText(html)).toContain("Working… 2 tools");
-    expect(html).toMatch(OPEN_TRIGGER);
+    expect(html).toContain('data-testid="activity-ring"');
+    expect(html).toContain('data-line-limit="5"');
+    expect(html).toContain("max-height:calc(5 * 1.25rem)");
+    expect(visibleText(html)).toContain("step-0");
+    expect(visibleText(html)).toContain("step-1");
+    expect(visibleText(html)).not.toContain("Working");
     expect(html).not.toContain("bg-muted");
   });
 
@@ -240,20 +243,24 @@ describe("ToolOnlyNarration", () => {
     expect(html).not.toMatch(OPEN_TRIGGER);
   });
 
-  it("renders live thinking rows collapsed alongside tool steps", () => {
+  it("keeps live thinking in the ring instead of one sentence per burst", () => {
+    const sentence = Array.from({ length: 150 }, (_, index) => `word${index}`).join(" ");
     const html = renderToStaticMarkup(
       <ToolOnlyNarration
         live
         blocks={[
-          { kind: "thinking", text: "First check the guides." },
+          { kind: "thinking", text: sentence },
           { kind: "steps", steps: stepsOf(1) },
           { kind: "thinking", text: "Now comparing drafts." },
         ]}
       />,
     );
-    expect(html.match(/data-testid="thinking-activity-line"/g)).toHaveLength(2);
-    expect(visibleText(html)).toContain("Thought");
-    expect(visibleText(html)).toContain("Thinking…");
+    expect(html).toContain('data-testid="activity-ring"');
+    expect(html).not.toContain("thinking-activity");
+    expect(visibleText(html)).toContain("Now comparing drafts.");
+    expect(visibleText(html)).toContain("word79");
+    expect(visibleText(html)).not.toContain("word0");
+    expect(visibleText(html)).not.toContain("Thought");
   });
 });
 
