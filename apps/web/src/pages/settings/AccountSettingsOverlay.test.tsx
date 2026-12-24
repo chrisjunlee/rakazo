@@ -144,6 +144,10 @@ import {
 } from "../../lib/composer/composer-enter-to-send-pref";
 import { botsSidebarDensityPreference } from "../../lib/preferences/bots-sidebar-density-pref";
 import { remoteImagesPreference } from "../../lib/preferences/remote-images-preference";
+import {
+  TITLE_BAR_COLOR_STORAGE_KEY,
+  titleBarColorPreference,
+} from "../../lib/preferences/title-bar-color";
 import { GeneralSettingsPanels } from "./AccountSettingsOverlay";
 
 afterEach(() => {
@@ -333,7 +337,7 @@ it("keeps the password form closed until asked and closes it after a change", as
       setValue(next!, "new-password-123");
       setValue(confirm!, "new-password-123");
     });
-    await act(async () => container.querySelector("form")?.requestSubmit());
+    await act(async () => passwordFields()[0]?.closest("form")?.requestSubmit());
 
     expect(authClient.changePassword).toHaveBeenCalledWith({
       currentPassword: "old-password",
@@ -653,6 +657,75 @@ it("keeps bot style available without a saved value and saves an explicit Origin
     expect((picker as HTMLButtonElement).disabled).toBe(true);
     await act(async () => saving.resolve());
     expect((picker as HTMLButtonElement).disabled).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("picks, enters a custom hex, and resets the title bar color from Settings", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const setValue = (input: HTMLInputElement, value: string) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  try {
+    await act(async () => {
+      root.render(<GeneralSettingsPanels name="Jamie" />);
+    });
+
+    const navy = container.querySelector<HTMLButtonElement>(
+      '[data-testid="title-bar-color-preset-navy"]',
+    );
+    const hex = container.querySelector<HTMLInputElement>('[data-testid="title-bar-color-hex"]');
+    const apply = container.querySelector<HTMLButtonElement>(
+      '[data-testid="title-bar-color-apply"]',
+    );
+    const reset = container.querySelector<HTMLButtonElement>(
+      '[data-testid="title-bar-color-reset"]',
+    );
+    if (!navy || !hex || !apply || !reset) throw new Error("Missing title bar color controls");
+
+    expect(reset.disabled).toBe(true);
+    expect(navy.getAttribute("aria-pressed")).toBe("false");
+
+    await act(async () => {
+      navy.click();
+    });
+    expect(titleBarColorPreference.get()).toBe("#1e3a5f");
+    expect(localStorage.getItem(TITLE_BAR_COLOR_STORAGE_KEY)).toBe("#1e3a5f");
+    expect(navy.getAttribute("aria-pressed")).toBe("true");
+    expect(hex.value).toBe("#1e3a5f");
+    expect(reset.disabled).toBe(false);
+
+    await act(async () => {
+      setValue(hex, "#abc");
+    });
+    expect(apply.disabled).toBe(false);
+    await act(async () => {
+      hex.closest("form")?.requestSubmit();
+    });
+    expect(titleBarColorPreference.get()).toBe("#aabbcc");
+    expect(localStorage.getItem(TITLE_BAR_COLOR_STORAGE_KEY)).toBe("#aabbcc");
+    expect(navy.getAttribute("aria-pressed")).toBe("false");
+    expect(hex.value).toBe("#aabbcc");
+
+    await act(async () => {
+      reset.click();
+    });
+    expect(titleBarColorPreference.get()).toBeNull();
+    expect(localStorage.getItem(TITLE_BAR_COLOR_STORAGE_KEY)).toBeNull();
+    expect(hex.value).toBe("");
+    expect(reset.disabled).toBe(true);
   } finally {
     await act(async () => root.unmount());
     container.remove();

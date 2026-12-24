@@ -74,6 +74,7 @@ import { CustomAvatarsOption } from "../shell/bots/custom-avatars-option";
 import { AppearancePicker } from "./AppearancePicker";
 import { AppIconPicker } from "./AppIconPicker";
 import { ServerAdminRow } from "./ServerAdminRow";
+import { TitleBarColorPicker } from "./TitleBarColorPicker";
 
 export type SettingsGeneralProps = {
   email?: string | null;
@@ -319,6 +320,7 @@ export function GeneralSettingsPanels({
 
       <SettingsGroup title={<Trans>Preferences</Trans>}>
         <SettingsRow label={<Trans>Appearance</Trans>} control={<AppearancePicker />} />
+        <TitleBarColorPicker />
         {onBotAvatarSetChange ? (
           <SettingsRow
             label={<Trans>Bot style</Trans>}
