@@ -12,7 +12,16 @@
   document.documentElement.dataset.theme = theme;
   document.documentElement.style.colorScheme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", theme === "light" ? "#ffffff" : "#0a0a0a");
+  if (meta) {
+    let titleBar = null;
+    try {
+      const stored = localStorage.getItem("rakazo.titleBarColor");
+      if (stored && /^#[0-9a-f]{6}$/i.test(stored)) titleBar = stored.toLowerCase();
+    } catch {}
+    meta.setAttribute("content", titleBar || (theme === "light" ? "#ffffff" : "#0a0a0a"));
+  }
+  const overlay = typeof navigator === "object" ? navigator.windowControlsOverlay : undefined;
+  if (overlay && overlay.visible) document.documentElement.dataset.titleBar = "wco";
   // macOS draws regular text at 420 (see --font-weight-normal); iPads report a Mac platform too.
   const nav = typeof navigator === "object" ? navigator : undefined;
   if (nav && /^Mac/.test(nav.platform || "") && !(nav.maxTouchPoints > 1)) {

@@ -24,6 +24,8 @@ export function webManifest(icon: AppIcon = DEFAULT_APP_ICON) {
     start_url: "/",
     scope: "/",
     display: "standalone",
+    // The app paints its own title bar (and colors it) in the strip the page is given.
+    display_override: ["window-controls-overlay"],
     background_color: webDarkTokens.background,
     theme_color: webDarkTokens.background,
     // The icons are full-bleed, so the same art also works under a launcher mask.

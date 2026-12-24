@@ -14,7 +14,7 @@ describe("ui-appearance", () => {
   it("writes data-theme and color-scheme on the root", () => {
     const root = {
       dataset: {} as DOMStringMap,
-      style: { colorScheme: "" },
+      style: { colorScheme: "", setProperty: () => undefined, removeProperty: () => undefined },
     };
     applyResolvedAppearance("light", root as unknown as HTMLElement);
     expect(root.dataset.theme).toBe("light");

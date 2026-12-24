@@ -7,6 +7,7 @@ import {
   webTokensForAppearance,
 } from "@rakazo/ui-tokens";
 import { createStoredPreference } from "./stored-preference";
+import { applyTitleBarColor, titleBarColorPreference } from "./title-bar-color";
 
 export type { AppearancePreference, ResolvedAppearance };
 
@@ -35,12 +36,17 @@ export function applyResolvedAppearance(
   if (!root) return;
   root.dataset.theme = appearance;
   root.style.colorScheme = appearance;
+  applyTitleBarColor(undefined, root);
   if (typeof document === "undefined") return;
   const meta = document.querySelector(THEME_COLOR_META);
   if (meta) {
-    // The applied background, so an instance theme's color reaches the browser chrome too.
+    // A chosen title bar color wins; otherwise the applied background, so an instance theme's
+    // color reaches the browser chrome too.
     const applied = getComputedStyle(root).getPropertyValue("--background").trim();
-    meta.setAttribute("content", applied || webTokensForAppearance(appearance).background);
+    meta.setAttribute(
+      "content",
+      titleBarColorPreference.get() ?? (applied || webTokensForAppearance(appearance).background),
+    );
   }
 }
 
@@ -60,6 +66,9 @@ export function applyUiAppearance(
   syncDesktopAppearance(preference);
   return resolved;
 }
+
+// The title bar color layers on top of the appearance: it re-mirrors theme-color, never data-theme.
+titleBarColorPreference.subscribe(() => applyUiAppearance());
 
 /** Keep `data-theme` in sync when the OS scheme changes and preference is System. */
 export function watchSystemAppearance(

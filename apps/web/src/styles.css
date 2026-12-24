@@ -121,6 +121,26 @@ body,
   -webkit-app-region: no-drag;
 }
 
+/* The installed app's title bar sits in the strip the window controls overlay leaves to the page
+   (env() is 0 everywhere else). Its color is the user's choice, or the resolved background. */
+.rk-title-bar {
+  position: fixed;
+  left: env(titlebar-area-x, 0px);
+  top: env(titlebar-area-y, 0px);
+  width: env(titlebar-area-width, 100%);
+  height: env(titlebar-area-height, 0px);
+  background: var(--title-bar-color, var(--background));
+}
+
+/* Keep the app out from under that strip. */
+html[data-title-bar] #root {
+  padding-top: calc(
+    env(safe-area-inset-top) +
+    env(titlebar-area-y, 0px) +
+    env(titlebar-area-height, 0px)
+  );
+}
+
 @keyframes rkPulse {
   0%,
   100% {

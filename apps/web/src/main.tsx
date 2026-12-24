@@ -9,6 +9,7 @@ import { BrowserRouter, useLocation } from "react-router-dom";
 import { App } from "./App";
 import { DesktopUpdatesProvider } from "./components/DesktopUpdates";
 import { I18nBootstrap } from "./components/I18nBootstrap";
+import { TitleBar } from "./components/TitleBar";
 import { captureReferral } from "./lib/billing/referral";
 import { webLogoAvatarActivity } from "./lib/bots/logo-avatar-activity";
 import { voiceWorkInProgress } from "./lib/calls/call-activity";
@@ -71,6 +72,7 @@ createRoot(document.getElementById("root")!, { onCaughtError: reportCaughtReactE
     <PerformanceProbe />
     <AppearanceSync />
     <I18nBootstrap>
+      <TitleBar />
       {/* Router state updates must not be transitions: under sustained urgent
           updates (SSE churn while a run streams) a pending navigation is
           preempted indefinitely — useSearchParams/useParams then keep serving

@@ -51,6 +51,7 @@ describe("PWA build", () => {
       scope: "/",
       start_url: "/",
       display: "standalone",
+      display_override: ["window-controls-overlay"],
       background_color: webDarkTokens.background,
       theme_color: webDarkTokens.background,
     });
