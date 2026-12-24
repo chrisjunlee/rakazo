@@ -26,7 +26,7 @@ import {
   shippedBotAvatarShapePath,
 } from "@rakazo/core";
 import type { ComponentProps, CSSProperties } from "react";
-import { lazy, memo, Suspense, useLayoutEffect, useMemo, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useBotAvatarActivity } from "./bot-avatar-activity.js";
 import { useAvatarGaze } from "./hooks/use-avatar-gaze.js";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
@@ -117,7 +117,10 @@ export const BotAvatar = memo(function BotAvatar({
 
   const portrait = isIllustratedSet(avatarSet) && parseBotAvatarValue(color).kind === "color";
   const moving = portrait && size >= 32;
-  const { ref, visible, reducedMotion } = useAvatarMotionVisibility<HTMLDivElement>(moving);
+  const showingPhoto = !portrait && Boolean(imageUrl && imageUrl !== failedImage);
+  const { ref, visible, reducedMotion } = useAvatarMotionVisibility<HTMLDivElement>(
+    moving || showingPhoto,
+  );
   if (portrait || (imageUrl && imageUrl !== failedImage)) {
     return (
       <div
@@ -138,10 +141,9 @@ export const BotAvatar = memo(function BotAvatar({
           </Suspense>
         ) : (
           <div className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
-            <img
-              src={imageUrl}
-              alt=""
-              className="h-full w-full object-cover"
+            <AvatarPhotoImage
+              src={imageUrl!}
+              reducedMotion={reducedMotion}
               onError={() => setFailedImage(imageUrl)}
             />
           </div>
@@ -213,6 +215,56 @@ export const BotAvatar = memo(function BotAvatar({
     />
   );
 });
+
+function AvatarPhotoImage({
+  src,
+  reducedMotion,
+  onError,
+}: {
+  src: string;
+  reducedMotion: boolean;
+  onError: () => void;
+}) {
+  const [stillFrame, setStillFrame] = useState<string>();
+  const lastSrcRef = useRef(src);
+
+  useEffect(() => {
+    if (lastSrcRef.current !== src) {
+      lastSrcRef.current = src;
+      setStillFrame(undefined);
+    }
+    if (!reducedMotion) return;
+    let active = true;
+    const img = new Image();
+    img.onload = () => {
+      if (!active || img.naturalWidth <= 0 || img.naturalHeight <= 0) return;
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0);
+        setStillFrame(canvas.toDataURL("image/png"));
+      } catch {
+        // Leave original image if canvas capture is unavailable.
+      }
+    };
+    img.src = src;
+    return () => {
+      active = false;
+    };
+  }, [src, reducedMotion]);
+
+  return (
+    <img
+      src={reducedMotion && stillFrame ? stillFrame : src}
+      alt=""
+      className="h-full w-full object-cover"
+      onError={onError}
+    />
+  );
+}
 
 /** Only live Rakazo consumers subscribe to public activity updates. */
 function LiveLogoAvatar({

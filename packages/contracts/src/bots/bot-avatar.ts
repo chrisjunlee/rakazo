@@ -104,16 +104,21 @@ export const BOT_COLORS: readonly string[] = BOT_COLOR_LIST.map((color) => color
 export const BOT_AVATAR_SHAPE_COUNT = 8;
 
 /**
- * 256x256 webp data URLs from Avatar Studio stay well under this. Cap writes so
- * a pasted raw photo cannot bloat every bot list payload.
+ * Static 256x256 and animated 128-192px webp data URLs from Avatar Studio fit
+ * well under this. Cap writes so a raw photo or long animation cannot bloat
+ * stored rows; roster lists rewrite stored photos to `/api/v1/bot-avatars/...`.
  */
-export const BOT_AVATAR_VALUE_MAX_LENGTH = 200_000;
+export const BOT_AVATAR_VALUE_MAX_LENGTH = 512_000;
+
+/** Max raw bytes accepted for server-side avatar encoding (e.g. animated GIF/WebP). */
+export const BOT_AVATAR_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
 
 const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 const SHAPE_SUFFIX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})::shape_\d+$/;
 const DATA_IMAGE = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 export const BOT_AVATAR_FILE_PATH = "/api/v1/bot-avatars";
+export const BOT_AVATAR_ENCODE_PATH = `${BOT_AVATAR_FILE_PATH}/encode`;
 const AVATAR_FILE_URL = new RegExp(`^${BOT_AVATAR_FILE_PATH}/[\\w-]+/[\\w-]+/[a-f0-9]{32}$`);
 
 /** In place of the version: any bot's picture, drawn ones too, small and for a watch's black page. */

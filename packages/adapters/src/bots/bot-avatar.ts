@@ -1,6 +1,7 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
+  BOT_AVATAR_UPLOAD_MAX_BYTES,
   BOT_AVATAR_VALUE_MAX_LENGTH,
   isAttachmentImageMimeType,
   isBotAvatarValue,
@@ -9,6 +10,22 @@ import { artifactVisibilityFilters } from "@rakazo/db";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 
 export const BOT_AVATAR_ENCODE_SIZE = 256;
+const MAX_AVATAR_INPUT_DIMENSION = 2048;
+const MAX_AVATAR_ANIMATED_FRAMES = 90;
+const MAX_AVATAR_INPUT_PIXELS = 25_000_000;
+const ANIMATED_ENCODE_LADDER = [
+  { size: 192, quality: 75 },
+  { size: 160, quality: 65 },
+  { size: 128, quality: 55 },
+  { size: 128, quality: 40 },
+] as const;
+
+export class BotAvatarEncodeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BotAvatarEncodeError";
+  }
+}
 
 export function attachedImageArtifactIds(blocks: MessageBlock[] | undefined): string[] {
   if (!blocks?.length) return [];
@@ -18,21 +35,91 @@ export function attachedImageArtifactIds(blocks: MessageBlock[] | undefined): st
 }
 
 export async function encodeBotAvatarImage(bytes: Uint8Array): Promise<string> {
+  if (bytes.byteLength === 0) {
+    throw new BotAvatarEncodeError("Empty image upload.");
+  }
+  if (bytes.byteLength > BOT_AVATAR_UPLOAD_MAX_BYTES) {
+    throw new BotAvatarEncodeError("Avatar file is too large (max 5 MB).");
+  }
   // sharp is a native addon; load it only when an image is processed.
   const { default: sharp } = await import("sharp");
-  const webp = await sharp(bytes)
-    .rotate()
-    .resize(BOT_AVATAR_ENCODE_SIZE, BOT_AVATAR_ENCODE_SIZE, {
-      fit: "cover",
-      position: "centre",
-    })
-    .webp({ quality: 90 })
-    .toBuffer();
-  const dataUrl = `data:image/webp;base64,${webp.toString("base64")}`;
-  if (dataUrl.length > BOT_AVATAR_VALUE_MAX_LENGTH) {
-    throw new Error("Avatar image is too large");
+  let meta: Awaited<ReturnType<ReturnType<typeof sharp>["metadata"]>>;
+  try {
+    meta = await sharp(bytes, {
+      animated: false,
+      limitInputPixels: MAX_AVATAR_INPUT_PIXELS,
+    }).metadata();
+  } catch {
+    throw new BotAvatarEncodeError("Could not read that image.");
   }
-  return dataUrl;
+
+  const width = meta.width ?? 0;
+  const height = meta.height ?? 0;
+  if (width <= 0 || height <= 0) {
+    throw new BotAvatarEncodeError("Could not read that image.");
+  }
+  if (width > MAX_AVATAR_INPUT_DIMENSION || height > MAX_AVATAR_INPUT_DIMENSION) {
+    throw new BotAvatarEncodeError("Image dimensions are too large.");
+  }
+
+  const pages = meta.pages ?? 1;
+  const isAnimated = pages > 1 && (meta.format === "gif" || meta.format === "webp");
+
+  if (!isAnimated) {
+    let webp: Buffer;
+    try {
+      webp = await sharp(bytes, { limitInputPixels: MAX_AVATAR_INPUT_PIXELS })
+        .rotate()
+        .resize(BOT_AVATAR_ENCODE_SIZE, BOT_AVATAR_ENCODE_SIZE, {
+          fit: "cover",
+          position: "centre",
+        })
+        .webp({ quality: 90 })
+        .toBuffer();
+    } catch {
+      throw new BotAvatarEncodeError("Could not read that image.");
+    }
+    const dataUrl = `data:image/webp;base64,${webp.toString("base64")}`;
+    if (dataUrl.length > BOT_AVATAR_VALUE_MAX_LENGTH) {
+      throw new BotAvatarEncodeError("Avatar image is too large.");
+    }
+    return dataUrl;
+  }
+
+  let frameLimit = Math.min(pages, MAX_AVATAR_ANIMATED_FRAMES);
+  if (width * height * frameLimit > MAX_AVATAR_INPUT_PIXELS) {
+    frameLimit = Math.max(2, Math.floor(MAX_AVATAR_INPUT_PIXELS / (width * height)));
+  }
+
+  for (const step of ANIMATED_ENCODE_LADDER) {
+    let webp: Buffer;
+    try {
+      webp = await sharp(bytes, {
+        animated: true,
+        pages: frameLimit,
+        limitInputPixels: MAX_AVATAR_INPUT_PIXELS,
+      })
+        .resize(step.size, step.size, {
+          fit: "cover",
+          position: "centre",
+        })
+        .webp({
+          quality: step.quality,
+          effort: 4,
+          smartSubsample: true,
+          loop: meta.loop ?? 0,
+        })
+        .toBuffer();
+    } catch {
+      throw new BotAvatarEncodeError("Could not encode that animation.");
+    }
+    const dataUrl = `data:image/webp;base64,${webp.toString("base64")}`;
+    if (dataUrl.length <= BOT_AVATAR_VALUE_MAX_LENGTH) {
+      return dataUrl;
+    }
+  }
+
+  throw new BotAvatarEncodeError("That animation is too long or complex. Try a shorter clip.");
 }
 
 export async function resolveUpdateBotAvatar(input: {

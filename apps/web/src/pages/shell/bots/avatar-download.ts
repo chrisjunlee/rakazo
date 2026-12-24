@@ -82,7 +82,20 @@ export function downloadAvatarFromElement(root: HTMLElement | null, name?: strin
       rasterizeToPng(img.src, `${base}.png`, () => downloadArtifactUrl(`${base}.svg`, img.src));
       return true;
     }
-    downloadArtifactUrl(`${base}.${rasterExtension(img.src)}`, img.src);
+    if (img.src.startsWith("data:")) {
+      downloadArtifactUrl(`${base}.${rasterExtension(img.src)}`, img.src);
+      return true;
+    }
+    void fetch(img.src)
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const mime = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+        const ext = (mime && MIME_EXTENSIONS[mime]) || "webp";
+        downloadBlob(`${base}.${ext}`, await response.blob());
+      })
+      .catch(() => {
+        downloadArtifactUrl(`${base}.png`, img.src);
+      });
     return true;
   }
   const svg = root.querySelector<SVGSVGElement>("svg");

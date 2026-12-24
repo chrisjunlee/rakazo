@@ -129,6 +129,35 @@ it("uses a saved profile picture, with no external avatar fetch", async () => {
   ).toMatch(/^data:image\/svg\+xml,/);
 });
 
+it("extracts a static JPEG thumbnail from an animated WebP avatar", async () => {
+  const { default: sharp } = await import("sharp");
+  const size = 48;
+  const channels = 4;
+  const raw = Buffer.alloc(size * size * 2 * channels);
+  for (let i = 0; i < size * size; i += 1) {
+    // Frame 0: red
+    raw[i * 4] = 255;
+    raw[i * 4 + 3] = 255;
+    // Frame 1: blue
+    const offset = size * size * 4 + i * 4;
+    raw[offset + 2] = 255;
+    raw[offset + 3] = 255;
+  }
+  const animatedWebp = await sharp(raw, {
+    raw: { width: size, height: size * 2, channels, pageHeight: size },
+  })
+    .webp({ delay: [100, 100], loop: 0 })
+    .toBuffer();
+  const color = `data:image/webp;base64,${animatedWebp.toString("base64")}`;
+  const identity = await notificationIdentity({ id: "bot-anim", name: "Mover", color });
+  expect(identity.avatar).toBeDefined();
+  expect(identity.avatar!.length).toBeLessThanOrEqual(1400);
+  const bytes = Buffer.from(identity.avatar!, "base64");
+  const meta = await sharp(bytes).metadata();
+  expect(meta.format).toBe("jpeg");
+  expect(meta.pages ?? 1).toBe(1);
+});
+
 it("shares one render per avatar and does not retry a broken one", async () => {
   const color = "data:image/png;base64,bm90IGFuIGltYWdl";
   const bot = { id: "broken", name: "Marketing", color };

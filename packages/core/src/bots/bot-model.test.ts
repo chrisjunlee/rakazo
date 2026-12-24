@@ -96,6 +96,33 @@ describe("botModelState", () => {
     expect(state.thinkingLevels).toEqual(["off", "low", "high"]);
   });
 
+  it("always lists off for custom openai-compatible reasoning models", () => {
+    const state = botModelState({
+      credentials: [
+        {
+          id: "cred-custom",
+          provider: "openai-compatible",
+          label: "Local",
+          modelId: "local-qwen",
+          modelSettings: { "local-qwen": { reasoning: true, thinkingLevel: "medium" } },
+        },
+      ] as unknown as ModelCredential[],
+      catalog: [],
+      me: null,
+      modelKey: "openai-compatible@cred-custom::local-qwen",
+    });
+    expect(state.defaultThinkingLevel).toBe("medium");
+    expect(state.thinkingLevels).toEqual([
+      "off",
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+    ]);
+  });
+
   it("lists the Space default's model for a pinned bot even when no connection offers it", () => {
     const state = botModelState({
       credentials,

@@ -28,7 +28,7 @@ import {
 } from "@rakazo/ui-web";
 import { BotShapePreview } from "@rakazo/ui-web/components/ui/bot-shape-preview";
 import { Button } from "@rakazo/ui-web/components/ui/button";
-import { Check, Pencil, Sparkles, Upload, X } from "lucide-react";
+import { Check, Loader2, Pencil, Sparkles, Upload, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { AvatarDownloadMenu } from "./avatar-download-menu";
@@ -228,13 +228,19 @@ export function AvatarStudioPopover({
   const [open, setDialogOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"bot" | "upload">("bot");
   const [dragOver, setDragOver] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [upload] = useState(createAvatarUpload);
   useEffect(() => upload.cancel, [upload]);
 
   function setOpen(next: boolean) {
-    if (!next) upload.cancel();
+    if (!next) {
+      upload.cancel();
+      setUploading(false);
+      setUploadError(null);
+    }
     setDialogOpen(next);
   }
 
@@ -245,14 +251,22 @@ export function AvatarStudioPopover({
 
   function restoreDefaultAvatar() {
     upload.cancel();
+    setUploading(false);
+    setUploadError(null);
     const next = defaultBotAvatarValue(value);
     if (next !== value) onChange(next);
   }
 
   function processImageFile(file: File) {
-    upload.processImageFile(file, (image) => {
-      onChange(image);
-      setOpen(false);
+    setUploadError(null);
+    upload.processImageFile(file, {
+      onStart: () => setUploading(true),
+      onSuccess: (image) => {
+        onChange(image);
+        setOpen(false);
+      },
+      onError: (message) => setUploadError(message),
+      onFinally: () => setUploading(false),
     });
   }
 
@@ -342,6 +356,8 @@ export function AvatarStudioPopover({
             value={activeTab}
             onValueChange={(next) => {
               upload.cancel();
+              setUploading(false);
+              setUploadError(null);
               setActiveTab(next as "bot" | "upload");
             }}
             className="gap-4"
@@ -380,6 +396,7 @@ export function AvatarStudioPopover({
             <TabsContent value="upload">
               <button
                 type="button"
+                disabled={uploading}
                 aria-label={t`Image upload area`}
                 onDragOver={(event) => {
                   event.preventDefault();
@@ -389,7 +406,7 @@ export function AvatarStudioPopover({
                 onDrop={handleDrop}
                 onPaste={handlePaste}
                 onClick={() => fileInputRef.current?.click()}
-                className={`flex w-full flex-col items-center justify-center rounded-xl border border-dashed p-6 text-center transition-colors ${
+                className={`flex w-full flex-col items-center justify-center rounded-xl border border-dashed p-6 text-center transition-colors disabled:opacity-60 ${
                   dragOver
                     ? "border-primary bg-primary/10"
                     : "border-border bg-muted hover:border-foreground/30"
@@ -399,22 +416,37 @@ export function AvatarStudioPopover({
                   ref={fileInputRef}
                   type="file"
                   accept="image/*"
+                  disabled={uploading}
                   className="hidden"
                   onChange={(event) => {
                     const file = event.target.files?.[0];
+                    event.target.value = "";
                     if (file) processImageFile(file);
                   }}
                 />
                 <div className="mb-2 grid size-10 place-items-center rounded-full bg-secondary text-muted-foreground">
-                  <Upload size={18} strokeWidth={1.8} />
+                  {uploading ? (
+                    <Loader2 size={18} strokeWidth={1.8} className="animate-spin" />
+                  ) : (
+                    <Upload size={18} strokeWidth={1.8} />
+                  )}
                 </div>
                 <p className="text-body-sm font-medium text-muted-foreground">
-                  <Trans>Drag, drop, or paste an image</Trans>
+                  {uploading ? (
+                    <Trans>Optimizing image…</Trans>
+                  ) : (
+                    <Trans>Drag, drop, or paste an image or GIF</Trans>
+                  )}
                 </p>
                 <span className="mt-3 rounded-lg bg-secondary px-3 py-1.5 text-label font-medium text-foreground">
                   <Trans>Choose file</Trans>
                 </span>
               </button>
+              {uploadError ? (
+                <p role="alert" className="mt-2 text-center text-caption text-destructive">
+                  {uploadError}
+                </p>
+              ) : null}
             </TabsContent>
           </Tabs>
 

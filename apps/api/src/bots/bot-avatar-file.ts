@@ -1,7 +1,13 @@
 import { createHash } from "node:crypto";
-import { notificationIdentity } from "@rakazo/adapters";
 import {
+  BotAvatarEncodeError,
+  encodeBotAvatarImage,
+  notificationIdentity,
+} from "@rakazo/adapters";
+import {
+  BOT_AVATAR_ENCODE_PATH,
   BOT_AVATAR_FILE_PATH,
+  BOT_AVATAR_UPLOAD_MAX_BYTES,
   botAvatarFileUrl,
   isBotAvatarValue,
   SMALL_BOT_AVATAR,
@@ -10,6 +16,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { isSpaceOwner, runAsTenant, visibleBotWhere } from "@rakazo/db";
 import type { Hono } from "hono";
 import { matchesIfNoneMatch } from "../http/conditional-request.js";
+import { requestBodyLimit } from "../http/request-body-limit.js";
 
 function avatarVersion(color: string): string {
   return createHash("sha256").update(color).digest("hex").slice(0, 32);
@@ -82,6 +89,33 @@ export function mountBotAvatarFiles(
   prisma: PrismaClient,
   userForRequest: (request: Request) => Promise<string | undefined>,
 ) {
+  app.post(
+    BOT_AVATAR_ENCODE_PATH,
+    requestBodyLimit(BOT_AVATAR_UPLOAD_MAX_BYTES, "Avatar file is too large (max 5 MB)."),
+    async (c) => {
+      const userId = await userForRequest(c.req.raw);
+      if (!userId) {
+        return c.body(null, 401, {
+          "cache-control": "no-store",
+          "www-authenticate": 'Bearer realm="rakazo"',
+        });
+      }
+      const bytes = new Uint8Array(await c.req.arrayBuffer());
+      if (bytes.byteLength === 0) {
+        return c.json({ error: "Empty image upload." }, 400, { "cache-control": "no-store" });
+      }
+      try {
+        const dataUrl = await encodeBotAvatarImage(bytes);
+        return c.json({ dataUrl }, 200, { "cache-control": "no-store" });
+      } catch (error) {
+        if (error instanceof BotAvatarEncodeError) {
+          return c.json({ error: error.message }, 400, { "cache-control": "no-store" });
+        }
+        throw error;
+      }
+    },
+  );
+
   app.get(`${BOT_AVATAR_FILE_PATH}/:spaceId/:botId/:version`, async (c) => {
     const { spaceId, botId, version } = c.req.param();
     const userId = await userForRequest(c.req.raw);

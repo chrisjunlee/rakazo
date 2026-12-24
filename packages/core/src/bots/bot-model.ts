@@ -211,9 +211,13 @@ export function botModelState({
     (level) => level !== "off",
   );
   const defaultThinkingLevel = modelDefaultThinkingLevel(credential, modelId, onLevels);
-  // Off is listed only when it is the model's default, so the level in use can always be picked.
+  // Custom (OpenAI-compatible) models always offer Off; other models list Off only when it is
+  // the model's default, so the level in use can always be picked.
   const thinkingLevels: ThinkingLevel[] =
-    onLevels.length && defaultThinkingLevel === "off" ? ["off", ...onLevels] : onLevels;
+    onLevels.length &&
+    (defaultThinkingLevel === "off" || credential?.provider === OPENAI_COMPATIBLE_PROVIDER_ID)
+      ? ["off", ...onLevels]
+      : onLevels;
 
   const selectedRow = connected.find((choice) => choice.key === selectedRowKey);
   const pinnedRowKey =
