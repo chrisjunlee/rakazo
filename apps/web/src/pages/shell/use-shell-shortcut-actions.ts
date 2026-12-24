@@ -156,6 +156,9 @@ export function useShellShortcutActions({
         case "integrations":
           setOverlay({ kind: "integrations" });
           return true;
+        case "settings":
+          setOverlay({ kind: "settings", section: "general", spaceId: null });
+          return true;
         case "chat-panel":
           // A form in the side panel (a new group, an import) keeps its unsaved input.
           if (panel && !chatPanelOpen) return false;

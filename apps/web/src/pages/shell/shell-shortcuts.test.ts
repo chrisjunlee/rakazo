@@ -123,6 +123,24 @@ describe("shellShortcut", () => {
     expect(shellShortcut(keyEvent({ key: "m", metaKey: true }), macApp)).toBeNull();
   });
 
+  it("opens settings with Cmd+. on Apple keyboards and Ctrl+. elsewhere", () => {
+    for (const [host, primary] of [
+      [macBrowser, "metaKey"],
+      [macApp, "metaKey"],
+      [windowsBrowser, "ctrlKey"],
+      [windowsApp, "ctrlKey"],
+    ] as const) {
+      expect(shellShortcut(keyEvent({ key: ".", [primary]: true }), host)).toEqual({
+        type: "settings",
+      });
+    }
+    expect(shellShortcut(keyEvent({ key: ".", ctrlKey: true }), macBrowser)).toBeNull();
+    expect(shellShortcut(keyEvent({ key: ".", metaKey: true }), windowsBrowser)).toBeNull();
+    expect(
+      shellShortcut(keyEvent({ key: ".", metaKey: true, shiftKey: true }), macBrowser),
+    ).toBeNull();
+  });
+
   it("connects apps with Cmd/Ctrl+Shift+A only in the desktop app, since Chrome keeps it for tab search", () => {
     expect(shellShortcut(keyEvent({ key: "A", metaKey: true, shiftKey: true }), macApp)).toEqual({
       type: "integrations",

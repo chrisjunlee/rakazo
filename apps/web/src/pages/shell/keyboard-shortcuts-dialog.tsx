@@ -64,7 +64,15 @@ export function KeyboardShortcutsDialog({
             ["Alt", "→"],
           ],
     },
-    host.desktop && { label: t`Settings`, keys: [[mod, ","]] },
+    {
+      label: t`Settings`,
+      keys: host.desktop
+        ? [
+            [mod, ","],
+            [mod, "."],
+          ]
+        : [[mod, "."]],
+    },
     { label: t`Keyboard shortcuts`, keys: [[mod, "/"]] },
   ];
   return (

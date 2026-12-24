@@ -11,6 +11,7 @@ export type ShellShortcut =
   | { type: "quote-selection" }
   | { type: "model-picker" }
   | { type: "thinking-level" }
+  | { type: "settings" }
   | { type: "bot"; index: number };
 
 /**
@@ -133,6 +134,7 @@ export function shellShortcut(event: KeyboardEvent, host: ShortcutHost): ShellSh
   if (primary && !event.altKey && !event.shiftKey) {
     if (key === "b") return { type: "toggle-sidebar" };
     if (key === "i") return { type: "focus-composer" };
+    if (key === ".") return { type: "settings" };
     if (host.desktop && key === "f") return { type: "find" };
     if (host.desktop && /^[1-9]$/.test(key)) return { type: "bot", index: Number(key) - 1 };
     if (host.desktop && host.apple && (key === "[" || key === "]")) {
