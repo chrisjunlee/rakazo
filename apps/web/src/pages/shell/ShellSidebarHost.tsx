@@ -121,6 +121,8 @@ export function ShellSidebarHost({
     setDraggedSection: RosterProps["setDraggedSection"];
     canDropSectionOn: RosterProps["canDropSectionOn"];
     dropSectionOn: RosterProps["dropSectionOn"];
+    canReorderSection: RosterProps["canReorderSection"];
+    reorderSection: RosterProps["reorderSection"];
   };
   openSpaceChat: RosterProps["openSpaceChat"];
   openSpaceSettings: RosterProps["openSpaceSettings"];
@@ -216,6 +218,8 @@ export function ShellSidebarHost({
           setDraggedSection={rosterDrop.setDraggedSection}
           canDropSectionOn={rosterDrop.canDropSectionOn}
           dropSectionOn={rosterDrop.dropSectionOn}
+          canReorderSection={rosterDrop.canReorderSection}
+          reorderSection={rosterDrop.reorderSection}
           chatMenu={chatMenu}
           reorderRosterBot={reorderRosterBot}
           activeSnapshot={activeSnapshot}

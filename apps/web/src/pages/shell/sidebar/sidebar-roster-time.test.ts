@@ -1,6 +1,6 @@
 import { i18n } from "@lingui/core";
 import { expect, it } from "vitest";
-import { formatRosterTime } from "./sidebar-roster";
+import { formatRosterTime } from "./sidebar-roster-time";
 
 // Local-time dates so the assertions hold in every timezone.
 const now = new Date(2026, 11, 1, 9, 0); // Tuesday 1 Dec 2026, 09:00

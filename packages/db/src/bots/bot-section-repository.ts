@@ -200,6 +200,44 @@ export function createBotSectionRepos(
       return toBotSection(section);
     },
 
+    async reorderBotSections(
+      actor: Actor,
+      input: { parentId: string | null; sectionIds: string[] },
+    ): Promise<BotSection[]> {
+      return prisma.$transaction(async (tx) => {
+        await lockSpaceForContentCreation(tx, actor);
+        const siblings = await tx.botSection.findMany({
+          where: { spaceId: actor.spaceId, parentId: input.parentId },
+          orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+        });
+        const byId = new Map(siblings.map((item) => [item.id, item]));
+        const seen = new Set<string>();
+        const ordered: typeof siblings = [];
+        for (const id of input.sectionIds) {
+          const item = byId.get(id);
+          if (!item || seen.has(id)) continue;
+          seen.add(id);
+          ordered.push(item);
+        }
+        for (const item of siblings) {
+          if (!seen.has(item.id)) ordered.push(item);
+        }
+        for (const [index, item] of ordered.entries()) {
+          if (item.position !== index) {
+            await tx.botSection.update({
+              where: { id: item.id },
+              data: { position: index },
+            });
+          }
+        }
+        const all = await tx.botSection.findMany({
+          where: { spaceId: actor.spaceId },
+          orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+        });
+        return all.map(toBotSection);
+      });
+    },
+
     /**
      * Delete one of the space's sections; its bots and groups stay, unsectioned (FK SetNull),
      * and direct subsections are promoted to the deleted section's parent (or top-level).

@@ -107,7 +107,8 @@ export function displayIdentityResult(
     return bot(result);
   if (/^groups\/(list|listArchived)$/.test(procedure)) return list(group)(result);
   if (/^groups\/(get|create|update|duplicate)$/.test(procedure)) return group(result);
-  if (procedure === "botSections/list") return list(section)(result);
+  if (procedure === "botSections/list" || procedure === "botSections/reorder")
+    return list(section)(result);
   if (/^botSections\/(create|update)$/.test(procedure)) return section(result);
   if (procedure === "routines/list") return list(routine)(result);
   if (procedure === "routines/listForMentions")

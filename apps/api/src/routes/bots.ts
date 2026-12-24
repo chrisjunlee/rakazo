@@ -95,6 +95,7 @@ import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
 import { botDetailsRoutes } from "./bot-details.js";
+import { botSectionRoutes } from "./bot-section-routes.js";
 import { botTemplateRoutes } from "./bot-templates.js";
 import type { RouterContext } from "./context.js";
 import { computerContext, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
@@ -877,20 +878,7 @@ export function botsRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
     },
-    botSections: {
-      list: authed.botSections.list.handler(async ({ context }) =>
-        repos.listBotSections(context.actor),
-      ),
-      create: authed.botSections.create.handler(async ({ context, input }) =>
-        repos.createBotSection(context.actor, input),
-      ),
-      update: authed.botSections.update.handler(async ({ context, input }) =>
-        repos.updateBotSection(context.actor, input),
-      ),
-      remove: authed.botSections.remove.handler(async ({ context, input }) =>
-        repos.deleteBotSection(context.actor, input),
-      ),
-    },
+    botSections: botSectionRoutes(ctx),
     agentSecrets: {
       list: authed.agentSecrets.list.handler(async ({ context }) =>
         listAgentSecrets({ prisma: deps.prisma, secrets: deps.secrets }, context.actor),

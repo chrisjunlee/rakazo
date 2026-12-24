@@ -209,6 +209,14 @@ export const botsRpc = {
         }),
       )
       .output(BotSectionSchema),
+    reorder: oc
+      .input(
+        z.object({
+          parentId: Id.nullable(),
+          sectionIds: z.array(Id).min(1),
+        }),
+      )
+      .output(z.array(BotSectionSchema)),
     remove: oc.input(z.object({ sectionId: Id })).output(
       z.object({
         id: Id,

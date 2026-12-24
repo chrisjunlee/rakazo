@@ -10,14 +10,15 @@ import { BrowserRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { useShellNavigation } from "../use-shell-navigation";
-import { useRosterDrop, useSpaceRoster } from "./use-space-roster";
+import { reorderSectionIds, useRosterDrop, useSpaceRoster } from "./use-space-roster";
 
 const remoteReorder = vi.hoisted(() => vi.fn(async () => ({ ok: true as const })));
 const remoteSectionUpdate = vi.hoisted(() => vi.fn(async () => ({})));
+const remoteSectionReorder = vi.hoisted(() => vi.fn(async () => []));
 const rpcForSpaceMock = vi.hoisted(() =>
   vi.fn(() => ({
     bots: { reorder: remoteReorder, update: vi.fn(async () => ({})) },
-    botSections: { update: remoteSectionUpdate },
+    botSections: { update: remoteSectionUpdate, reorder: remoteSectionReorder },
     groups: { update: vi.fn(async () => ({})) },
   })),
 );
@@ -317,6 +318,104 @@ describe("cross-space roster reordering", () => {
       drop.dropSectionOn(null, "space-1");
     });
     expect(activeSectionUpdate).toHaveBeenCalledWith({ sectionId: "petri", parentId: null });
+
+    await act(async () => root.unmount());
+  });
+
+  it("reorders sibling sections via drag-and-drop and ignores no-ops or cross-parent drops", async () => {
+    expect(reorderSectionIds(["a", "b", "c"], "a", "b", "after")).toEqual(["b", "a", "c"]);
+    expect(reorderSectionIds(["a", "b", "c"], "c", "b", "before")).toEqual(["a", "c", "b"]);
+    expect(reorderSectionIds(["a", "b", "c"], "a", "c", "after")).toEqual(["b", "c", "a"]);
+    expect(reorderSectionIds(["a", "b", "c"], "a", "b", "before")).toBeNull();
+    expect(reorderSectionIds(["a", "b", "c"], "a", "a", "after")).toBeNull();
+
+    const activeSectionReorder = vi.fn(async () => []);
+    const rpc = {
+      bots: { reorder: vi.fn(async () => ({ ok: true as const })), list: vi.fn(async () => []) },
+      botSections: { update: vi.fn(async () => ({})), reorder: activeSectionReorder },
+      groups: { list: vi.fn(async () => []) },
+      spaces: {
+        list: vi.fn(async () => ({
+          current: { bots: [], groups: [], botSections: [] },
+          spaces: [],
+        })),
+      },
+    } as unknown as ReturnType<typeof createSpaceRpc>;
+
+    const botSections = [
+      {
+        id: "concierge",
+        name: "CONCIERGE",
+        parentId: null,
+        position: 0,
+        createdAt: "",
+        updatedAt: "",
+      },
+      { id: "interop", name: "INTEROP", parentId: null, position: 1, createdAt: "", updatedAt: "" },
+      { id: "lab", name: "LABORATORY", parentId: null, position: 2, createdAt: "", updatedAt: "" },
+      {
+        id: "petri",
+        name: "PT Petri dish",
+        parentId: "lab",
+        position: 0,
+        createdAt: "",
+        updatedAt: "",
+      },
+    ];
+    let drop!: ReturnType<typeof useRosterDrop>;
+
+    function Harness() {
+      const activeGroupId = useRef<string | undefined>(undefined);
+      drop = useRosterDrop({
+        rpc,
+        bots: [],
+        botSections,
+        spaces: [
+          {
+            id: "space-1",
+            name: "Personal",
+            botSections,
+            bots: [],
+            groups: [],
+            externalConversations: [],
+          },
+        ] as unknown as Space[],
+        openSpaceId: "space-1",
+        reorderRosterBot: vi.fn(),
+        refreshBots: async () => undefined,
+        refreshGroupThread: async () => ({}) as never,
+        activeGroupId,
+        setSendError: vi.fn(),
+      });
+      return null;
+    }
+
+    const root = createRoot(document.createElement("div"));
+    await act(async () => {
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <BrowserRouter>
+            <Harness />
+          </BrowserRouter>
+        </I18nProvider>,
+      );
+    });
+
+    await act(async () => {
+      drop.setDraggedSection({ id: "concierge", spaceId: "space-1", parentId: null });
+    });
+    expect(drop.canReorderSection("interop", "space-1", "before")).toBe(false);
+    expect(drop.canReorderSection("interop", "space-1", "after")).toBe(true);
+    expect(drop.canReorderSection("petri", "space-1", "before")).toBe(false);
+    expect(drop.canReorderSection("lab", "space-1", "after")).toBe(true);
+
+    await act(async () => {
+      drop.reorderSection("interop", "space-1", "after");
+    });
+    expect(activeSectionReorder).toHaveBeenCalledWith({
+      parentId: null,
+      sectionIds: ["interop", "concierge", "lab"],
+    });
 
     await act(async () => root.unmount());
   });

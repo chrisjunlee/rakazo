@@ -1,8 +1,7 @@
-import { i18n } from "@lingui/core";
-import { plural, t } from "@lingui/core/macro";
+import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, BotSection, Group, Me, Space, ThreadSnapshot } from "@rakazo/contracts";
-import { formatShortHistoryDate, inboxFilterPicker } from "@rakazo/core";
+import { inboxFilterPicker } from "@rakazo/core";
 import type { RosterDropAction, RosterDropTarget } from "@rakazo/core/bot-sections";
 import {
   BotAvatar,
@@ -29,6 +28,7 @@ import {
   Settings,
   Trash2,
 } from "lucide-react";
+import type { DragEvent } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { useChatPreload } from "../../../lib/chat/preload-chats";
 import {
@@ -46,11 +46,12 @@ import { useRedrawAtMidnight } from "../chat/use-redraw-at-midnight";
 import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { isBotVpnBroken } from "../use-computer-vpn";
+import { formatRosterTime } from "./sidebar-roster-time";
 import { SidebarSpace } from "./sidebar-space";
 import type { sidebarGroupsForSpaces } from "./space-sidebar";
 import type { BulkBotSelection } from "./use-bulk-bot-selection";
 import type { useSidebarView } from "./use-sidebar-view";
-import type { DraggedSection } from "./use-space-roster";
+import type { DraggedSection, SectionDropEdge } from "./use-space-roster";
 
 export function SidebarRoster({
   inbox,
@@ -83,6 +84,8 @@ export function SidebarRoster({
   setDraggedSection,
   canDropSectionOn,
   dropSectionOn,
+  canReorderSection,
+  reorderSection,
   chatMenu,
   reorderRosterBot,
   activeSnapshot,
@@ -137,6 +140,12 @@ export function SidebarRoster({
   setDraggedSection?: (section: DraggedSection | null) => void;
   canDropSectionOn?: (targetParentId: string | null, targetSpaceId: string) => boolean;
   dropSectionOn?: (targetParentId: string | null, targetSpaceId: string) => void;
+  canReorderSection?: (
+    targetSectionId: string,
+    targetSpaceId: string,
+    edge: SectionDropEdge,
+  ) => boolean;
+  reorderSection?: (targetSectionId: string, targetSpaceId: string, edge: SectionDropEdge) => void;
   chatMenu: ChatMenuState;
   reorderRosterBot: (
     sourceId: string,
@@ -223,6 +232,23 @@ export function SidebarRoster({
             ? { kind: "section", sectionId: group.sectionId }
             : null;
         const headerDropKey = `header:${group.key}`;
+        const headerBeforeKey = `header-before:${group.key}`;
+        const headerAfterKey = `header-after:${group.key}`;
+        const headerSectionDropEdge = (
+          event: DragEvent<HTMLDivElement>,
+        ): SectionDropEdge | null => {
+          if (!section || !draggedSection) return null;
+          const rect = event.currentTarget.getBoundingClientRect();
+          if (rect.height <= 0) return null;
+          const ratio = (event.clientY - rect.top) / rect.height;
+          if (ratio < 0.25 && canReorderSection?.(section.id, group.spaceId, "before")) {
+            return "before";
+          }
+          if (ratio > 0.75 && canReorderSection?.(section.id, group.spaceId, "after")) {
+            return "after";
+          }
+          return null;
+        };
         const section = group.sectionId
           ? (group.spaceId === bootstrapMe?.spaceId
               ? botSections
@@ -250,11 +276,17 @@ export function SidebarRoster({
               <div
                 role="group"
                 draggable={Boolean(section && setDraggedSection)}
-                data-roster-drop={rosterDropKey === headerDropKey ? "true" : undefined}
+                data-roster-drop={
+                  rosterDropKey === headerDropKey ||
+                  rosterDropKey === headerBeforeKey ||
+                  rosterDropKey === headerAfterKey
+                    ? "true"
+                    : undefined
+                }
                 data-section-dragged={
                   section && draggedSection?.id === section.id ? "true" : undefined
                 }
-                className={`group/header ${depth > 0 ? "mt-0.5" : "mt-2"} grid rounded-lg ${rosterDropKey === headerDropKey ? "bg-sidebar-accent" : ""} ${section && draggedSection?.id === section.id ? "opacity-50" : ""}`}
+                className={`group/header ${depth > 0 ? "mt-0.5" : "mt-2"} grid rounded-lg ${rosterDropKey === headerDropKey ? "bg-sidebar-accent" : ""} ${rosterDropKey === headerBeforeKey ? "shadow-[inset_0_2px_0_0_var(--color-ring)]" : ""} ${rosterDropKey === headerAfterKey ? "shadow-[inset_0_-2px_0_0_var(--color-ring)]" : ""} ${section && draggedSection?.id === section.id ? "opacity-50" : ""}`}
                 onDragStart={(event) => {
                   if (!section || !setDraggedSection) return;
                   event.stopPropagation();
@@ -273,33 +305,60 @@ export function SidebarRoster({
                 }}
                 onDragOver={(event) => {
                   if (!headerDropTarget) return;
+                  if (draggedSection) {
+                    const edge = headerSectionDropEdge(event);
+                    if (edge) {
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "move";
+                      const nextKey = edge === "before" ? headerBeforeKey : headerAfterKey;
+                      if (rosterDropKey !== nextKey) setRosterDropKey(nextKey);
+                      return;
+                    }
+                    if (canDropSectionOn?.(group.sectionId, group.spaceId)) {
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "move";
+                      if (rosterDropKey !== headerDropKey) setRosterDropKey(headerDropKey);
+                    }
+                    return;
+                  }
                   const canBotDrop = Boolean(
                     rosterDropAction(headerDropTarget, false, group.spaceId),
                   );
-                  const canSectionDrop = Boolean(
-                    draggedSection && canDropSectionOn?.(group.sectionId, group.spaceId),
-                  );
-                  if (!canBotDrop && !canSectionDrop) return;
+                  if (!canBotDrop) return;
                   event.preventDefault();
                   event.dataTransfer.dropEffect = "move";
                   if (rosterDropKey !== headerDropKey) setRosterDropKey(headerDropKey);
                 }}
                 onDragLeave={() => {
-                  if (rosterDropKey === headerDropKey) setRosterDropKey(null);
+                  if (
+                    rosterDropKey === headerDropKey ||
+                    rosterDropKey === headerBeforeKey ||
+                    rosterDropKey === headerAfterKey
+                  ) {
+                    setRosterDropKey(null);
+                  }
                 }}
                 onDrop={(event) => {
                   if (!headerDropTarget) return;
-                  if (draggedSection && dropSectionOn) {
-                    event.preventDefault();
-                    if (
-                      group.sectionId &&
-                      canDropSectionOn?.(group.sectionId, group.spaceId) &&
-                      collapsedSidebarSections.has(group.key)
-                    ) {
-                      toggleSidebarSection(group.key);
+                  if (draggedSection) {
+                    const edge = headerSectionDropEdge(event);
+                    if (edge && section && reorderSection) {
+                      event.preventDefault();
+                      reorderSection(section.id, group.spaceId, edge);
+                      return;
                     }
-                    dropSectionOn(group.sectionId, group.spaceId);
-                    return;
+                    if (dropSectionOn) {
+                      event.preventDefault();
+                      if (
+                        group.sectionId &&
+                        canDropSectionOn?.(group.sectionId, group.spaceId) &&
+                        collapsedSidebarSections.has(group.key)
+                      ) {
+                        toggleSidebarSection(group.key);
+                      }
+                      dropSectionOn(group.sectionId, group.spaceId);
+                      return;
+                    }
                   }
                   event.preventDefault();
                   applyRosterDrop(
@@ -938,36 +997,4 @@ export function SidebarRoster({
       })}
     </>
   );
-}
-
-export function formatRosterTime(isoDate?: string | null, now = new Date()): string {
-  if (!isoDate) return "";
-  try {
-    const d = new Date(isoDate);
-    if (Number.isNaN(d.getTime())) return "";
-    const locale = i18n.locale || "en";
-    const isToday =
-      d.getDate() === now.getDate() &&
-      d.getMonth() === now.getMonth() &&
-      d.getFullYear() === now.getFullYear();
-    if (isToday) {
-      return d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
-    }
-    const yesterday = new Date(now);
-    yesterday.setDate(now.getDate() - 1);
-    const isYesterday =
-      d.getDate() === yesterday.getDate() &&
-      d.getMonth() === yesterday.getMonth() &&
-      d.getFullYear() === yesterday.getFullYear();
-    if (isYesterday) return t`Yesterday`;
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const startOfThatDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-    const dayDiff = Math.round((startOfToday - startOfThatDay) / (1000 * 60 * 60 * 24));
-    if (dayDiff >= 2 && dayDiff < 7) {
-      return d.toLocaleDateString(locale, { weekday: "short" });
-    }
-    return formatShortHistoryDate(d, now, locale);
-  } catch {
-    return "";
-  }
 }

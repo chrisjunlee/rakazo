@@ -740,7 +740,28 @@ export type DraggedSection = {
   parentId: string | null;
 };
 
-/** Dragging a bot or section in the roster: reorder/move/join bots, or nest/un-nest sections. */
+export type SectionDropEdge = "before" | "after";
+
+/** Computes the next sibling order when dragging a section before or after a sibling. */
+export function reorderSectionIds(
+  siblingIds: readonly string[],
+  draggedId: string,
+  targetId: string,
+  edge: SectionDropEdge,
+): string[] | null {
+  if (draggedId === targetId) return null;
+  const from = siblingIds.indexOf(draggedId);
+  const targetIndex = siblingIds.indexOf(targetId);
+  if (from === -1 || targetIndex === -1) return null;
+  const without = siblingIds.filter((id) => id !== draggedId);
+  const nextTargetIndex = without.indexOf(targetId);
+  const insertAt = edge === "before" ? nextTargetIndex : nextTargetIndex + 1;
+  const next = [...without.slice(0, insertAt), draggedId, ...without.slice(insertAt)];
+  if (next.every((id, index) => id === siblingIds[index])) return null;
+  return next;
+}
+
+/** Dragging a bot or section in the roster: reorder/move/join bots, or reorder/nest/un-nest sections. */
 export function useRosterDrop({
   rpc,
   bots,
@@ -781,6 +802,59 @@ export function useRosterDrop({
     },
     [draggedBot],
   );
+  const sectionsForSpace = useCallback(
+    (targetSpaceId: string) =>
+      openSpaceId && targetSpaceId === openSpaceId
+        ? botSections
+        : (spaces.find((space) => space.id === targetSpaceId)?.botSections ?? []),
+    [botSections, openSpaceId, spaces],
+  );
+  const canReorderSection = useCallback(
+    (targetSectionId: string, targetSpaceId: string, edge: SectionDropEdge) => {
+      if (!draggedSection) return false;
+      if (draggedSection.spaceId !== targetSpaceId) return false;
+      if (targetSectionId === draggedSection.id) return false;
+      const spaceSections = sectionsForSpace(targetSpaceId);
+      const target = spaceSections.find((item) => item.id === targetSectionId);
+      if (!target || (target.parentId ?? null) !== draggedSection.parentId) return false;
+      const siblings = spaceSections
+        .filter((item) => (item.parentId ?? null) === draggedSection.parentId)
+        .sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt))
+        .map((item) => item.id);
+      return reorderSectionIds(siblings, draggedSection.id, targetSectionId, edge) !== null;
+    },
+    [draggedSection, sectionsForSpace],
+  );
+  const reorderSection = useCallback(
+    (targetSectionId: string, targetSpaceId: string, edge: SectionDropEdge) => {
+      const section = draggedSection;
+      setDraggedSection(null);
+      setRosterDropKey(null);
+      if (!section || section.spaceId !== targetSpaceId || section.id === targetSectionId) return;
+      const spaceSections = sectionsForSpace(targetSpaceId);
+      const target = spaceSections.find((item) => item.id === targetSectionId);
+      if (!target || (target.parentId ?? null) !== section.parentId) return;
+      const siblings = spaceSections
+        .filter((item) => (item.parentId ?? null) === section.parentId)
+        .sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt))
+        .map((item) => item.id);
+      const nextOrder = reorderSectionIds(siblings, section.id, targetSectionId, edge);
+      if (!nextOrder) return;
+      setSendError(null);
+      const client =
+        !openSpaceId || section.spaceId === openSpaceId ? rpc : rpcForSpace(section.spaceId);
+      void client.botSections
+        .reorder({ parentId: section.parentId, sectionIds: nextOrder })
+        .then(async () => {
+          await refreshBots();
+        })
+        .catch((error) => {
+          setSendError(errorText(error, t`Could not save`));
+          bestEffort("refresh roster after section reorder", refreshBots());
+        });
+    },
+    [draggedSection, openSpaceId, refreshBots, rpc, sectionsForSpace, setSendError, t],
+  );
   const canDropSectionOn = useCallback(
     (targetParentId: string | null, targetSpaceId: string) => {
       if (!draggedSection) return false;
@@ -788,16 +862,13 @@ export function useRosterDrop({
       if (targetParentId === draggedSection.id) return false;
       if (targetParentId === draggedSection.parentId) return false;
       if (targetParentId !== null) {
-        const spaceSections =
-          openSpaceId && targetSpaceId === openSpaceId
-            ? botSections
-            : (spaces.find((space) => space.id === targetSpaceId)?.botSections ?? []);
+        const spaceSections = sectionsForSpace(targetSpaceId);
         const descendants = sectionDescendantIds(spaceSections, draggedSection.id);
         if (descendants.has(targetParentId)) return false;
       }
       return true;
     },
-    [botSections, draggedSection, openSpaceId, spaces],
+    [draggedSection, sectionsForSpace],
   );
   const dropSectionOn = useCallback(
     (targetParentId: string | null, targetSpaceId: string) => {
@@ -872,5 +943,7 @@ export function useRosterDrop({
     applyRosterDrop,
     canDropSectionOn,
     dropSectionOn,
+    canReorderSection,
+    reorderSection,
   };
 }
