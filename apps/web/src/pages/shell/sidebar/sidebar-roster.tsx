@@ -243,7 +243,7 @@ export function SidebarRoster({
                 ? { paddingInlineStart: `${Math.min(depth, 6) * 16}px` }
                 : undefined
             }
-            className={`flex flex-col ${depth > 0 ? "gap-0" : "gap-0.5"} ${mini && groupIndex > 0 ? "mt-2 border-t border-sidebar-border pt-2" : ""}`}
+            className={`flex flex-col ${depth > 0 || botsSidebarDensity === "minimal" ? "gap-0" : "gap-0.5"} ${mini && groupIndex > 0 ? "mt-2 border-t border-sidebar-border pt-2" : ""}`}
           >
             {!mini && title ? (
               // biome-ignore lint/a11y/useSemanticElements: groups sidebar controls, not form fields; Move to remains the keyboard alternative.
@@ -313,7 +313,7 @@ export function SidebarRoster({
                 <ContextMenu disabled={!section}>
                   <ContextMenuTrigger
                     render={<CollapsibleTrigger />}
-                    className={`col-start-1 row-start-1 flex w-full min-w-0 items-center justify-between gap-2 rounded-lg px-2.5 ${depth > 0 ? "py-0.5" : "py-1.5"} text-start text-body-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring`}
+                    className={`col-start-1 row-start-1 flex w-full min-w-0 items-center justify-between gap-2 rounded-lg px-2.5 ${depth > 0 || botsSidebarDensity === "minimal" ? "py-0.5" : "py-1.5"} text-start text-body-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring`}
                     onContextMenu={section ? (event) => event.currentTarget.focus() : undefined}
                     aria-description={
                       chatCount > 0
@@ -401,7 +401,9 @@ export function SidebarRoster({
               className={
                 tiles
                   ? "flex flex-wrap justify-center gap-x-1 gap-y-2 pt-1 pb-2"
-                  : "flex flex-col gap-0.5"
+                  : botsSidebarDensity === "minimal"
+                    ? "flex flex-col gap-0"
+                    : "flex flex-col gap-0.5"
               }
             >
               {group.bots.map((item) => {
@@ -415,6 +417,7 @@ export function SidebarRoster({
                 const bulkSelected =
                   item.kind === "bot" && Boolean(bulk?.selectedIds.has(item.chat.id));
                 const compact = botsSidebarDensity === "compact";
+                const minimal = botsSidebarDensity === "minimal";
                 const workStatusLabel =
                   item.kind === "bot" ? rosterWorkStatusLabel(item.chat.status) : null;
                 const rowError =
@@ -465,7 +468,7 @@ export function SidebarRoster({
                     : item.kind === "group"
                       ? item.chat.members
                       : [];
-                const avatarSize = tiles ? 56 : mini ? 40 : compact ? 28 : 38;
+                const avatarSize = tiles ? 56 : mini ? 40 : compact ? 28 : minimal ? 32 : 38;
                 const avatar =
                   item.kind === "bot" ? (
                     <BotAvatar
@@ -607,7 +610,9 @@ export function SidebarRoster({
                           ? "mx-auto size-12 justify-center rounded-xl"
                           : compact
                             ? `w-full min-h-11 gap-2 rounded-xl py-1.5 pe-2.5 ${hasVpn ? "ps-[40px]" : "ps-2.5"}`
-                            : `w-full gap-3 rounded-xl py-[10px] pe-2.5 ${hasVpn ? "ps-[44px]" : "ps-2.5"}`
+                            : minimal
+                              ? `w-full gap-2 rounded-lg py-0 pe-2 ${hasVpn ? "ps-8" : "ps-2"}`
+                              : `w-full gap-3 rounded-xl py-[10px] pe-2.5 ${hasVpn ? "ps-[44px]" : "ps-2.5"}`
                     } text-start ${
                       bulkSelected
                         ? "bg-primary/15 ring-1 ring-inset ring-primary/70"
@@ -750,7 +755,7 @@ export function SidebarRoster({
                               !workStatusLabel && !vpnBroken ? "true" : undefined
                             }
                             data-roster-vpn-alert={vpnBroken ? botVpn?.state : undefined}
-                            className={`mt-1 truncate text-label ${
+                            className={`${minimal ? "" : "mt-1"} truncate text-label ${
                               vpnBroken && !workStatusLabel
                                 ? botVpn?.state === "blocked"
                                   ? "font-medium text-foreground"

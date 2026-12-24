@@ -803,6 +803,7 @@ component ChatEntry
   inject
     sidebarDensity: string
   derive compact = sidebarDensity == "compact"
+  derive minimal = sidebarDensity == "minimal"
   view
     if swipes
       scroll swipeContent=`row-${chat.id}` swipeLeading=`read-${chat.id}`
@@ -812,7 +813,7 @@ component ChatEntry
           box-sizing="border-box" scroll-snap-align="start" padding="9px 8px" border-radius="radius.card"
           text-decoration="none" color="foreground" contextmenu=aim(chat.id) contextPopover="chat-menu"
           testId=`chat-${chat.id}`
-          ChatRow(chat=chat, time=time, size=48, snoozed=snoozed, compact=false)
+          ChatRow(chat=chat, time=time, size=48, snoozed=snoozed, compact=false, tight=false)
         button id=`read-${chat.id}` press=markUnread(chat.kind, chat.id, not chat.unread) flex-shrink=0
           scroll-snap-align="start" accent-color="-exact-system-blue" testId=`swipe-read-${chat.id}`
           text (chat.unread ? "Read" : "Unread")
@@ -826,10 +827,10 @@ component ChatEntry
       link href=path("chat", chat.kind, chat.id) display="flex" padding="9px 8px" border-radius="radius.card"
         text-decoration="none" color="foreground" contextmenu=aim(chat.id) contextPopover="chat-menu"
         testId=`chat-${chat.id}`
-        ChatRow(chat=chat, time=time, size=48, snoozed=snoozed, compact=false)
+        ChatRow(chat=chat, time=time, size=48, snoozed=snoozed, compact=false, tight=false)
     else
       button press=pick(chat.id) hover=point(chat.id) appearance="none" display="flex" width="100%"
-        box-sizing="border-box" margin="0 0 2px" padding=(mini ? "4px" : compact ? "6px 10px" : "8px 10px") border-radius="radius.row"
+        box-sizing="border-box" margin=(minimal ? "0" : "0 0 2px") padding=(mini ? "4px" : minimal ? "0 8px" : compact ? "6px 10px" : "8px 10px") border-radius="radius.row"
         justify-content=(mini ? "center" : "start") text-align="start"
         color="foreground" contextmenu=aim(chat.id) contextPopover="chat-menu" testId=`chat-${chat.id}`
         background-color=(chat.id == selected ? (mini ? "accent" : "sidebar-accent") : chat.id == pointed ? (mini ? "sidebar-accent" : "accent") : "transparent")
@@ -844,7 +845,7 @@ component ChatEntry
               box position="absolute" top=0 right=0 width=8 height=8 border-radius="radius.full" background-color="unread"
                 box-shadow="0 0 0 2px sidebar" aria-hidden="true"
         else
-          ChatRow(chat=chat, time=time, size=(compact ? 28 : 40), snoozed=snoozed, compact=compact)
+          ChatRow(chat=chat, time=time, size=(compact ? 28 : minimal ? 32 : 40), snoozed=snoozed, compact=compact, tight=minimal)
 
 // A search result beyond the chats named: what it is, where it is, and the words that matched.
 component SearchResult
@@ -936,10 +937,11 @@ component ChatRow
     size: number
     snoozed: bool
     compact: bool
+    tight: bool
   view
-    row flex=1 min-width=0 gap=12 align-items="center"
+    row flex=1 min-width=0 gap=(tight ? 8 : 12) align-items="center"
       ChatAvatar(chat=chat, size=size)
-      column flex=1 min-width=0 gap=3
+      column flex=1 min-width=0 gap=(tight ? 0 : 3)
         row gap=6 align-items="center"
           text chat.name flex=1 min-width=0 line-clamp=1 font-weight=(chat.unread ? 600 : 500)
           if chat.woke
@@ -961,7 +963,7 @@ members App
       send organized = dropRosterBot(space, source, kind, target, side)
   state sidebarDensity = "comfortable" persist
   action setSidebarDensity(value: string)
-    if value == "comfortable" or value == "compact"
+    if value == "comfortable" or value == "compact" or value == "minimal"
       sidebarDensity = value
   state sidebarCollapsed = false persist
   action toggleSidebar

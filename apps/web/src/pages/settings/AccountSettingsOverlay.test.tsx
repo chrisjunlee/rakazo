@@ -142,6 +142,7 @@ import {
   COMPOSER_ENTER_TO_SEND_STORAGE_KEY,
   composerEnterToSendPreference,
 } from "../../lib/composer/composer-enter-to-send-pref";
+import { botsSidebarDensityPreference } from "../../lib/preferences/bots-sidebar-density-pref";
 import { remoteImagesPreference } from "../../lib/preferences/remote-images-preference";
 import { GeneralSettingsPanels } from "./AccountSettingsOverlay";
 
@@ -216,6 +217,40 @@ it("flips the stored tool activity preference from the settings toggle", async (
 
     expect(localStorage.getItem(TOOL_ACTIVITY_STORAGE_KEY)).toBe("off");
     expect(toggle.getAttribute("aria-checked")).toBe("false");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("stores Minimal sidebar density from the settings control", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(<GeneralSettingsPanels name="Jamie" />);
+    });
+
+    const minimal = container.querySelector<HTMLButtonElement>(
+      '[data-testid="bots-sidebar-density-minimal"]',
+    );
+    const comfortable = container.querySelector<HTMLButtonElement>(
+      '[data-testid="bots-sidebar-density-comfortable"]',
+    );
+    if (!minimal || !comfortable) throw new Error("Missing sidebar density choices");
+    expect(comfortable.getAttribute("aria-pressed")).toBe("true");
+    expect(botsSidebarDensityPreference.get()).toBe("comfortable");
+
+    await act(async () => {
+      minimal.click();
+    });
+
+    expect(botsSidebarDensityPreference.get()).toBe("minimal");
+    expect(minimal.getAttribute("aria-pressed")).toBe("true");
+    expect(comfortable.getAttribute("aria-pressed")).toBe("false");
   } finally {
     await act(async () => root.unmount());
     container.remove();

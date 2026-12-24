@@ -1033,6 +1033,11 @@ test "Desktop sidebar density hides chat previews and survives reload" on web
   tap "sidebar-density-comfortable"
   tap "settings-done"
   expect text "preview-b1" == "The report is ready."
+  type "home" "/settings/general"
+  clock settle
+  tap "sidebar-density-minimal"
+  tap "settings-done"
+  expect text "preview-b1" == "The report is ready."
 
 
 test "the app icon link leads to General on the web" on web

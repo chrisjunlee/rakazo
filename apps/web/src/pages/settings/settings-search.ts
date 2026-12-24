@@ -28,7 +28,7 @@ export function useSettingsSearch(
         add(t`Account`, t`Name`, t`Email`);
         if (showServerAdmin) add(t`Server admin`, t`Set up admin`);
         add(t`Appearance`, t`Theme`, t`Dark mode`);
-        add(t`Sidebar density`, t`Compact`, t`Comfortable`);
+        add(t`Sidebar density`, t`Minimal`, t`Compact`, t`Comfortable`);
         if (desktop?.appIcon) add(t`App icon`);
         add(t`Bot style`, t`Avatar`);
         add(t`Language`);

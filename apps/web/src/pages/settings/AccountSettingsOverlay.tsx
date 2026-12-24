@@ -350,14 +350,18 @@ export function GeneralSettingsPanels({
                 if (next) botsSidebarDensityPreference.set(next as BotsSidebarDensity);
               }}
               spacing={1}
+              size="sm"
               variant="segmented"
-              className="grid min-w-0 grid-cols-2"
+              className="grid min-w-0 grid-cols-3"
             >
-              <ToggleGroupItem value="comfortable" data-testid="bots-sidebar-density-comfortable">
-                <Trans>Comfortable</Trans>
+              <ToggleGroupItem value="minimal" data-testid="bots-sidebar-density-minimal">
+                <Trans>Minimal</Trans>
               </ToggleGroupItem>
               <ToggleGroupItem value="compact" data-testid="bots-sidebar-density-compact">
                 <Trans>Compact</Trans>
+              </ToggleGroupItem>
+              <ToggleGroupItem value="comfortable" data-testid="bots-sidebar-density-comfortable">
+                <Trans>Comfortable</Trans>
               </ToggleGroupItem>
             </ToggleGroup>
           }

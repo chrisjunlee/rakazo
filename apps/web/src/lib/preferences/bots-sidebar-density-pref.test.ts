@@ -11,10 +11,11 @@ async function loadPreference() {
 }
 
 describe("bot sidebar density preference", () => {
-  it("defaults to Comfortable and accepts only Compact as the compact value", async () => {
+  it("defaults to Comfortable and accepts Compact and Minimal", async () => {
     expect(normalizeBotsSidebarDensity(null)).toBe("comfortable");
     expect(normalizeBotsSidebarDensity("unknown")).toBe("comfortable");
     expect(normalizeBotsSidebarDensity(" COMPACT ")).toBe("compact");
+    expect(normalizeBotsSidebarDensity(" minimal ")).toBe("minimal");
     expect(normalizeBotsSidebarDensity("comfortable")).toBe("comfortable");
     vi.stubGlobal("localStorage", undefined);
     expect((await loadPreference()).get()).toBe("comfortable");
@@ -22,6 +23,7 @@ describe("bot sidebar density preference", () => {
 
   it.each([
     ["compact", "compact"],
+    ["minimal", "minimal"],
     ["unexpected", "comfortable"],
   ] as const)("reads saved %s as %s", async (saved, expected) => {
     vi.stubGlobal("localStorage", { getItem: () => saved, setItem: () => undefined });

@@ -11,7 +11,7 @@ use AppIconLink from "./app-icon.contract"
 
 fn schemes(): LabeledChoice[] = [LabeledChoice(key="system", label="System"), LabeledChoice(key="light", label="Light"), LabeledChoice(key="dark", label="Dark")]
 
-fn sidebarDensities(): LabeledChoice[] = [LabeledChoice(key="comfortable", label="Comfortable"), LabeledChoice(key="compact", label="Compact")]
+fn sidebarDensities(): LabeledChoice[] = [LabeledChoice(key="minimal", label="Minimal"), LabeledChoice(key="compact", label="Compact"), LabeledChoice(key="comfortable", label="Comfortable")]
 
 fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
 
