@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
-import { parseWardrobe } from "@rakazo/contracts";
+import { parseEmojiAvatar, parseWardrobe } from "@rakazo/contracts";
 import {
   botLookState,
   botLookWithColor,
@@ -33,6 +33,7 @@ import type { ClipboardEvent, DragEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Notice } from "../../../components/Notice";
 import { AvatarDownloadMenu } from "./avatar-download-menu";
+import { AvatarEmojiPicker } from "./avatar-emoji-picker";
 import { AvatarPackPicker, CustomAvatarAction } from "./avatar-pack-picker";
 import { createAvatarUpload } from "./avatar-upload";
 
@@ -227,7 +228,7 @@ export function AvatarStudioPopover({
   onGenerate,
 }: AvatarStudioPopoverProps) {
   const [open, setDialogOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<"bot" | "upload">("bot");
+  const [activeTab, setActiveTab] = useState<"bot" | "upload" | "emoji">("bot");
   const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -237,6 +238,7 @@ export function AvatarStudioPopover({
   useEffect(() => upload.cancel, [upload]);
 
   function setOpen(next: boolean) {
+    if (next && parseEmojiAvatar(value)) setActiveTab("emoji");
     if (!next) {
       upload.cancel();
       setUploading(false);
@@ -327,7 +329,7 @@ export function AvatarStudioPopover({
               <Trans>Avatar Studio</Trans>
             </DialogTitle>
             <DialogDescription className="sr-only">
-              <Trans>Choose a bot shape, color, or upload an image</Trans>
+              <Trans>Choose a bot shape, color, emoji, or upload an image</Trans>
             </DialogDescription>
             <Button
               variant="ghost"
@@ -359,7 +361,7 @@ export function AvatarStudioPopover({
               upload.cancel();
               setUploading(false);
               setUploadError(null);
-              setActiveTab(next as "bot" | "upload");
+              setActiveTab(next as "bot" | "upload" | "emoji");
             }}
             className="gap-4"
           >
@@ -370,6 +372,9 @@ export function AvatarStudioPopover({
                 </TabsTrigger>
                 <TabsTrigger value="upload" className="rounded-full px-3 text-label">
                   <Trans>Upload</Trans>
+                </TabsTrigger>
+                <TabsTrigger value="emoji" className="rounded-full px-3 text-label">
+                  <Trans>Emoji</Trans>
                 </TabsTrigger>
               </TabsList>
 
@@ -393,6 +398,9 @@ export function AvatarStudioPopover({
                 onGenerate={onGenerate && generatePortrait}
                 onAvatarSetChange={(set, next) => onChange(next, set)}
               />
+            </TabsContent>
+            <TabsContent value="emoji">
+              <AvatarEmojiPicker value={value} onChange={(next) => onChange(next)} />
             </TabsContent>
             <TabsContent value="upload">
               <button

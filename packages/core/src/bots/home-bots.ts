@@ -24,11 +24,13 @@ export function homeBots({ current, spaces }: SpaceNavigation) {
       const avatar = parseBotAvatarValue(bot.color);
       const status = bot.threadStatus ?? bot.status;
       const color =
-        bot.avatarSet === "rakazo"
-          ? logoAvatarTraits(bot.id, bot.color).color
-          : avatar.kind === "shape" || avatar.kind === "color"
-            ? resolvePersonaColorDef("preview", avatar.color).hex
-            : undefined;
+        avatar.kind === "emoji"
+          ? resolvePersonaColorDef("preview", avatar.color).hex
+          : bot.avatarSet === "rakazo"
+            ? logoAvatarTraits(bot.id, bot.color).color
+            : avatar.kind === "shape" || avatar.kind === "color"
+              ? resolvePersonaColorDef("preview", avatar.color).hex
+              : undefined;
       const source = notificationAvatarSource({
         id: bot.id,
         color: bot.color,

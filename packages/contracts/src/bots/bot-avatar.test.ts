@@ -5,6 +5,7 @@ import {
   BotAvatarValueSchema,
   CreateBotInput,
   ExportManifestSchema,
+  emojiAvatarValue,
   isBotAvatarValue,
   parseBotAvatarValue,
   resolveBotAvatarSet,
@@ -43,6 +44,18 @@ describe("bot avatar values", () => {
     expect(isBotAvatarValue("#3EC5A8")).toBe(true);
     expect(isBotAvatarValue("#8B5CF6::shape_0")).toBe(true);
     expect(isBotAvatarValue("data:image/webp;base64,aGVsbG8=")).toBe(true);
+    expect(isBotAvatarValue(emojiAvatarValue("#FF781C", "\u{1F680}"))).toBe(true);
+    expect(parseBotAvatarValue(emojiAvatarValue("#FF781C", "\u{1F680}"))).toEqual({
+      kind: "emoji",
+      color: "#FF781C",
+      emoji: "\u{1F680}",
+    });
+    expect(isBotAvatarValue("#FF781C::emoji_hello")).toBe(false);
+    expect(isBotAvatarValue("#FF781C::emoji_\u{1F680}\u{1F431}")).toBe(false);
+    expect(
+      UpdateBotInput.safeParse({ botId: "bot-1", color: emojiAvatarValue("#FF781C", "\u{1F680}") })
+        .success,
+    ).toBe(true);
     expect(isBotAvatarValue("#8B5CF6::shape_3junk")).toBe(false);
     expect(
       isBotAvatarValue(`data:image/png;base64,${"A".repeat(BOT_AVATAR_VALUE_MAX_LENGTH)}`),

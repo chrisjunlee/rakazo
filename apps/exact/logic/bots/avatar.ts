@@ -1,6 +1,7 @@
 import {
   BotAvatarSetSchema,
   canCreateAvatarDesigner,
+  emojiAvatarSvg,
   isBotAvatarValue,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
@@ -45,6 +46,20 @@ type BotAvatar = Result<"newBotLook">["avatar"];
 /** The same still avatar in a bot's profile, chats and groups. */
 export function botAvatar(id: string, value: string, avatarSet?: string): BotAvatar {
   const parsed = parseBotAvatarValue(value);
+  if (parsed.kind === "emoji") {
+    const color = resolvePersonaColorDef(id, parsed.color).hex;
+    return {
+      path: "",
+      frame: "",
+      eyes: [],
+      color,
+      eye: "page",
+      photo: `data:image/svg+xml,${encodeURIComponent(emojiAvatarSvg(color, parsed.emoji))}`,
+      photoUrl: "",
+      tilt: 0,
+      offset: 0,
+    };
+  }
   if (avatarSet === "rakazo" && parsed.kind !== "shape" && parsed.kind !== "image") {
     const color = resolvePersonaColorDef(
       id,

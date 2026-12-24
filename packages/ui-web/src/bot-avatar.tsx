@@ -4,6 +4,7 @@ import {
   BOT_COLORS,
   isIllustratedSet,
   parseBotAvatarValue,
+  parseEmojiAvatar,
 } from "@rakazo/contracts";
 import type { AvatarEyes, LogoAvatarActivity } from "@rakazo/core";
 import {
@@ -72,7 +73,11 @@ export function parseBotAvatar(
   if (parsed.kind === "shape") {
     return { color: parsed.color, shapeIndex: parsed.shapeIndex, isImage: false };
   }
-  return { color: parsed.kind === "color" ? parsed.color : rawColor || "#F97316", isImage: false };
+  return {
+    color:
+      parsed.kind === "color" || parsed.kind === "emoji" ? parsed.color : rawColor || "#F97316",
+    isImage: false,
+  };
 }
 
 const AVATAR_HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -115,12 +120,50 @@ export const BotAvatar = memo(function BotAvatar({
     [effectiveId, avatarColor],
   );
 
+  const emoji = parseEmojiAvatar(color);
   const portrait = isIllustratedSet(avatarSet) && parseBotAvatarValue(color).kind === "color";
   const moving = portrait && size >= 32;
   const showingPhoto = !portrait && Boolean(imageUrl && imageUrl !== failedImage);
   const { ref, visible, reducedMotion } = useAvatarMotionVisibility<HTMLDivElement>(
     moving || showingPhoto,
   );
+  if (emoji) {
+    return (
+      <div
+        className={cn("rakazo-bot-avatar relative shrink-0 select-none", className)}
+        data-testid="bot-avatar-emoji"
+        data-working={isWorking}
+        style={{ width: size, height: size }}
+      >
+        <div
+          className="flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border"
+          style={{ backgroundColor: emoji.color, fontSize: Math.round(size * 0.55) }}
+          aria-hidden="true"
+        >
+          {emoji.emoji}
+        </div>
+        {isWorking ? (
+          <svg
+            className="rakazo-bot-avatar-ring rakazo-bot-avatar-ring-working absolute pointer-events-none"
+            style={{ inset: -4, width: size + 8, height: size + 8 }}
+            viewBox="0 0 48 48"
+            fill="none"
+            aria-hidden="true"
+          >
+            <circle
+              cx="24"
+              cy="24"
+              r="22"
+              className="stroke-status-working"
+              strokeWidth="3.2"
+              strokeLinecap="round"
+              strokeDasharray="45 80"
+            />
+          </svg>
+        ) : null}
+      </div>
+    );
+  }
   if (portrait || (imageUrl && imageUrl !== failedImage)) {
     return (
       <div

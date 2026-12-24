@@ -1,3 +1,4 @@
+import { emojiAvatarValue } from "@rakazo/contracts";
 import { WAITING_ON_USER_RUN_STATUSES, WORKING_RUN_STATUSES } from "@rakazo/core";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -12,6 +13,15 @@ import {
 import { BotShapePreview } from "./components/ui/bot-shape-preview.js";
 
 describe("BotAvatar", () => {
+  it("draws a stored emoji instead of the icon set", () => {
+    const html = renderToString(
+      <BotAvatar color={emojiAvatarValue("#FF781C", "\u{1F680}")} avatarSet="birds" />,
+    );
+    expect(html).toContain('data-testid="bot-avatar-emoji"');
+    expect(html).toContain("\u{1F680}");
+    expect(html).not.toContain("<img");
+  });
+
   it("moves a working studio shape like an organic body, without a ring", () => {
     const html = renderToString(
       <BotAvatar color="#8B5CF6::shape_0" identity="maya" status="running" />,

@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
+import { parseEmojiAvatar } from "@rakazo/contracts";
 import type { AvatarEyes, AvatarMotionMode, LogoAvatarActivity } from "@rakazo/core";
 import {
   AVATAR_LID_CLOSE,
@@ -28,7 +29,7 @@ import {
 } from "@rakazo/core";
 import { illustratedAvatar } from "@rakazo/core/illustrated-avatar";
 import { memo, useSyncExternalStore } from "react";
-import { Image, Pressable, View } from "react-native";
+import { Image, Pressable, Text, View } from "react-native";
 import Animated, {
   useAnimatedProps,
   useAnimatedStyle,
@@ -138,6 +139,29 @@ export function AvatarArtwork({ xml, size }: { xml: string; size: number }) {
 
 /** Missing set metadata deliberately preserves every existing avatar. */
 export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
+  const emoji = parseEmojiAvatar(props.color);
+  if (emoji) {
+    const { size = 54, muted = false, status } = props;
+    return (
+      <View style={{ width: size, height: size }}>
+        <View
+          style={{
+            width: size,
+            height: size,
+            borderRadius: size / 2,
+            overflow: "hidden",
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: emoji.color,
+          }}
+        >
+          <Text style={{ fontSize: Math.round(size * 0.55) }}>{emoji.emoji}</Text>
+        </View>
+        {isRunWorking(status) ? <WorkingDot size={size} muted={muted} /> : null}
+        {muted ? <MutedBadge size={size} /> : null}
+      </View>
+    );
+  }
   const portrait = illustratedAvatar(props.avatarSet, props.color, props.identity || props.color);
   if (portrait) {
     const { size = 54, muted = false, status } = props;

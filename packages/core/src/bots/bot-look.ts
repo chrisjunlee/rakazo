@@ -1,5 +1,12 @@
 import type { BotAvatarSet } from "@rakazo/contracts";
-import { BOT_COLORS, parseBotAvatarValue, parseWardrobe, wardrobeValue } from "@rakazo/contracts";
+import {
+  BOT_COLORS,
+  emojiAvatarValue,
+  parseBotAvatarValue,
+  parseEmojiAvatar,
+  parseWardrobe,
+  wardrobeValue,
+} from "@rakazo/contracts";
 import {
   ORGANIC_AVATAR_HEART_FAMILY,
   ORGANIC_AVATAR_LOOKS,
@@ -138,12 +145,14 @@ export function botLookState(value: string): BotLookState {
   const photo = parsed.kind === "image";
   const shapeIndex = parsed.kind === "shape" ? parsed.shapeIndex : null;
   const stored =
-    parsed.kind === "color" || parsed.kind === "shape" ? parsed.color : DEFAULT_BOT_AVATAR_COLOR;
+    parsed.kind === "color" || parsed.kind === "shape" || parsed.kind === "emoji"
+      ? parsed.color
+      : DEFAULT_BOT_AVATAR_COLOR;
   return {
     photo,
     shapeIndex,
     color: resolvePersonaColorDef("preview", stored).hex,
-    defaultLook: !photo && shapeIndex === null,
+    defaultLook: !photo && shapeIndex === null && parsed.kind !== "emoji",
   };
 }
 
@@ -153,6 +162,8 @@ export function botLookWithShape(color: string, shapeIndex: number): string {
 
 /** Keeps a chosen shape when the color changes; a photo is replaced by the color. */
 export function botLookWithColor(value: string, color: string): string {
+  const emoji = parseEmojiAvatar(value);
+  if (emoji) return emojiAvatarValue(color, emoji.emoji);
   const dressed = parseWardrobe(value);
   if (dressed) return wardrobeValue(color, dressed.wardrobe);
   const { shapeIndex } = botLookState(value);

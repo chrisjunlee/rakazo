@@ -190,9 +190,40 @@ export function wardrobeValue(color: string, { prop, hat, outfit }: AvatarWardro
 
 export type ParsedBotAvatar =
   | { kind: "image"; imageUrl: string }
+  | { kind: "emoji"; color: string; emoji: string }
   | { kind: "shape"; color: string; shapeIndex: number }
   | { kind: "color"; color: string }
   | { kind: "other"; raw: string };
+
+const EMOJI_MARK = "::emoji_";
+const EMOJI_CHAR = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
+
+/** One emoji grapheme, not arbitrary text. */
+export function isSingleEmoji(value: string): boolean {
+  if (!value || value.length > 32 || value.includes("::") || /[\s<>&"'`\\]/.test(value))
+    return false;
+  const segments = [...new Intl.Segmenter("en", { granularity: "grapheme" }).segment(value)];
+  return segments.length === 1 && EMOJI_CHAR.test(value);
+}
+
+export function emojiAvatarValue(color: string, emoji: string): string {
+  return `${color}${EMOJI_MARK}${emoji}`;
+}
+
+export function parseEmojiAvatar(value: string): { color: string; emoji: string } | undefined {
+  const at = value.indexOf(EMOJI_MARK);
+  if (at < 1 || value.indexOf(EMOJI_MARK, at + 1) !== -1) return;
+  const color = value.slice(0, at);
+  const emoji = value.slice(at + EMOJI_MARK.length);
+  if (!HEX_COLOR.test(color) || !isSingleEmoji(emoji)) return;
+  return { color, emoji };
+}
+
+/** A circle of the bot's color with the emoji, for clients that draw photos. */
+export function emojiAvatarSvg(color: string, emoji: string): string {
+  const safe = emoji.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="${color}"/><text x="50" y="68" text-anchor="middle" font-size="58">${safe}</text></svg>`;
+}
 
 export function botPaletteColor(key: string) {
   const clean = key.toLowerCase();
@@ -203,6 +234,8 @@ export function parseBotAvatarValue(raw: string): ParsedBotAvatar {
   if (raw.startsWith("data:image/") || isBotAvatarFileUrl(raw)) {
     return { kind: "image", imageUrl: raw };
   }
+  const emoji = parseEmojiAvatar(raw);
+  if (emoji) return { kind: "emoji", color: emoji.color, emoji: emoji.emoji };
   if (raw.includes("::shape_")) {
     const parts = raw.split("::shape_");
     const color = parts[0] || "#F97316";
@@ -219,11 +252,15 @@ export function parseBotAvatarValue(raw: string): ParsedBotAvatar {
   return { kind: "other", raw };
 }
 
-/** True for values we persist on `bots.color` (hex, encoded shape, or data image). */
+/** True for values we persist on `bots.color` (hex, encoded shape, emoji, or data image). */
 export function isBotAvatarValue(raw: string): boolean {
   if (!raw || raw.length > BOT_AVATAR_VALUE_MAX_LENGTH) return false;
   return (
-    HEX_COLOR.test(raw) || SHAPE_SUFFIX.test(raw) || DATA_IMAGE.test(raw) || !!parseWardrobe(raw)
+    HEX_COLOR.test(raw) ||
+    SHAPE_SUFFIX.test(raw) ||
+    DATA_IMAGE.test(raw) ||
+    !!parseWardrobe(raw) ||
+    !!parseEmojiAvatar(raw)
   );
 }
 

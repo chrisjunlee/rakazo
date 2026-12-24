@@ -88,6 +88,9 @@ describe("newBotLook", () => {
 describe("botLookState", () => {
   it("keeps the shape when the color changes and the color when the shape changes", () => {
     expect(botLookWithColor("#00C972::shape_3", "#FF781C")).toBe("#FF781C::shape_3");
+    expect(botLookWithColor("#00C972::emoji_\u{1F680}", "#FF781C")).toBe(
+      "#FF781C::emoji_\u{1F680}",
+    );
     expect(botLookWithColor("#00C972", "#FF781C")).toBe("#FF781C");
     expect(botLookState(botLookWithShape("#FF781C", 5))).toEqual({
       photo: false,

@@ -1,4 +1,9 @@
-import { BotAvatarValueSchema, botAvatarPhoto, parseBotAvatarValue } from "@rakazo/contracts";
+import {
+  BotAvatarValueSchema,
+  botAvatarPhoto,
+  emojiAvatarSvg,
+  parseBotAvatarValue,
+} from "@rakazo/contracts";
 import { tokensForAppearance } from "@rakazo/ui-tokens";
 import type { AvatarEyes } from "./avatar-shape.js";
 import {
@@ -47,6 +52,9 @@ export function notificationAvatarSource(
   const tokens = tokensForAppearance(page);
   let viewBox: string;
   let body: string;
+  if (parsed?.kind === "emoji") {
+    return `data:image/svg+xml,${encodeURIComponent(emojiAvatarSvg(color, parsed.emoji))}`;
+  }
   if (parsed?.kind === "shape") {
     viewBox = SHIPPED_BOT_AVATAR_VIEWBOX;
     body = `<path d="${shippedBotAvatarShapePath(parsed.shapeIndex)}" fill="${color}"/>${barEyes(SHIPPED_BOT_AVATAR_EYES, botEyeInk(color, tokens))}`;

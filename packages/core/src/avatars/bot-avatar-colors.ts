@@ -34,7 +34,8 @@ export function resolvePersonaColorDef(
   if (explicitColor) {
     if (explicitColor.includes("::")) {
       const parsed = parseBotAvatarValue(explicitColor);
-      if (parsed.kind === "shape" || parsed.kind === "color") explicitColor = parsed.color;
+      if (parsed.kind === "shape" || parsed.kind === "color" || parsed.kind === "emoji")
+        explicitColor = parsed.color;
     }
     const clean = explicitColor.toLowerCase();
     const foundById = botPaletteColor(explicitColor);

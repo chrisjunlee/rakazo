@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 
 import type { BotAvatarSet } from "@rakazo/contracts";
+import { emojiAvatarValue } from "@rakazo/contracts";
 import { DEFAULT_BOT_AVATAR_COLOR } from "@rakazo/ui-web";
 import { act, useState } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 import { AvatarStudioPopover, BotLookPicker } from "./avatar-studio-popover";
 
 let container: HTMLDivElement;
@@ -168,6 +168,20 @@ describe("selectable bot icon sets", () => {
     await click("Customize bot avatar");
     await click("Own shape");
     expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("assigns an emoji as the avatar and keeps it when the color changes", async () => {
+    await render("#FF781C");
+    await click("Customize bot avatar");
+    await click("Emoji");
+    await click("Emoji \u{1F680}");
+    expect(changed).toHaveBeenLastCalledWith(emojiAvatarValue("#FF781C", "\u{1F680}"), undefined);
+    expect(document.querySelector('[data-testid="bot-avatar-emoji"]')?.textContent).toContain(
+      "\u{1F680}",
+    );
+    await click("Bot");
+    await click("Color #2A92FE");
+    expect(changed).toHaveBeenLastCalledWith(emojiAvatarValue("#2A92FE", "\u{1F680}"), undefined);
   });
 
   it("keeps explicit original shapes and their chosen set while changing colour", async () => {

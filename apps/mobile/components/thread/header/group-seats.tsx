@@ -1,3 +1,4 @@
+import { parseEmojiAvatar } from "@rakazo/contracts";
 import {
   avatarEyeRects,
   avatarIdentitySeed,
@@ -178,6 +179,27 @@ function seatArt(
             preserveAspectRatio="xMidYMid slice"
             clipPath={`url(#${key}-photo)`}
           />
+        </>
+      ),
+    };
+  }
+  const emoji = parseEmojiAvatar(member.color);
+  if (emoji) {
+    return {
+      box: [0, 0, size] as [number, number, number],
+      outline: (paint) => <Circle cx={r} cy={r} r={r} {...paint} />,
+      face: (
+        <>
+          <Circle cx={r} cy={r} r={r} fill={emoji.color} />
+          <SvgText
+            x={r}
+            y={r}
+            fontSize={size * 0.55}
+            textAnchor="middle"
+            alignmentBaseline="middle"
+          >
+            {emoji.emoji}
+          </SvgText>
         </>
       ),
     };
