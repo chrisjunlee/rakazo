@@ -618,6 +618,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["botSections/list"],
       ["botSections/create", { botId: "missing-bot", name: "Planning" }],
       ["botSections/update", { sectionId: "missing-section", name: "Planning" }],
+      ["botSections/reorder", { parentId: null, sectionIds: ["missing-section"] }],
       ["botSections/remove", { sectionId: "missing-section" }],
       ["threads/get", { botId: "missing-bot" }],
       ["threads/sideChats", { botId: "missing-bot" }],
