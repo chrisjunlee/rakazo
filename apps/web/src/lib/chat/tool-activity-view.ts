@@ -15,7 +15,7 @@ const ACTIVITY_RING_KEEP_LINES = ACTIVITY_RING_LINES + 1;
 /** Chars per line on a wide chat, so the kept tail still fills the ring there. */
 const ACTIVITY_RING_WIDE_CHARS = 96;
 
-export type ActivityRingItem =
+type ActivityRingItem =
   | { kind: "thinking"; text: string; key: string }
   | { kind: "tool"; label: string; current: boolean; key: string };
 
