@@ -552,6 +552,7 @@ describe("BotSettings thinking options", () => {
     const checked = options.find((option) => option.dataset.checked === "true");
     expect(checked?.dataset.value).toBe("openai-compatible@cred-compatible::beta");
     expect((await openOptions(thinkingField())).map((option) => option.textContent)).toEqual([
+      "Off",
       "Minimal",
       "Low",
       "Medium",
