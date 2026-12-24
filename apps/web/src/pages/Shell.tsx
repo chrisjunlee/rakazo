@@ -604,6 +604,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const rosterDrop = useRosterDrop({
     rpc,
     bots,
+    botSections,
     spaces,
     openSpaceId: bootstrapMe?.spaceId,
     reorderRosterBot: roster.reorderRosterBot,

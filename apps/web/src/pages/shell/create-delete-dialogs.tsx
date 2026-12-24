@@ -1,6 +1,6 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { AccountItem, AvailabilityKind, Bot, BotSection, Space } from "@rakazo/contracts";
-import { chooseSpaceId } from "@rakazo/core";
+import { chooseSpaceId, orderBotSectionsTree } from "@rakazo/core";
 import { botRemovalWarning } from "@rakazo/i18n/bot-removal";
 import {
   Button,
@@ -215,33 +215,49 @@ export function NewSpaceDialog({
 
 export function NewBotSectionDialog({
   bot,
+  parentSection,
   spaces,
+  sections,
   currentSpaceId = null,
   onCancel,
   onConfirm,
 }: {
   bot?: Pick<Bot, "name">;
+  parentSection?: Pick<BotSection, "id" | "name">;
   spaces?: readonly Space[];
+  sections?: readonly BotSection[];
   currentSpaceId?: string | null;
   onCancel: () => void;
-  onConfirm: (name: string, client: RpcClient, spaceId?: string) => Promise<void>;
+  onConfirm: (
+    name: string,
+    client: RpcClient,
+    spaceId?: string,
+    parentId?: string | null,
+  ) => Promise<void>;
 }) {
   const { t } = useLingui();
   const nameId = useId();
   const spaceSelectId = useId();
+  const parentSelectId = useId();
   const [name, setName] = useState("");
-  const pickSpace = !bot && Boolean(spaces && spaces.length > 1);
+  const pickSpace = !bot && !parentSection && Boolean(spaces && spaces.length > 1);
   const [spaceId, setSpaceId] = useState(() =>
     spaces ? chooseSpaceId(null, spaces, currentSpaceId) : "",
   );
+  const [selectedParentId, setSelectedParentId] = useState<string>(parentSection?.id ?? "");
   useEffect(() => {
     if (!spaces || spaces.length === 0) return;
     setSpaceId((current) => chooseSpaceId(current, spaces, currentSpaceId));
   }, [spaces, currentSpaceId]);
+  const availableSections = parentSection
+    ? []
+    : (spaces?.find((space) => space.id === spaceId)?.botSections ?? sections ?? []);
+  const orderedParents = orderBotSectionsTree(availableSections);
+  const pickParent = !parentSection && orderedParents.length > 0;
   // The parent closes this dialog once the section exists, so a success keeps it held.
   const save = useSave({
-    save: (input: { name: string; spaceId?: string }, client) =>
-      onConfirm(input.name, client, input.spaceId),
+    save: (input: { name: string; spaceId?: string; parentId?: string | null }, client) =>
+      onConfirm(input.name, client, input.spaceId, input.parentId),
     closesScreen: true,
   });
   const saving = save.pending;
@@ -256,16 +272,25 @@ export function NewBotSectionDialog({
             event.preventDefault();
             const trimmed = name.trim();
             if (!trimmed || saving) return;
-            save.run({ name: trimmed, ...(pickSpace && spaceId ? { spaceId } : {}) });
+            const resolvedParentId = parentSection ? parentSection.id : selectedParentId || null;
+            save.run({
+              name: trimmed,
+              ...(pickSpace && spaceId ? { spaceId } : {}),
+              ...(resolvedParentId ? { parentId: resolvedParentId } : {}),
+            });
           }}
         >
           <DialogHeader>
             <DialogTitle>
-              <Trans>New section</Trans>
+              {parentSection ? <Trans>New subsection</Trans> : <Trans>New section</Trans>}
             </DialogTitle>
             {bot ? (
               <DialogDescription>
                 <Trans>Create a section and move {bot.name} into it.</Trans>
+              </DialogDescription>
+            ) : parentSection ? (
+              <DialogDescription>
+                <Trans>Create a subsection inside {parentSection.name}.</Trans>
               </DialogDescription>
             ) : null}
           </DialogHeader>
@@ -277,10 +302,34 @@ export function NewBotSectionDialog({
               <OptionSelect
                 id={spaceSelectId}
                 value={spaceId}
-                onValueChange={setSpaceId}
+                onValueChange={(nextSpaceId) => {
+                  setSpaceId(nextSpaceId);
+                  setSelectedParentId("");
+                }}
                 disabled={saving}
                 options={spaces.map((space) => ({ value: space.id, label: space.name }))}
                 data-testid="new-section-space"
+              />
+            </Field>
+          ) : null}
+          {pickParent ? (
+            <Field>
+              <FieldLabel htmlFor={parentSelectId} className="font-normal text-foreground/75">
+                <Trans>Parent section</Trans>
+              </FieldLabel>
+              <OptionSelect
+                id={parentSelectId}
+                value={selectedParentId}
+                onValueChange={setSelectedParentId}
+                disabled={saving}
+                options={[
+                  { value: "", label: t`None (top-level)` },
+                  ...orderedParents.map((node) => ({
+                    value: node.section.id,
+                    label: `${"— ".repeat(node.depth)}${node.section.name}`,
+                  })),
+                ]}
+                data-testid="new-section-parent"
               />
             </Field>
           ) : null}

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { groupBotsForSidebar, reorderBotTo } from "./bot-sections.js";
+import {
+  groupBotsForSidebar,
+  orderBotSectionsTree,
+  reorderBotTo,
+  sectionDescendantIds,
+} from "./bot-sections.js";
 
 const sections = [
   { id: "work", name: "Work" },
@@ -61,6 +66,65 @@ describe("groupBotsForSidebar", () => {
   it("does not add a heading before sections or pins exist", () => {
     const groups = groupBotsForSidebar([{ id: "first", pinned: false, sectionId: null }], []);
     expect(groups[0]?.title).toBeNull();
+  });
+
+  it("orders nested sections depth-first and keeps ancestor headings when descendants have bots", () => {
+    const nested = [
+      { id: "lab", name: "Inter Laboratory", parentId: null },
+      { id: "pi", name: "PI", parentId: "lab" },
+      { id: "petri", name: "PT Petri dish", parentId: "lab" },
+      { id: "sub", name: "Culture", parentId: "petri" },
+      { id: "other", name: "Other", parentId: null },
+    ];
+    const groups = groupBotsForSidebar([{ id: "b1", pinned: false, sectionId: "sub" }], nested);
+    expect(
+      groups.map((g) => ({
+        key: g.key,
+        depth: g.depth,
+        parentId: g.parentId,
+        ancestorIds: g.ancestorIds,
+        bots: g.bots.map((b) => b.id),
+      })),
+    ).toEqual([
+      { key: "section:lab", depth: 0, parentId: null, ancestorIds: [], bots: [] },
+      { key: "section:petri", depth: 1, parentId: "lab", ancestorIds: ["lab"], bots: [] },
+      {
+        key: "section:sub",
+        depth: 2,
+        parentId: "petri",
+        ancestorIds: ["lab", "petri"],
+        bots: ["b1"],
+      },
+    ]);
+  });
+});
+
+describe("orderBotSectionsTree & sectionDescendantIds", () => {
+  it("handles orphaned parents and cycles safely without dropping sections", () => {
+    const ordered = orderBotSectionsTree([
+      { id: "a", name: "A", parentId: "b" },
+      { id: "b", name: "B", parentId: "a" },
+      { id: "c", name: "C", parentId: "missing" },
+    ]);
+    expect(ordered.map((n) => [n.section.id, n.depth, n.parentId])).toEqual([
+      ["a", 0, null],
+      ["b", 0, null],
+      ["c", 0, null],
+    ]);
+  });
+
+  it("collects all descendants recursively", () => {
+    const descendants = sectionDescendantIds(
+      [
+        { id: "lab", parentId: null },
+        { id: "petri", parentId: "lab" },
+        { id: "culture", parentId: "petri" },
+        { id: "pi", parentId: "lab" },
+        { id: "other", parentId: null },
+      ],
+      "lab",
+    );
+    expect([...descendants].sort()).toEqual(["culture", "petri", "pi"]);
   });
 });
 

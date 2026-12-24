@@ -61,6 +61,7 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("bot_section"),
     id: Id,
+    parentId: Id.nullable().optional(),
     name: z.string(),
     position: z.number().int(),
     createdAt: IsoDate,

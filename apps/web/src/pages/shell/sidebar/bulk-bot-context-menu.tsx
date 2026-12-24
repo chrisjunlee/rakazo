@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { BotSection } from "@rakazo/contracts";
+import { orderBotSectionsTree } from "@rakazo/core";
 import {
   ContextMenuContent,
   ContextMenuItem,
@@ -77,8 +78,14 @@ export function BulkBotContextMenu({
             {t`Move to`}
           </ContextMenuSubTrigger>
           <ContextMenuSubContent className="max-h-[min(420px,calc(100vh-16px))] min-w-[180px] overflow-y-auto">
-            {sections.map((section) => (
-              <ContextMenuItem key={section.id} onClick={() => onMoveToSection(section.id)}>
+            {orderBotSectionsTree(sections).map(({ section, depth }) => (
+              <ContextMenuItem
+                key={section.id}
+                style={
+                  depth > 0 ? { paddingInlineStart: `${8 + Math.min(depth, 6) * 12}px` } : undefined
+                }
+                onClick={() => onMoveToSection(section.id)}
+              >
                 <Folder />
                 <span dir="auto">{section.name}</span>
               </ContextMenuItem>

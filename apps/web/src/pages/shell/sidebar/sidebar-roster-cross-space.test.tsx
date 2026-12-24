@@ -13,9 +13,11 @@ import { useShellNavigation } from "../use-shell-navigation";
 import { useRosterDrop, useSpaceRoster } from "./use-space-roster";
 
 const remoteReorder = vi.hoisted(() => vi.fn(async () => ({ ok: true as const })));
+const remoteSectionUpdate = vi.hoisted(() => vi.fn(async () => ({})));
 const rpcForSpaceMock = vi.hoisted(() =>
   vi.fn(() => ({
     bots: { reorder: remoteReorder, update: vi.fn(async () => ({})) },
+    botSections: { update: remoteSectionUpdate },
     groups: { update: vi.fn(async () => ({})) },
   })),
 );
@@ -203,6 +205,118 @@ describe("cross-space roster reordering", () => {
       "b2b",
       "b2a",
     ]);
+
+    await act(async () => root.unmount());
+  });
+
+  it("supports nesting and promoting sections via drag-and-drop while preventing cycles and cross-space drops", async () => {
+    const activeSectionUpdate = vi.fn(async () => ({}));
+    const listSpaces = vi.fn(async () => ({
+      current: { bots: [], groups: [], botSections: [] },
+      spaces: [],
+    }));
+    const rpc = {
+      bots: { reorder: vi.fn(async () => ({ ok: true as const })), list: vi.fn(async () => []) },
+      botSections: { update: activeSectionUpdate },
+      groups: { list: vi.fn(async () => []) },
+      spaces: { list: listSpaces },
+    } as unknown as ReturnType<typeof createSpaceRpc>;
+
+    const botSections = [
+      { id: "lab", name: "LABORATORY", parentId: null, position: 0, createdAt: "", updatedAt: "" },
+      {
+        id: "llm",
+        name: "LOCAL-LLM-TEST",
+        parentId: null,
+        position: 1,
+        createdAt: "",
+        updatedAt: "",
+      },
+      {
+        id: "petri",
+        name: "PT Petri dish",
+        parentId: "lab",
+        position: 0,
+        createdAt: "",
+        updatedAt: "",
+      },
+    ];
+    let drop!: ReturnType<typeof useRosterDrop>;
+
+    function Harness() {
+      const activeGroupId = useRef<string | undefined>(undefined);
+      drop = useRosterDrop({
+        rpc,
+        bots: [],
+        botSections,
+        spaces: [
+          {
+            id: "space-1",
+            name: "Personal",
+            botSections,
+            bots: [],
+            groups: [],
+            externalConversations: [],
+          },
+          {
+            id: "space-2",
+            name: "Other",
+            botSections: [],
+            bots: [],
+            groups: [],
+            externalConversations: [],
+          },
+        ] as unknown as Space[],
+        openSpaceId: "space-1",
+        reorderRosterBot: vi.fn(),
+        refreshBots: async () => undefined,
+        refreshGroupThread: async () => ({}) as never,
+        activeGroupId,
+        setSendError: vi.fn(),
+      });
+      return null;
+    }
+
+    const root = createRoot(document.createElement("div"));
+    await act(async () => {
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <BrowserRouter>
+            <Harness />
+          </BrowserRouter>
+        </I18nProvider>,
+      );
+    });
+
+    // Drag LOCAL-LLM-TEST onto LABORATORY -> allowed
+    await act(async () => {
+      drop.setDraggedSection({ id: "llm", spaceId: "space-1", parentId: null });
+    });
+    expect(drop.canDropSectionOn("lab", "space-1")).toBe(true);
+    expect(drop.canDropSectionOn("llm", "space-1")).toBe(false); // self
+    expect(drop.canDropSectionOn(null, "space-1")).toBe(false); // already top-level
+    expect(drop.canDropSectionOn("lab", "space-2")).toBe(false); // cross-space
+
+    await act(async () => {
+      drop.dropSectionOn("lab", "space-1");
+    });
+    expect(activeSectionUpdate).toHaveBeenCalledWith({ sectionId: "llm", parentId: "lab" });
+
+    // Drag LABORATORY onto its own descendant PT Petri dish -> refused (cycle)
+    await act(async () => {
+      drop.setDraggedSection({ id: "lab", spaceId: "space-1", parentId: null });
+    });
+    expect(drop.canDropSectionOn("petri", "space-1")).toBe(false);
+
+    // Drag PT Petri dish onto Unassigned (null) -> promotes to top-level
+    await act(async () => {
+      drop.setDraggedSection({ id: "petri", spaceId: "space-1", parentId: "lab" });
+    });
+    expect(drop.canDropSectionOn(null, "space-1")).toBe(true);
+    await act(async () => {
+      drop.dropSectionOn(null, "space-1");
+    });
+    expect(activeSectionUpdate).toHaveBeenCalledWith({ sectionId: "petri", parentId: null });
 
     await act(async () => root.unmount());
   });

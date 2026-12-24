@@ -13,7 +13,7 @@ function chat(id: string, name: string) {
     title: "",
     preview: "",
     pinned: false,
-    sectionId: null,
+    sectionId: null as string | null,
     parentBotId: null,
   };
 }
@@ -212,6 +212,68 @@ describe("sidebarGroupsForSpaces", () => {
     expect(
       sidebarGroupsForSpaces([space("space-1", "Personal", { canRename: true })], "missing"),
     ).toEqual([]);
+  });
+
+  it("orders nested sections with depth and ancestors, including empty subsections", () => {
+    const groups = sidebarGroupsForSpaces(
+      [
+        {
+          ...space("space-1", "Personal", {
+            bots: [{ ...chat("bot-1", "Helper"), sectionId: "pi" }],
+          }),
+          botSections: [
+            { id: "lab", name: "Inter Laboratory", parentId: null },
+            { id: "petri", name: "PT Petri dish", parentId: "lab" },
+            { id: "pi", name: "PI", parentId: "lab" },
+          ],
+        },
+      ],
+      "",
+    );
+
+    expect(
+      groups.map((group) => ({
+        key: group.key,
+        title: group.title,
+        depth: group.depth,
+        parentId: group.parentId,
+        ancestorIds: group.ancestorIds,
+        botCount: group.bots.length,
+      })),
+    ).toEqual([
+      {
+        key: "section:lab",
+        title: "Inter Laboratory",
+        depth: 0,
+        parentId: null,
+        ancestorIds: [],
+        botCount: 0,
+      },
+      {
+        key: "section:petri",
+        title: "PT Petri dish",
+        depth: 1,
+        parentId: "lab",
+        ancestorIds: ["lab"],
+        botCount: 0,
+      },
+      {
+        key: "section:pi",
+        title: "PI",
+        depth: 1,
+        parentId: "lab",
+        ancestorIds: ["lab"],
+        botCount: 1,
+      },
+      {
+        key: "unassigned",
+        title: "Unassigned",
+        depth: 0,
+        parentId: null,
+        ancestorIds: [],
+        botCount: 0,
+      },
+    ]);
   });
 });
 

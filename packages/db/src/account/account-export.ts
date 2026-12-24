@@ -148,10 +148,35 @@ async function* spaceRecords(
     where: tenant,
     orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
   });
-  for (const section of sections)
+  const sectionIds = new Set(sections.map((section) => section.id));
+  const emittedSections = new Set<string>();
+  const orderedSections: typeof sections = [];
+  const remaining = [...sections];
+  while (remaining.length > 0) {
+    let progressed = false;
+    for (let i = 0; i < remaining.length; ) {
+      const section = remaining[i]!;
+      const parentId =
+        section.parentId && sectionIds.has(section.parentId) ? section.parentId : null;
+      if (!parentId || emittedSections.has(parentId)) {
+        orderedSections.push(section);
+        emittedSections.add(section.id);
+        remaining.splice(i, 1);
+        progressed = true;
+      } else {
+        i += 1;
+      }
+    }
+    if (!progressed) {
+      orderedSections.push(...remaining);
+      break;
+    }
+  }
+  for (const section of orderedSections)
     yield {
       type: "bot_section",
       id: section.id,
+      parentId: section.parentId && sectionIds.has(section.parentId) ? section.parentId : null,
       name: section.name,
       position: section.position,
       createdAt: iso(section.createdAt),

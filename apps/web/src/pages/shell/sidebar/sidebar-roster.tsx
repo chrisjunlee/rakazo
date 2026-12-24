@@ -20,7 +20,15 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@rakazo/ui-web";
-import { ChevronDown, CircleAlert, Globe, Pencil, Settings, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  CircleAlert,
+  FolderPlus,
+  Globe,
+  Pencil,
+  Settings,
+  Trash2,
+} from "lucide-react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { useChatPreload } from "../../../lib/chat/preload-chats";
 import {
@@ -42,6 +50,7 @@ import { SidebarSpace } from "./sidebar-space";
 import type { sidebarGroupsForSpaces } from "./space-sidebar";
 import type { BulkBotSelection } from "./use-bulk-bot-selection";
 import type { useSidebarView } from "./use-sidebar-view";
+import type { DraggedSection } from "./use-space-roster";
 
 export function SidebarRoster({
   inbox,
@@ -57,6 +66,7 @@ export function SidebarRoster({
   applyRosterDrop,
   openSpaceChat,
   openSpaceSettings,
+  setNewSectionTarget,
   setRenameSectionTarget,
   setDeleteSectionTarget,
   toggleSidebarSection,
@@ -69,6 +79,10 @@ export function SidebarRoster({
   displayedRunError,
   draggedBotId,
   setDraggedBotId,
+  draggedSection,
+  setDraggedSection,
+  canDropSectionOn,
+  dropSectionOn,
   chatMenu,
   reorderRosterBot,
   activeSnapshot,
@@ -101,6 +115,11 @@ export function SidebarRoster({
   ) => void;
   openSpaceChat: (spaceId: string, path: string) => void;
   openSpaceSettings: (spaceId: string) => void;
+  setNewSectionTarget?: (target: {
+    kind: "subsection";
+    parentSection: BotSection;
+    spaceId: string;
+  }) => void;
   setRenameSectionTarget: (target: { section: BotSection; spaceId: string }) => void;
   setDeleteSectionTarget: (target: { section: BotSection; spaceId: string }) => void;
   toggleSidebarSection: (key: string) => void;
@@ -114,6 +133,10 @@ export function SidebarRoster({
   displayedRunError: string | null;
   draggedBotId: string | null;
   setDraggedBotId: (id: string | null) => void;
+  draggedSection?: DraggedSection | null;
+  setDraggedSection?: (section: DraggedSection | null) => void;
+  canDropSectionOn?: (targetParentId: string | null, targetSpaceId: string) => boolean;
+  dropSectionOn?: (targetParentId: string | null, targetSpaceId: string) => void;
   chatMenu: ChatMenuState;
   reorderRosterBot: (
     sourceId: string,
@@ -156,6 +179,20 @@ export function SidebarRoster({
   const renderGroups = (groups: typeof sidebarGroups) => (
     <>
       {groups.map((group, groupIndex) => {
+        const ancestorCollapsed =
+          !searching &&
+          !mini &&
+          Boolean(
+            group.ancestorIds?.some((ancestorId) =>
+              collapsedSidebarSections.has(
+                group.showLock
+                  ? `space:${group.spaceId}:section:${ancestorId}`
+                  : `section:${ancestorId}`,
+              ),
+            ),
+          );
+        if (ancestorCollapsed) return null;
+        const depth = group.depth ?? 0;
         const title = group.showLock ? group.subtitle : group.title;
         const collapsed = !searching && Boolean(title) && collapsedSidebarSections.has(group.key);
         const canReorderGroup = !inbox.labels.size || group.key !== "recent";
@@ -167,7 +204,17 @@ export function SidebarRoster({
             : [];
         const settingsLabel =
           !group.showLock && group.canOpenSpaceSettings ? t`Settings for ${group.spaceName}` : null;
-        const chatCount = collapsed ? group.bots.length : 0;
+        const descendantBotsCount =
+          collapsed && group.sectionId
+            ? groups.reduce(
+                (sum, other) =>
+                  other.spaceId === group.spaceId && other.ancestorIds?.includes(group.sectionId!)
+                    ? sum + other.bots.length
+                    : sum,
+                0,
+              )
+            : 0;
+        const chatCount = collapsed ? group.bots.length + descendantBotsCount : 0;
         const tiles = group.tiles && !mini;
         const headerDropTarget: RosterDropTarget | null =
           canReorderGroup &&
@@ -190,20 +237,49 @@ export function SidebarRoster({
               if (!mini && !searching) toggleSidebarSection(group.key);
             }}
             data-sidebar-group={group.key}
-            className={`flex flex-col gap-0.5 ${mini && groupIndex > 0 ? "mt-2 border-t border-sidebar-border pt-2" : ""}`}
+            data-sidebar-section-depth={depth > 0 ? depth : undefined}
+            style={
+              !mini && depth > 0
+                ? { paddingInlineStart: `${Math.min(depth, 6) * 16}px` }
+                : undefined
+            }
+            className={`flex flex-col ${depth > 0 ? "gap-0" : "gap-0.5"} ${mini && groupIndex > 0 ? "mt-2 border-t border-sidebar-border pt-2" : ""}`}
           >
             {!mini && title ? (
               // biome-ignore lint/a11y/useSemanticElements: groups sidebar controls, not form fields; Move to remains the keyboard alternative.
               <div
                 role="group"
+                draggable={Boolean(section && setDraggedSection)}
                 data-roster-drop={rosterDropKey === headerDropKey ? "true" : undefined}
-                className={`group/header mt-2 grid rounded-lg ${rosterDropKey === headerDropKey ? "bg-sidebar-accent" : ""}`}
+                data-section-dragged={
+                  section && draggedSection?.id === section.id ? "true" : undefined
+                }
+                className={`group/header ${depth > 0 ? "mt-0.5" : "mt-2"} grid rounded-lg ${rosterDropKey === headerDropKey ? "bg-sidebar-accent" : ""} ${section && draggedSection?.id === section.id ? "opacity-50" : ""}`}
+                onDragStart={(event) => {
+                  if (!section || !setDraggedSection) return;
+                  event.stopPropagation();
+                  setDraggedBotId(null);
+                  setDraggedSection({
+                    id: section.id,
+                    spaceId: group.spaceId,
+                    parentId: section.parentId ?? null,
+                  });
+                  event.dataTransfer.effectAllowed = "move";
+                  event.dataTransfer.setData("text/plain", `section:${section.id}`);
+                }}
+                onDragEnd={() => {
+                  setDraggedSection?.(null);
+                  setRosterDropKey(null);
+                }}
                 onDragOver={(event) => {
-                  if (
-                    !headerDropTarget ||
-                    !rosterDropAction(headerDropTarget, false, group.spaceId)
-                  )
-                    return;
+                  if (!headerDropTarget) return;
+                  const canBotDrop = Boolean(
+                    rosterDropAction(headerDropTarget, false, group.spaceId),
+                  );
+                  const canSectionDrop = Boolean(
+                    draggedSection && canDropSectionOn?.(group.sectionId, group.spaceId),
+                  );
+                  if (!canBotDrop && !canSectionDrop) return;
                   event.preventDefault();
                   event.dataTransfer.dropEffect = "move";
                   if (rosterDropKey !== headerDropKey) setRosterDropKey(headerDropKey);
@@ -213,6 +289,18 @@ export function SidebarRoster({
                 }}
                 onDrop={(event) => {
                   if (!headerDropTarget) return;
+                  if (draggedSection && dropSectionOn) {
+                    event.preventDefault();
+                    if (
+                      group.sectionId &&
+                      canDropSectionOn?.(group.sectionId, group.spaceId) &&
+                      collapsedSidebarSections.has(group.key)
+                    ) {
+                      toggleSidebarSection(group.key);
+                    }
+                    dropSectionOn(group.sectionId, group.spaceId);
+                    return;
+                  }
                   event.preventDefault();
                   applyRosterDrop(
                     headerDropTarget,
@@ -225,7 +313,7 @@ export function SidebarRoster({
                 <ContextMenu disabled={!section}>
                   <ContextMenuTrigger
                     render={<CollapsibleTrigger />}
-                    className="col-start-1 row-start-1 flex w-full min-w-0 items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-start text-body-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+                    className={`col-start-1 row-start-1 flex w-full min-w-0 items-center justify-between gap-2 rounded-lg px-2.5 ${depth > 0 ? "py-0.5" : "py-1.5"} text-start text-body-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring`}
                     onContextMenu={section ? (event) => event.currentTarget.focus() : undefined}
                     aria-description={
                       chatCount > 0
@@ -264,6 +352,20 @@ export function SidebarRoster({
                       aria-label={t`Actions for ${section.name}`}
                       className="w-[220px]"
                     >
+                      {setNewSectionTarget ? (
+                        <ContextMenuItem
+                          onClick={() =>
+                            setNewSectionTarget({
+                              kind: "subsection",
+                              parentSection: section,
+                              spaceId: group.spaceId,
+                            })
+                          }
+                        >
+                          <FolderPlus />
+                          {t`New subsection`}
+                        </ContextMenuItem>
+                      ) : null}
                       <ContextMenuItem
                         onClick={() => setRenameSectionTarget({ section, spaceId: group.spaceId })}
                       >

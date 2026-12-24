@@ -42,7 +42,10 @@ import type { Panel } from "./right-panel-state";
 import type { ComputerVpnController } from "./use-computer-vpn";
 
 type ChatTarget = { kind: "bot"; chat: SpaceBot } | { kind: "group"; chat: SpaceGroup };
-type NewSectionTarget = ChatTarget | { kind: "empty" };
+type NewSectionTarget =
+  | ChatTarget
+  | { kind: "empty" }
+  | { kind: "subsection"; parentSection: BotSection; spaceId: string };
 type SectionTarget = { section: BotSection; spaceId: string };
 
 export function KeyboardShortcuts(props: ComponentProps<typeof KeyboardShortcutsDialog>) {
@@ -238,19 +241,38 @@ export function ShellDialogs({
 
       {newSectionTarget ? (
         <NewBotSectionDialog
-          bot={newSectionTarget.kind === "empty" ? undefined : newSectionTarget.chat}
+          bot={
+            newSectionTarget.kind === "bot" || newSectionTarget.kind === "group"
+              ? newSectionTarget.chat
+              : undefined
+          }
+          parentSection={
+            newSectionTarget.kind === "subsection" ? newSectionTarget.parentSection : undefined
+          }
           spaces={newSectionTarget.kind === "empty" ? spaces : undefined}
+          sections={
+            newSectionTarget.kind === "bot" || newSectionTarget.kind === "group"
+              ? (spaces.find((space) => space.id === newSectionTarget.chat.spaceId)?.botSections ??
+                [])
+              : undefined
+          }
           currentSpaceId={me?.spaceId ?? shellSpaceId}
           onCancel={() => setNewSectionTarget(null)}
-          onConfirm={async (name, client, spaceId) => {
+          onConfirm={async (name, client, spaceId, parentId) => {
             const targetSpaceId =
-              newSectionTarget.kind === "empty" ? spaceId : newSectionTarget.chat.spaceId;
+              newSectionTarget.kind === "empty"
+                ? spaceId
+                : newSectionTarget.kind === "subsection"
+                  ? newSectionTarget.spaceId
+                  : newSectionTarget.chat.spaceId;
             await client.botSections.create(
               newSectionTarget.kind === "bot"
-                ? { botId: newSectionTarget.chat.id, name }
+                ? { botId: newSectionTarget.chat.id, name, ...(parentId ? { parentId } : {}) }
                 : newSectionTarget.kind === "group"
-                  ? { groupId: newSectionTarget.chat.id, name }
-                  : { name },
+                  ? { groupId: newSectionTarget.chat.id, name, ...(parentId ? { parentId } : {}) }
+                  : newSectionTarget.kind === "subsection"
+                    ? { name, parentId: newSectionTarget.parentSection.id }
+                    : { name, ...(parentId ? { parentId } : {}) },
               targetSpaceId ? { context: { spaceId: targetSpaceId } } : undefined,
             );
             setNewSectionTarget(null);
@@ -281,7 +303,11 @@ export function ShellDialogs({
         <DeleteItemDialog
           item={deleteSectionTarget.section}
           noun="section"
-          description={<Trans>Its bots and groups are kept and leave the section.</Trans>}
+          description={
+            <Trans>
+              Its bots and groups leave the section, and any subsections move up a level.
+            </Trans>
+          }
           onCancel={() => setDeleteSectionTarget(null)}
           onConfirm={async () => {
             await rpc.botSections.remove(

@@ -1,4 +1,10 @@
-import { chatSnoozed, chatWoke, groupBotsForSidebar, unifiedInboxGroups } from "@rakazo/core";
+import {
+  chatSnoozed,
+  chatWoke,
+  groupBotsForSidebar,
+  orderBotSectionsTree,
+  unifiedInboxGroups,
+} from "@rakazo/core";
 
 type SidebarChat = {
   id: string;
@@ -18,7 +24,7 @@ type SidebarSpace<TBot extends SidebarChat, TGroup extends SidebarChat> = {
   hasGuests?: boolean;
   bots: readonly TBot[];
   groups: readonly TGroup[];
-  botSections: readonly { id: string; name: string }[];
+  botSections: readonly { id: string; name: string; parentId?: string | null }[];
 };
 
 export async function commitSpaceRename(input: {
@@ -61,13 +67,21 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
       space.botSections,
       { labels },
     );
+    const orderedSections = orderBotSectionsTree(space.botSections);
     // Keep destinations visible after their last bot is dragged out. Search
     // still hides empty lists, and spaces without sections keep their old layout.
-    if (!needle && space.botSections.length > 0 && grouped.length > 0) {
-      for (const section of space.botSections) {
-        const key = `section:${section.id}`;
+    if (!needle && orderedSections.length > 0 && grouped.length > 0) {
+      for (const node of orderedSections) {
+        const key = `section:${node.section.id}`;
         if (!grouped.some((group) => group.key === key)) {
-          grouped.push({ key, title: section.name, bots: [] });
+          grouped.push({
+            key,
+            title: node.section.name,
+            bots: [],
+            depth: node.depth,
+            parentId: node.parentId,
+            ancestorIds: node.ancestorIds,
+          });
         }
       }
       if (!grouped.some((group) => group.key === "unassigned")) {
@@ -75,7 +89,7 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
       }
       const order = [
         "pinned",
-        ...space.botSections.map((section) => `section:${section.id}`),
+        ...orderedSections.map((node) => `section:${node.section.id}`),
         "unassigned",
       ];
       grouped.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
@@ -102,6 +116,9 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
         ...group,
         tiles: group.key === "pinned",
         sectionId: group.key.startsWith("section:") ? group.key.slice("section:".length) : null,
+        depth: group.depth ?? 0,
+        parentId: group.parentId ?? null,
+        ancestorIds: group.ancestorIds ?? [],
         key: showSpaceNames ? `space:${space.id}:${group.key}` : group.key,
         title,
         subtitle: showSpaceNames && group.title ? group.title : undefined,
@@ -123,13 +140,18 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
     // renamed or deleted after their last chat leaves.
     const emptySections = needle
       ? []
-      : space.botSections.map((section) => ({
-          key: showSpaceNames ? `space:${space.id}:section:${section.id}` : `section:${section.id}`,
-          title: showSpaceNames ? space.name : section.name,
-          subtitle: showSpaceNames ? section.name : undefined,
+      : orderedSections.map((node) => ({
+          key: showSpaceNames
+            ? `space:${space.id}:section:${node.section.id}`
+            : `section:${node.section.id}`,
+          title: showSpaceNames ? space.name : node.section.name,
+          subtitle: showSpaceNames ? node.section.name : undefined,
           bots: [] as (typeof sections)[number]["bots"],
           tiles: false,
-          sectionId: section.id as string | null,
+          sectionId: node.section.id as string | null,
+          depth: node.depth,
+          parentId: node.parentId,
+          ancestorIds: node.ancestorIds,
           showLock: showSpaceNames,
           shared: space.shared === true,
           hasGuests: space.hasGuests === true && showSpaceNames,
@@ -151,6 +173,9 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
         bots: [],
         tiles: false,
         sectionId: null,
+        depth: 0,
+        parentId: null,
+        ancestorIds: [],
         showLock: showSpaceNames,
         shared: space.shared === true,
         hasGuests: space.hasGuests === true,
@@ -209,6 +234,9 @@ export function unifiedSidebarGroups<
       title: null,
       subtitle: undefined,
       sectionId: null,
+      depth: 0,
+      parentId: null,
+      ancestorIds: [],
       emptySpaceId: undefined,
       canOpenSpaceSettings: false,
       bots,

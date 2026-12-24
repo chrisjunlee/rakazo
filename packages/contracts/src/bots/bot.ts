@@ -193,6 +193,7 @@ export const BotSectionName = z.string().trim().min(1).max(BOT_SECTION_NAME_MAX_
 
 export const BotSectionSchema = z.object({
   id: Id,
+  parentId: Id.nullable().optional(),
   name: z.string(),
   position: z.number().int().nonnegative(),
   createdAt: z.string(),

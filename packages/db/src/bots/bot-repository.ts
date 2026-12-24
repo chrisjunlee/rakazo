@@ -278,6 +278,7 @@ export function createRepos(
     return sections.map((section) => ({
       id: section.id,
       spaceId: section.spaceId,
+      parentId: section.parentId ?? null,
       name: section.name,
       position: section.position,
       createdAt: section.createdAt.toISOString(),
@@ -487,9 +488,10 @@ export function createRepos(
 
     async createBotSection(
       actor: Actor,
-      input: { botId?: string; groupId?: string; name: string },
+      input: { botId?: string; groupId?: string; name: string; parentId?: string | null },
     ) {
       const { name } = input;
+      const parentId = input.parentId ?? null;
       return prisma.$transaction(async (tx) => {
         const spaceOwner = input.botId ? await safeIsSpaceOwner(tx, actor) : false;
         let target: { id: string } | null = null;
@@ -525,11 +527,19 @@ export function createRepos(
           target = targetGroup;
         }
 
-        // Sections belong to the space: a name another member already used is the same section
-        // when filing a chat, or a conflict when creating a standalone section.
+        if (parentId !== null) {
+          const parent = await tx.botSection.findFirst({
+            where: { id: parentId, spaceId: actor.spaceId },
+            select: { id: true },
+          });
+          if (!parent) throw new IsolationError();
+        }
+
+        // Sections belong to the space: a name another member already used at the same level
+        // is the same section when filing a chat, or a conflict when creating a standalone section.
         await lockSpaceForContentCreation(tx, actor);
         const existing = await tx.botSection.findFirst({
-          where: { spaceId: actor.spaceId, name },
+          where: { spaceId: actor.spaceId, parentId, name },
           orderBy: [{ position: "asc" }, { createdAt: "asc" }],
         });
         if (existing && !target) throw new BotSectionNameConflictError();
@@ -539,11 +549,12 @@ export function createRepos(
             data: {
               spaceId: actor.spaceId,
               userId: actor.userId,
+              parentId,
               name,
               position:
                 ((
                   await tx.botSection.aggregate({
-                    where: { spaceId: actor.spaceId },
+                    where: { spaceId: actor.spaceId, parentId },
                     _max: { position: true },
                   })
                 )._max.position ?? -1) + 1,
@@ -559,6 +570,7 @@ export function createRepos(
         }
         return {
           id: section.id,
+          parentId: section.parentId ?? null,
           name: section.name,
           position: section.position,
           createdAt: section.createdAt.toISOString(),
@@ -567,7 +579,10 @@ export function createRepos(
       });
     },
 
-    async updateBotSection(actor: Actor, input: { sectionId: string; name: string }) {
+    async updateBotSection(
+      actor: Actor,
+      input: { sectionId: string; name?: string; parentId?: string | null },
+    ) {
       const section = await prisma.$transaction(async (tx) => {
         const existing = await tx.botSection.findFirst({
           where: {
@@ -576,21 +591,46 @@ export function createRepos(
           },
         });
         if (!existing) throw new IsolationError();
-        if (existing.name === input.name) return existing;
-        // Serializes with section creation so two members cannot both end up with one name.
+        const nextName = input.name ?? existing.name;
+        const nextParentId = input.parentId !== undefined ? input.parentId : existing.parentId;
+        if (nextName === existing.name && nextParentId === existing.parentId) return existing;
+        // Serializes with section creation so two members cannot both end up with one name
+        // or form a cycle concurrently.
         await lockSpaceForContentCreation(tx, actor);
+        if (nextParentId !== null) {
+          if (nextParentId === existing.id) throw new IsolationError();
+          const allSections = await tx.botSection.findMany({
+            where: { spaceId: actor.spaceId },
+            select: { id: true, parentId: true },
+          });
+          const byId = new Map(allSections.map((item) => [item.id, item.parentId]));
+          if (!byId.has(nextParentId)) throw new IsolationError();
+          const seen = new Set<string>([existing.id]);
+          let cursor: string | null | undefined = nextParentId;
+          while (cursor) {
+            if (seen.has(cursor)) throw new IsolationError();
+            seen.add(cursor);
+            cursor = byId.get(cursor) ?? null;
+          }
+        }
         const taken = await tx.botSection.findFirst({
-          where: { spaceId: actor.spaceId, name: input.name, id: { not: existing.id } },
+          where: {
+            spaceId: actor.spaceId,
+            parentId: nextParentId,
+            name: nextName,
+            id: { not: existing.id },
+          },
           select: { id: true },
         });
         if (taken) throw new BotSectionNameConflictError();
         return tx.botSection.update({
           where: { id: existing.id },
-          data: { name: input.name },
+          data: { name: nextName, parentId: nextParentId },
         });
       });
       return {
         id: section.id,
+        parentId: section.parentId ?? null,
         name: section.name,
         position: section.position,
         createdAt: section.createdAt.toISOString(),
@@ -598,21 +638,29 @@ export function createRepos(
       } satisfies BotSection;
     },
 
-    /** Delete one of the space's sections; its bots and groups stay, unsectioned (FK SetNull). */
+    /**
+     * Delete one of the space's sections; its bots and groups stay, unsectioned (FK SetNull),
+     * and direct subsections are promoted to the deleted section's parent (or top-level).
+     */
     async deleteBotSection(actor: Actor, input: { sectionId: string }) {
       return prisma.$transaction(async (tx) => {
         // The row lock blocks concurrent moves into this section until the delete commits.
-        const locked = await tx.$queryRaw<Array<{ id: string }>>`
-          SELECT id
+        const locked = await tx.$queryRaw<Array<{ id: string; parentId: string | null }>>`
+          SELECT id, "parentId"
           FROM bot_sections
           WHERE id = ${input.sectionId}
             AND "spaceId" = ${actor.spaceId}
           FOR UPDATE
         `;
-        if (locked.length !== 1) throw new IsolationError();
+        const target = locked[0];
+        if (locked.length !== 1 || !target) throw new IsolationError();
         const where = { sectionId: input.sectionId };
         const releasedBots = await tx.bot.count({ where });
         const releasedGroups = await tx.chatGroup.count({ where });
+        await tx.botSection.updateMany({
+          where: { spaceId: actor.spaceId, parentId: input.sectionId },
+          data: { parentId: target.parentId },
+        });
         await tx.botSection.delete({ where: { id: input.sectionId } });
         return { id: input.sectionId, releasedBots, releasedGroups };
       });

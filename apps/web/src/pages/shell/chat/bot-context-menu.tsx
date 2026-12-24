@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, BotSection, VpnProfileInfo } from "@rakazo/contracts";
 import type { SnoozePreset } from "@rakazo/core";
-import { SNOOZE_PRESETS, snoozePresetTime } from "@rakazo/core";
+import { orderBotSectionsTree, SNOOZE_PRESETS, snoozePresetTime } from "@rakazo/core";
 import {
   ContextMenuContent,
   ContextMenuItem,
@@ -110,8 +110,14 @@ export function BotContextMenu({
           {t`Move to`}
         </ContextMenuSubTrigger>
         <ContextMenuSubContent className="max-h-[min(420px,calc(100vh-16px))] min-w-[180px] overflow-y-auto">
-          {sections.map((section) => (
-            <ContextMenuItem key={section.id} onClick={() => onMoveToSection(section.id)}>
+          {orderBotSectionsTree(sections).map(({ section, depth }) => (
+            <ContextMenuItem
+              key={section.id}
+              style={
+                depth > 0 ? { paddingInlineStart: `${8 + Math.min(depth, 6) * 12}px` } : undefined
+              }
+              onClick={() => onMoveToSection(section.id)}
+            >
               <Folder />
               <span dir="auto">{section.name}</span>
               {bot.sectionId === section.id ? <Check className="ms-auto" /> : null}

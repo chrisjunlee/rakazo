@@ -1,4 +1,4 @@
-import type { Bot, Me } from "@rakazo/contracts";
+import type { Bot, BotSection, Me } from "@rakazo/contracts";
 import type { ComponentProps } from "react";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { multiviewOpenPreference } from "../../lib/preferences/multiview-pref";
@@ -94,7 +94,12 @@ export function ShellSidebarHost({
   dialogs: {
     setNewSpaceOpen: SidebarProps["setNewSpaceOpen"];
     setCreateBotOpen: SidebarProps["setCreateBotOpen"];
-    setNewSectionTarget: (target: { kind: "empty" } | null) => void;
+    setNewSectionTarget: (
+      target:
+        | { kind: "empty" }
+        | { kind: "subsection"; parentSection: BotSection; spaceId: string }
+        | null,
+    ) => void;
     setRenameSectionTarget: RosterProps["setRenameSectionTarget"];
     setDeleteSectionTarget: RosterProps["setDeleteSectionTarget"];
     setDeleteTarget: ArchivedProps["setDeleteTarget"];
@@ -112,6 +117,10 @@ export function ShellSidebarHost({
     applyRosterDrop: RosterProps["applyRosterDrop"];
     draggedBotId: RosterProps["draggedBotId"];
     setDraggedBotId: RosterProps["setDraggedBotId"];
+    draggedSection: RosterProps["draggedSection"];
+    setDraggedSection: RosterProps["setDraggedSection"];
+    canDropSectionOn: RosterProps["canDropSectionOn"];
+    dropSectionOn: RosterProps["dropSectionOn"];
   };
   openSpaceChat: RosterProps["openSpaceChat"];
   openSpaceSettings: RosterProps["openSpaceSettings"];
@@ -190,6 +199,7 @@ export function ShellSidebarHost({
             openSpaceChat(spaceId, path);
           }}
           openSpaceSettings={openSpaceSettings}
+          setNewSectionTarget={dialogs.setNewSectionTarget}
           setRenameSectionTarget={dialogs.setRenameSectionTarget}
           setDeleteSectionTarget={dialogs.setDeleteSectionTarget}
           toggleSidebarSection={toggleSidebarSection}
@@ -202,6 +212,10 @@ export function ShellSidebarHost({
           displayedRunError={displayedRunError}
           draggedBotId={rosterDrop.draggedBotId}
           setDraggedBotId={rosterDrop.setDraggedBotId}
+          draggedSection={rosterDrop.draggedSection}
+          setDraggedSection={rosterDrop.setDraggedSection}
+          canDropSectionOn={rosterDrop.canDropSectionOn}
+          dropSectionOn={rosterDrop.dropSectionOn}
           chatMenu={chatMenu}
           reorderRosterBot={reorderRosterBot}
           activeSnapshot={activeSnapshot}

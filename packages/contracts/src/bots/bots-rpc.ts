@@ -186,6 +186,7 @@ export const botsRpc = {
           .object({
             botId: Id.optional(),
             groupId: Id.optional(),
+            parentId: Id.nullable().optional(),
             name: BotSectionName,
           })
           .superRefine((input, ctx) => {
@@ -199,7 +200,15 @@ export const botsRpc = {
           }),
       )
       .output(BotSectionSchema),
-    update: oc.input(z.object({ sectionId: Id, name: BotSectionName })).output(BotSectionSchema),
+    update: oc
+      .input(
+        z.object({
+          sectionId: Id,
+          name: BotSectionName.optional(),
+          parentId: Id.nullable().optional(),
+        }),
+      )
+      .output(BotSectionSchema),
     remove: oc.input(z.object({ sectionId: Id })).output(
       z.object({
         id: Id,

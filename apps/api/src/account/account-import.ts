@@ -385,6 +385,7 @@ class AccountImporter implements ArchiveSink {
             id: newId(),
             spaceId,
             userId,
+            parentId: record.parentId ? space.optional(record.parentId) : null,
             name: record.name,
             position: record.position,
             createdAt: new Date(record.createdAt),

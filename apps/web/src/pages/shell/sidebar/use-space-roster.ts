@@ -12,7 +12,7 @@ import type {
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import { WORKSPACE_APPS } from "@rakazo/contracts";
-import { reorderBotTo } from "@rakazo/core";
+import { reorderBotTo, sectionDescendantIds } from "@rakazo/core";
 import type { RosterDropTarget } from "@rakazo/core/bot-sections";
 import { resolveRosterDrop } from "@rakazo/core/bot-sections";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -734,10 +734,17 @@ export function useSpaceBootstrap({
   return rosterSignals;
 }
 
-/** Dragging a bot in the roster: reorder it, move it to a section, or add it to a group. */
+export type DraggedSection = {
+  id: string;
+  spaceId: string;
+  parentId: string | null;
+};
+
+/** Dragging a bot or section in the roster: reorder/move/join bots, or nest/un-nest sections. */
 export function useRosterDrop({
   rpc,
   bots,
+  botSections = [],
   spaces = [],
   openSpaceId,
   reorderRosterBot,
@@ -748,6 +755,7 @@ export function useRosterDrop({
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   bots: Bot[];
+  botSections?: BotSection[];
   spaces?: Space[];
   openSpaceId?: string;
   reorderRosterBot: SpaceRoster["reorderRosterBot"];
@@ -758,6 +766,7 @@ export function useRosterDrop({
 }) {
   const { t } = useLingui();
   const [draggedBotId, setDraggedBotId] = useState<string | null>(null);
+  const [draggedSection, setDraggedSection] = useState<DraggedSection | null>(null);
   const [rosterDropKey, setRosterDropKey] = useState<string | null>(null);
   const draggedBot: Pick<SpaceBot, "id" | "spaceId" | "sectionId" | "pinned"> | undefined =
     draggedBotId
@@ -771,6 +780,46 @@ export function useRosterDrop({
       return resolveRosterDrop({ dragged: draggedBot, target, sameList });
     },
     [draggedBot],
+  );
+  const canDropSectionOn = useCallback(
+    (targetParentId: string | null, targetSpaceId: string) => {
+      if (!draggedSection) return false;
+      if (draggedSection.spaceId !== targetSpaceId) return false;
+      if (targetParentId === draggedSection.id) return false;
+      if (targetParentId === draggedSection.parentId) return false;
+      if (targetParentId !== null) {
+        const spaceSections =
+          openSpaceId && targetSpaceId === openSpaceId
+            ? botSections
+            : (spaces.find((space) => space.id === targetSpaceId)?.botSections ?? []);
+        const descendants = sectionDescendantIds(spaceSections, draggedSection.id);
+        if (descendants.has(targetParentId)) return false;
+      }
+      return true;
+    },
+    [botSections, draggedSection, openSpaceId, spaces],
+  );
+  const dropSectionOn = useCallback(
+    (targetParentId: string | null, targetSpaceId: string) => {
+      const allowed = canDropSectionOn(targetParentId, targetSpaceId);
+      const section = draggedSection;
+      setDraggedSection(null);
+      setRosterDropKey(null);
+      if (!allowed || !section) return;
+      setSendError(null);
+      const client =
+        !openSpaceId || section.spaceId === openSpaceId ? rpc : rpcForSpace(section.spaceId);
+      void client.botSections
+        .update({ sectionId: section.id, parentId: targetParentId })
+        .then(async () => {
+          await refreshBots();
+        })
+        .catch((error) => {
+          setSendError(errorText(error, t`Could not save`));
+          void refreshBots().catch(() => undefined);
+        });
+    },
+    [canDropSectionOn, draggedSection, openSpaceId, refreshBots, rpc, setSendError, t],
   );
   const applyRosterDrop = useCallback(
     (
@@ -815,9 +864,13 @@ export function useRosterDrop({
   return {
     draggedBotId,
     setDraggedBotId,
+    draggedSection,
+    setDraggedSection,
     rosterDropKey,
     setRosterDropKey,
     rosterDropAction,
     applyRosterDrop,
+    canDropSectionOn,
+    dropSectionOn,
   };
 }
