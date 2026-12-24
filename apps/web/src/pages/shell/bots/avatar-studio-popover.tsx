@@ -21,7 +21,6 @@ import {
   DialogTitle,
   Disclosure,
   defaultBotAvatarValue,
-  Notice,
   Tabs,
   TabsContent,
   TabsList,
@@ -32,6 +31,7 @@ import { Button } from "@rakazo/ui-web/components/ui/button";
 import { Check, Loader2, Pencil, Sparkles, Upload, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent } from "react";
 import { useEffect, useRef, useState } from "react";
+import { Notice } from "../../../components/Notice";
 import { AvatarDownloadMenu } from "./avatar-download-menu";
 import { AvatarPackPicker, CustomAvatarAction } from "./avatar-pack-picker";
 import { createAvatarUpload } from "./avatar-upload";

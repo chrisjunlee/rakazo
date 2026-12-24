@@ -90,12 +90,12 @@ export function TitleBarColorMenu({
           spellCheck={false}
           value={hex}
           onChange={(event) => setHex(event.target.value)}
-          className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 font-mono text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 font-mono text-caption text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
         <button
           type="submit"
           disabled={draft === null}
-          className="h-8 rounded-md border border-border px-2 text-xs font-medium text-foreground disabled:opacity-40"
+          className="h-8 rounded-md border border-border px-2 text-caption font-medium text-foreground disabled:opacity-40"
         >
           {t`Apply`}
         </button>
@@ -103,7 +103,7 @@ export function TitleBarColorMenu({
       <button
         type="button"
         role="menuitem"
-        className="mt-2 h-8 w-full rounded-md px-2 text-start text-xs text-muted-foreground hover:bg-muted"
+        className="mt-2 h-8 w-full rounded-md px-2 text-start text-caption text-muted-foreground hover:bg-muted"
         onClick={() => choose(null)}
       >
         {t`Use theme color`}

@@ -50,7 +50,7 @@ export function TitleBar() {
       <div
         ref={setBar}
         data-testid="title-bar"
-        className="rk-title-bar app-drag flex items-center border-b border-border px-3 text-xs font-medium text-muted-foreground"
+        className="rk-title-bar app-drag flex items-center border-b border-border px-3 text-caption font-medium text-muted-foreground"
       >
         {t`Rakazo`}
       </div>
