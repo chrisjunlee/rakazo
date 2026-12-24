@@ -1,14 +1,14 @@
 import { BOT_AVATAR_ENCODE_PATH, BOT_AVATAR_UPLOAD_MAX_BYTES } from "@rakazo/contracts";
 import { recheckSessionOnUnauthorized } from "../../../lib/query/rpc";
 
-export interface AvatarUploadCallbacks {
+interface AvatarUploadCallbacks {
   onSuccess: (value: string) => void;
   onStart?: () => void;
   onError?: (message: string) => void;
   onFinally?: () => void;
 }
 
-export interface AvatarUploadOptions {
+interface AvatarUploadOptions {
   encodeAnimated?: (file: File, signal: AbortSignal) => Promise<string>;
 }
 

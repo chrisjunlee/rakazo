@@ -10,7 +10,7 @@ export type BotListSection<T> = {
   ancestorIds?: string[];
 };
 
-export type SectionNode<TSection extends { id: string; name: string; parentId?: string | null }> = {
+type SectionNode<TSection extends { id: string; name: string; parentId?: string | null }> = {
   section: TSection;
   depth: number;
   parentId: string | null;

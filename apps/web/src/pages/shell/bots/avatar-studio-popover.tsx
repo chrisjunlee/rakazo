@@ -21,6 +21,7 @@ import {
   DialogTitle,
   Disclosure,
   defaultBotAvatarValue,
+  Notice,
   Tabs,
   TabsContent,
   TabsList,
@@ -443,9 +444,9 @@ export function AvatarStudioPopover({
                 </span>
               </button>
               {uploadError ? (
-                <p role="alert" className="mt-2 text-center text-caption text-destructive">
+                <Notice tone="error" className="mt-2">
                   {uploadError}
-                </p>
+                </Notice>
               ) : null}
             </TabsContent>
           </Tabs>

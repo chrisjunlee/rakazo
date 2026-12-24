@@ -145,7 +145,7 @@
   "apps/web/src/pages/shell/side-panel.tsx": 4,
   "apps/web/src/pages/shell/sidebar/space-sidebar.ts": 1,
   "apps/web/src/pages/shell/sidebar/use-chat-snooze.ts": 1,
-  "apps/web/src/pages/shell/sidebar/use-space-roster.ts": 4,
+  "apps/web/src/pages/shell/sidebar/use-space-roster.ts": 3,
   "apps/web/src/pages/shell/space-switch.ts": 1,
   "apps/web/src/pages/shell/use-routine-editor.ts": 2,
   "apps/web/src/pwa/register.ts": 1,

@@ -816,7 +816,7 @@ export function useRosterDrop({
         })
         .catch((error) => {
           setSendError(errorText(error, t`Could not save`));
-          void refreshBots().catch(() => undefined);
+          bestEffort("refresh roster after section drop", refreshBots());
         });
     },
     [canDropSectionOn, draggedSection, openSpaceId, refreshBots, rpc, setSendError, t],
@@ -856,7 +856,7 @@ export function useRosterDrop({
         })
         .catch((error) => {
           setSendError(errorText(error, t`Could not save`));
-          void refreshBots().catch(() => undefined);
+          bestEffort("refresh roster after section drop", refreshBots());
         });
     },
     [draggedBot, openSpaceId, refreshBots, reorderRosterBot, rosterDropAction, rpc, t],

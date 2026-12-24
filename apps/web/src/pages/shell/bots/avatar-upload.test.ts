@@ -1,12 +1,11 @@
 import { BOT_AVATAR_UPLOAD_MAX_BYTES } from "@rakazo/contracts";
+import { flush } from "@rakazo/core/test-async";
 import { afterEach, expect, it, vi } from "vitest";
 import { createAvatarUpload } from "./avatar-upload";
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 it.each(["first", "second", "cancel"])(
   "only publishes the latest avatar when %s finishes first",
