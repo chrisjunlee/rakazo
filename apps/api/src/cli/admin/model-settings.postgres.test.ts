@@ -135,7 +135,7 @@ dbTests("operator admin model-settings command", { timeout: 120_000 }, () => {
         reasoning: true,
         maxImagesPerPrompt: 4,
       });
-      expect(afterRow.modelDisplay).not.toBeNull();
+      expect(afterRow.modelDisplay).toEqual(modelDisplay(decrypted, afterRow.ciphertext) ?? null);
 
       const reset = JSON.parse(
         (await command("model-settings", "reset", credential.id, "qwen3-vl", "--json")).stdout,
