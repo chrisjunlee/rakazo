@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import {
+  buildAssistantTurnMessage,
+  checkBlastRadius,
+  countConsecutiveAutofixCommits,
+  extractVitestPathsFromLog,
+  isSensitivePath,
+} from "./deepseek-autofix.mjs";
+
+test("isSensitivePath blocks workflows, checks, migrations, lockfiles, secrets, and non-test auth", () => {
+  assert.equal(isSensitivePath(".github/workflows/ci.yml"), true);
+  assert.equal(isSensitivePath(".depot/workflows/test-suites.yml"), true);
+  assert.equal(isSensitivePath("scripts/checks/ratchets.test.mjs"), true);
+  assert.equal(isSensitivePath("packages/db/prisma/migrations/20270303/migration.sql"), true);
+  assert.equal(isSensitivePath("package.json"), true);
+  assert.equal(isSensitivePath("pnpm-lock.yaml"), true);
+  assert.equal(isSensitivePath(".env.production"), true);
+  assert.equal(isSensitivePath("apps/api/src/auth/session.ts"), true);
+
+  assert.equal(isSensitivePath("apps/api/src/auth/protected-rpc.test.ts"), false);
+  assert.equal(isSensitivePath("apps/web/src/components/ActivityRing.tsx"), false);
+});
+
+test("countConsecutiveAutofixCommits stops at first non-autofix commit", () => {
+  assert.equal(countConsecutiveAutofixCommits(["feat(web): something"]), 0);
+  assert.equal(
+    countConsecutiveAutofixCommits([
+      "fix(ci): auto-fix run 100 [autofix-attempt:1/2]",
+      "feat(web): something",
+    ]),
+    1,
+  );
+  assert.equal(
+    countConsecutiveAutofixCommits([
+      "fix(ci): auto-fix run 101 [autofix-attempt:2/2]",
+      "fix(ci): auto-fix run 100 [autofix-attempt:1/2]",
+      "feat(web): something",
+      "fix(ci): auto-fix run 50 [autofix-attempt:1/2]",
+    ]),
+    2,
+  );
+});
+
+test("checkBlastRadius enforces file count, line count, and sensitive path gates", () => {
+  assert.equal(checkBlastRadius({ files: [], totalLines: 0 }).ok, false);
+  assert.equal(
+    checkBlastRadius({ files: ["apps/web/src/a.tsx"], totalLines: 12 }).ok,
+    true,
+  );
+  assert.equal(
+    checkBlastRadius({ files: [".github/workflows/auto-fix.yml"], totalLines: 2 }).ok,
+    false,
+  );
+  assert.equal(
+    checkBlastRadius({
+      files: ["a", "b", "c", "d", "e", "f", "g", "h", "i"],
+      totalLines: 9,
+    }).ok,
+    false,
+  );
+  assert.equal(
+    checkBlastRadius({ files: ["apps/web/src/a.tsx"], totalLines: 401 }).ok,
+    false,
+  );
+});
+
+test("buildAssistantTurnMessage preserves reasoning_content alongside tool_calls", () => {
+  const turn = buildAssistantTurnMessage({
+    content: null,
+    reasoning_content: "checking type-scale failure",
+    tool_calls: [{ id: "call_1", type: "function", function: { name: "read_file", arguments: "{}" } }],
+  });
+  assert.equal(turn.role, "assistant");
+  assert.equal(turn.content, "");
+  assert.equal(turn.reasoning_content, "checking type-scale failure");
+  assert.equal(turn.tool_calls.length, 1);
+});
+
+test("extractVitestPathsFromLog finds existing vitest files and excludes scripts/checks", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "autofix-test-"));
+  try {
+    mkdirSync(path.join(dir, "apps/web/src"), { recursive: true });
+    mkdirSync(path.join(dir, "scripts/checks"), { recursive: true });
+    writeFileSync(path.join(dir, "apps/web/src/type-scale.test.ts"), "");
+    writeFileSync(path.join(dir, "scripts/checks/ratchets.test.mjs"), "");
+
+    const log = [
+      "FAIL apps/web/src/type-scale.test.ts > web type scale",
+      "FAIL apps/web/src/missing.test.ts",
+      "FAIL scripts/checks/ratchets.test.mjs",
+    ].join("\n");
+
+    assert.deepEqual(extractVitestPathsFromLog(log, dir), ["apps/web/src/type-scale.test.ts"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
