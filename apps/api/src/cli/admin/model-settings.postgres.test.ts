@@ -145,7 +145,7 @@ dbTests("operator admin model-settings command", { timeout: 120_000 }, () => {
       const afterReset = JSON.parse(
         (await command("model-settings", "get", credential.id, "qwen3-vl", "--json")).stdout,
       );
-      expect(afterReset.saved).toBeNull();
+      expect(afterReset.saved).toEqual({});
     } finally {
       await secrets.close();
     }
