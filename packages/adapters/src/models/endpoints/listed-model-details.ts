@@ -24,9 +24,12 @@ function tokens(...values: unknown[]): number | undefined {
   );
 }
 
+function bool(value: unknown): boolean | undefined {
+  return typeof value === "boolean" ? value : undefined;
+}
+
 function supported(value: unknown): boolean | undefined {
-  const flag = record(value)?.supported;
-  return typeof flag === "boolean" ? flag : undefined;
+  return bool(record(value)?.supported);
 }
 
 function listed(values: unknown, name: string): boolean | undefined {
@@ -34,9 +37,10 @@ function listed(values: unknown, name: string): boolean | undefined {
 }
 
 /**
- * Reads the fields model lists commonly carry: the capabilities and token limits of the
- * Anthropic-style list, and the modalities and parameters of the OpenRouter-style one. Limits
- * out of range are left out, so the model falls back to its defaults for them.
+ * Reads the fields model lists commonly carry: LiteLLM's `/model/info` (`model_info`), the
+ * capabilities and token limits of the Anthropic-style list, and the modalities and parameters of
+ * the OpenRouter-style one. Limits out of range are left out, so the model falls back to its
+ * defaults for them.
  */
 export function listedModelDetails(
   entry: unknown,
@@ -44,18 +48,42 @@ export function listedModelDetails(
 ): ListedModelDetails {
   const model = record(entry);
   if (!model) return {};
+  const info = record(model.model_info);
   const capabilities = record(model.capabilities);
   const details: ListedModelDetails = {
-    contextWindow: tokens(model.max_input_tokens, model.context_length, model.context_window),
-    maxTokens: tokens(
-      model.max_tokens,
-      model.max_output_tokens,
-      record(model.top_provider)?.max_completion_tokens,
+    contextWindow: tokens(
+      info?.max_input_tokens,
+      info?.context_length,
+      info?.context_window,
+      model.max_input_tokens,
+      model.context_length,
+      model.context_window,
     ),
+    // LiteLLM often sets `model_info.max_tokens` to the total context window while putting the
+    // actual completion limit in `model_info.max_output_tokens`, so prefer `max_output_tokens`.
+    maxTokens: info
+      ? tokens(
+          info.max_output_tokens,
+          info.max_tokens,
+          model.max_output_tokens,
+          model.max_tokens,
+          record(model.top_provider)?.max_completion_tokens,
+        )
+      : tokens(
+          model.max_tokens,
+          model.max_output_tokens,
+          record(model.top_provider)?.max_completion_tokens,
+        ),
     images:
+      bool(info?.supports_vision) ??
+      bool(model.supports_vision) ??
       supported(capabilities?.image_input) ??
       listed(record(model.architecture)?.input_modalities, "image"),
-    reasoning: supported(capabilities?.thinking) ?? listed(model.supported_parameters, "reasoning"),
+    reasoning:
+      bool(info?.supports_reasoning) ??
+      bool(model.supports_reasoning) ??
+      supported(capabilities?.thinking) ??
+      listed(model.supported_parameters, "reasoning"),
   };
   // An output limit that leaves no room for input says nothing reliable; the window still does.
   if (!modelOutputLeavesInputRoom(details.maxTokens, details.contextWindow))

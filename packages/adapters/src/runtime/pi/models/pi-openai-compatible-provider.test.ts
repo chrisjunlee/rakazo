@@ -923,6 +923,181 @@ describe("openai-compatible provider", () => {
     });
   });
 
+  it("probes LiteLLM /v1/model/info first and falls back to gateway-root /model/info", async () => {
+    const requested: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      requested.push(url);
+      if (url === "http://127.0.0.1:4000/v1/model/info") {
+        return new Response("not found", { status: 404 });
+      }
+      if (url === "http://127.0.0.1:4000/model/info") {
+        return Response.json({
+          data: [
+            {
+              model_name: "M4-qwen4-35b-a3b-heretic-v3-gsq-rco-q2-k-xl",
+              model_info: {
+                max_input_tokens: 65_536,
+                max_output_tokens: 16_384,
+                max_tokens: 65_536,
+                supports_vision: true,
+                supports_reasoning: true,
+              },
+            },
+            {
+              model_name: "grok-4.7",
+              model_info: {
+                max_input_tokens: 500_000,
+                max_output_tokens: 500_000,
+                supports_vision: true,
+                supports_reasoning: true,
+              },
+            },
+            {
+              model_name: "grok-4.7",
+              model_info: {
+                max_input_tokens: 500_000,
+                max_output_tokens: 500_000,
+                supports_vision: true,
+                supports_reasoning: true,
+              },
+            },
+            {
+              model_name: "qwen-apex",
+              model_info: {
+                max_input_tokens: null,
+                max_output_tokens: null,
+                supports_vision: null,
+              },
+            },
+          ],
+        });
+      }
+      throw new Error(`unexpected fallback request: ${url}`);
+    };
+    const ids = await probeOpenAiCompatibleModels(
+      { baseUrl: "http://127.0.0.1:4000/v1" },
+      fetchImpl,
+      undefined,
+      OWNER,
+    );
+    expect(ids).toEqual([
+      "M4-qwen4-35b-a3b-heretic-v3-gsq-rco-q2-k-xl",
+      "grok-4.7",
+      "qwen-apex",
+    ]);
+    const details = await probeOpenAiCompatibleModelDetails(
+      { baseUrl: "http://127.0.0.1:4000/v1" },
+      fetchImpl,
+      undefined,
+      OWNER,
+    );
+    expect(requested).toEqual([
+      "http://127.0.0.1:4000/v1/model/info",
+      "http://127.0.0.1:4000/model/info",
+      "http://127.0.0.1:4000/v1/model/info",
+      "http://127.0.0.1:4000/model/info",
+    ]);
+    expect(details).toEqual({
+      "M4-qwen4-35b-a3b-heretic-v3-gsq-rco-q2-k-xl": {
+        contextWindow: 65_536,
+        maxTokens: 16_384,
+        images: true,
+        reasoning: true,
+      },
+      "grok-4.7": {
+        contextWindow: 500_000,
+        images: true,
+        reasoning: true,
+      },
+      "qwen-apex": {},
+    });
+  });
+
+  it("uses LiteLLM /v1/model/info directly when available", async () => {
+    const requested: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      requested.push(url);
+      if (url === "https://api.example.test/model/info") {
+        return new Response("not found", { status: 404 });
+      }
+      if (url === "https://api.example.test/v1/model/info") {
+        return Response.json({
+          data: [
+            {
+              model_name: "M4-qwen4-35b-a3b-heretic-v3-gsq-rco-q2-k-xl",
+              model_info: {
+                max_input_tokens: 65_536,
+                max_output_tokens: 16_384,
+                supports_vision: true,
+              },
+            },
+          ],
+        });
+      }
+      throw new Error(`unexpected request: ${url}`);
+    };
+    const details = await probeOpenAiCompatibleModelDetails(
+      { baseUrl: "https://api.example.test/v1" },
+      fetchImpl,
+      undefined,
+      OWNER,
+    );
+    expect(requested).toEqual(["https://api.example.test/v1/model/info"]);
+    expect(details).toEqual({
+      "M4-qwen4-35b-a3b-heretic-v3-gsq-rco-q2-k-xl": {
+        contextWindow: 65_536,
+        maxTokens: 16_384,
+        images: true,
+      },
+    });
+  });
+
+  it.each([
+    ["404", () => new Response("not found", { status: 404 })],
+    ["500", () => new Response("error", { status: 500 })],
+    ["invalid JSON", () => new Response("not-json", { status: 200 })],
+    ["non-LiteLLM shape", () => Response.json({ data: [{ id: "generic-model" }] })],
+  ])("falls back from /model/info to /v1/models on %s", async (_label, modelInfoResponse) => {
+    const requested: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      requested.push(url);
+      if (url.endsWith("/model/info")) return modelInfoResponse();
+      return Response.json({ object: "list", data: [{ id: "generic-model", max_tokens: 4096 }] });
+    };
+    const details = await probeOpenAiCompatibleModelDetails(
+      { baseUrl: "http://127.0.0.1:8000/v1" },
+      fetchImpl,
+      undefined,
+      OWNER,
+    );
+    expect(requested).toEqual([
+      "http://127.0.0.1:8000/v1/model/info",
+      "http://127.0.0.1:8000/model/info",
+      "http://127.0.0.1:8000/v1/models",
+    ]);
+    expect(details).toEqual({ "generic-model": { maxTokens: 4096 } });
+  });
+
+  it("skips /model/info for hosted catalog probes", async () => {
+    const requested: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      requested.push(url);
+      return Response.json({ object: "list", data: [{ id: "preset-model" }] });
+    };
+    const ids = await probeOpenAiCompatibleModels(
+      { baseUrl: "https://models.example.test/v1" },
+      fetchImpl,
+      undefined,
+      { ...OWNER, catalogProbe: true },
+    );
+    expect(ids).toEqual(["preset-model"]);
+    expect(requested).toEqual(["https://models.example.test/v1/models"]);
+  });
+
   it("probes /v1/models with mocked fetch", async () => {
     const fetchImpl = async () =>
       new Response(JSON.stringify({ object: "list", data: [{ id: "a" }, { id: "b" }] }), {
@@ -1929,7 +2104,8 @@ describe("anthropic-messages wire protocol", () => {
     await expect(
       probeOpenAiCompatibleModels({ baseUrl: input.baseUrl }, fetchImpl, undefined, OWNER),
     ).resolves.toEqual(["model"]);
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    // Tries /v1/model/info, gateway-root /model/info, falls back to /v1/models, and never follows has_more.
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
   it("probes keyless Anthropic-compatible servers with the version header", async () => {

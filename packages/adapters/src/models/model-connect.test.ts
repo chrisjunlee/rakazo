@@ -455,6 +455,61 @@ describe("modelCredentialDto", () => {
     expect(dto.modelDefaults?.["local-v2"]).toEqual({ images: true });
   });
 
+  it("prunes retired models on refresh when enabledModelIds is omitted and respects overrides until reset", () => {
+    const active = "M4-qwen4-35b-a3b-heretic-v3-gsq-rco-q2-k-xl";
+    const retired = "M4-qwen4-35b-a3b-uncensored-dealignai-iq2-xxs-gguf";
+    const baseUrl = "http://127.0.0.1:4000/v1";
+    const initial = connectAsOwner(
+      {
+        provider: "openai-compatible",
+        baseUrl,
+        modelId: active,
+        enabledModelIds: [active, retired],
+      },
+      undefined,
+      {
+        listedModels: {
+          [active]: { contextWindow: 16_384, maxTokens: 4_096, images: false },
+          [retired]: { contextWindow: 16_384, maxTokens: 4_096, images: false },
+        },
+      },
+    );
+    const withOverride = serializeModelSecret(
+      withModelSettings(parseModelSecret(initial), active, { contextWindow: 32_768 }),
+    );
+    const refreshed = connectAsOwner(
+      { provider: "openai-compatible", baseUrl, modelId: active },
+      withOverride,
+      {
+        listedModels: {
+          [active]: { contextWindow: 65_536, maxTokens: 16_384, images: true, reasoning: true },
+        },
+      },
+    );
+    const parsed = parseModelSecret(refreshed);
+    expect(parsed.kind).toBe("openai_compatible");
+    if (parsed.kind !== "openai_compatible") return;
+    expect(parsed.enabledModelIds).toEqual([active]);
+    expect(parsed.listedModels).toEqual({
+      [active]: { contextWindow: 65_536, maxTokens: 16_384, images: true, reasoning: true },
+    });
+    // Explicit user override still wins until reset.
+    expect(connectionModelSettings(parsed, "openai-compatible", active)).toMatchObject({
+      contextWindow: 32_768,
+      maxTokens: 16_384,
+      images: true,
+      reasoning: true,
+    });
+    // Reset to defaults clears the override and surfaces updated upstream defaults.
+    const reset = withModelSettings(parsed, active, {});
+    expect(connectionModelSettings(reset, "openai-compatible", active)).toMatchObject({
+      contextWindow: 65_536,
+      maxTokens: 16_384,
+      images: true,
+      reasoning: true,
+    });
+  });
+
   it("retains only omitted enabled names on a partial refresh of the same connection", () => {
     const input = {
       provider: "openai-compatible",

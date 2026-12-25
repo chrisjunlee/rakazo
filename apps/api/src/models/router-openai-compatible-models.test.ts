@@ -111,16 +111,19 @@ describe("OpenAI-compatible model probes", () => {
       { prefix: "/rpc", context: { actor } as never },
     );
 
-  it("returns display names beside the original ids in a single discovery request", async () => {
+  it("returns display names beside the original ids after falling back from /model/info", async () => {
     const { client, fetch } = fixture();
-    fetch.mockResolvedValue(
+    fetch.mockImplementation(async () =>
       Response.json({ data: [{ id: "model-a", name: "Fast Chat" }, { id: "model-b" }] }),
     );
     await expect(client.models.probeOpenAiCompatible({ baseUrl })).resolves.toEqual({
       models: ["model-a", "model-b"],
       modelLabels: { "model-a": "Fast Chat" },
     });
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(String(fetch.mock.calls[0]?.[0])).toBe(`${baseUrl}/model/info`);
+    expect(String(fetch.mock.calls[1]?.[0])).toBe("https://127.0.0.1:8000/model/info");
+    expect(String(fetch.mock.calls[2]?.[0])).toBe(`${baseUrl}/models`);
   });
 
   it("refuses to contact a personal server or read its key in a restricted organization", async () => {
@@ -136,7 +139,7 @@ describe("OpenAI-compatible model probes", () => {
 
   it("tells the member what the server answered when it refuses the probe", async () => {
     const { deps, fetch } = fixture();
-    fetch.mockResolvedValue(new Response("no", { status: 401 }));
+    fetch.mockImplementation(async () => new Response("no", { status: 401 }));
 
     const response = await probeOverHttp(deps, "models/probeOpenAiCompatible", { baseUrl });
 
@@ -498,7 +501,10 @@ describe("OpenAI-compatible model probes", () => {
     await expect(
       client.models.probeOpenAiCompatible({ baseUrl, apiKey: "fake-typed-key" }),
     ).resolves.toEqual({ models: ["test-model"] });
-    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(String(fetch.mock.calls[0]?.[0])).toBe(`${baseUrl}/model/info`);
+    expect(String(fetch.mock.calls[1]?.[0])).toBe("https://127.0.0.1:8000/model/info");
+    expect(String(fetch.mock.calls[2]?.[0])).toBe(`${baseUrl}/models`);
   });
 
   it("still rejects saved keys on public HTTP endpoints", async () => {

@@ -524,11 +524,47 @@ export function prepareOpenAiCompatibleConnect(
 
 export type OpenAiCompatibleModelsResponse = {
   object?: string;
-  data?: Array<{ id?: string; metadata?: { tags?: unknown } }>;
+  data?: Array<{
+    id?: string;
+    model_name?: string;
+    model_info?: Record<string, unknown>;
+    metadata?: { tags?: unknown };
+  }>;
   models?: Array<{ id?: string }>;
   has_more?: boolean;
   last_id?: string | null;
 };
+
+/**
+ * LiteLLM serves `/model/info` under the gateway root, and tunnels/proxies that only expose
+ * `/v1/*` often serve it at `<base>/model/info`. Try `<base>/model/info` first, then the root.
+ */
+function liteLlmModelInfoUrls(baseUrl: URL): URL[] {
+  const base = new URL(baseUrl.href);
+  base.pathname = `${base.pathname.replace(/\/+$/, "")}/model/info`;
+  base.search = "";
+  const root = new URL(baseUrl.href);
+  root.pathname = `${root.pathname.replace(/\/v1\/*$/, "").replace(/\/+$/, "")}/model/info`;
+  root.search = "";
+  return base.href === root.href ? [base] : [base, root];
+}
+
+function isLiteLlmModelInfoResponse(body: OpenAiCompatibleModelsResponse): boolean {
+  return (
+    Array.isArray(body?.data) &&
+    body.data.length > 0 &&
+    body.data.some(
+      (entry) =>
+        Boolean(entry) &&
+        typeof entry === "object" &&
+        !Array.isArray(entry) &&
+        ((typeof entry.model_name === "string" && entry.model_name.trim().length > 0) ||
+          (Boolean(entry.model_info) &&
+            typeof entry.model_info === "object" &&
+            !Array.isArray(entry.model_info))),
+    )
+  );
+}
 
 /** Shared suffix: /models probe is optional when the user already knows a model id. */
 const OPENAI_COMPAT_PROBE_HAND_FILL_HINT = "You can still Connect with an explicit model id.";
@@ -545,6 +581,7 @@ function probeModelIds(
   opts: OpenAiCompatibleListOptions & {
     chatOnly: boolean;
     containsSecret: (name: string) => boolean;
+    liteLlm?: boolean;
   },
   details?: Record<string, ListedModelDetails>,
 ): string[] {
@@ -560,13 +597,27 @@ function probeModelIds(
     );
   }
   const ids: string[] = [];
+  const seen = opts.liteLlm ? new Set<string>() : undefined;
   for (const entry of entries) {
-    const id = typeof entry?.id === "string" ? entry.id.trim() : "";
+    const rawId =
+      typeof entry?.id === "string"
+        ? entry.id
+        : opts.liteLlm && "model_name" in entry && typeof entry.model_name === "string"
+          ? entry.model_name
+          : "";
+    const id = rawId.trim();
     if (!id || (opts.chatOnly && isTaggedNonChatModel(entry))) continue;
     if (id.length > MAX_MODEL_ID_LENGTH || ids.length >= maxModelIds) {
       throw new ConnectionSetupError("Model server returned too many or overly long model ids");
     }
-    ids.push(id);
+    if (seen) {
+      if (!seen.has(id)) {
+        seen.add(id);
+        ids.push(id);
+      }
+    } else {
+      ids.push(id);
+    }
     if (details || opts.onLabel) {
       const listed = listedModelDetails(entry, opts.containsSecret);
       if (listed.displayName) opts.onLabel?.(id, listed.displayName);
@@ -768,6 +819,28 @@ async function listOpenAiCompatibleModels(
       headers.Authorization ?? "",
       ...Object.values(input.headers ?? {}),
     ]);
+    // Prefer LiteLLM `/model/info` on custom OpenAI-compatible gateways so context limits,
+    // output limits, and vision support come directly from the gateway config; fall back to
+    // `/v1/models` for generic endpoints. Skip hosted presets and known non-LiteLLM hosts.
+    if (
+      input.apiProtocol !== "anthropic-messages" &&
+      !opts?.catalogProbe &&
+      !(baseUrl.hostname in KEY_CHECK_URLS)
+    ) {
+      const liteLlmOpts = { ...opts, containsSecret, chatOnly: false, liteLlm: true as const };
+      for (const infoUrl of liteLlmModelInfoUrls(baseUrl)) {
+        const liteLlmIds = await tryProbeLiteLlmModelInfo(
+          infoUrl,
+          safeFetch,
+          headers,
+          merged,
+          signal,
+          liteLlmOpts,
+          details,
+        );
+        if (liteLlmIds) return liteLlmIds;
+      }
+    }
     const modelsUrl = new URL("models", `${baseUrl.href}/`);
     const ids: string[] = [];
     const cursors = new Set<string>();
@@ -828,5 +901,43 @@ async function listOpenAiCompatibleModels(
     throw error;
   } finally {
     clearTimeout(timeout);
+  }
+}
+
+async function tryProbeLiteLlmModelInfo(
+  url: URL,
+  safeFetch: typeof globalThis.fetch,
+  headers: Record<string, string>,
+  merged: AbortSignal,
+  callerSignal: AbortSignal | undefined,
+  opts: OpenAiCompatibleListOptions & {
+    chatOnly: boolean;
+    containsSecret: (name: string) => boolean;
+    liteLlm: true;
+  },
+  details?: Record<string, ListedModelDetails>,
+): Promise<string[] | null> {
+  try {
+    merged.throwIfAborted();
+    const response = await safeFetch(url.href, { headers, redirect: "error", signal: merged });
+    if (
+      !response.ok ||
+      response.type === "opaqueredirect" ||
+      (response.status >= 300 && response.status < 400)
+    ) {
+      await response.body?.cancel().catch(() => undefined);
+      return null;
+    }
+    const body = await readBoundedJson(response, opts);
+    if (!isLiteLlmModelInfoResponse(body)) return null;
+    const tempDetails: Record<string, ListedModelDetails> | undefined = details
+      ? Object.create(null)
+      : undefined;
+    const ids = probeModelIds(body, opts, tempDetails);
+    if (details && tempDetails) Object.assign(details, tempDetails);
+    return ids;
+  } catch (error) {
+    if (callerSignal?.aborted && isAbortError(error)) throw error;
+    return null;
   }
 }

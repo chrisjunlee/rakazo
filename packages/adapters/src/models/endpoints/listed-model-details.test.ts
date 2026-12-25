@@ -50,6 +50,56 @@ describe("listedModelDetails", () => {
       }),
     ).toEqual({ contextWindow: 8_000, images: true });
   });
+
+  it("reads LiteLLM model_info and prefers max_output_tokens over max_tokens", () => {
+    expect(
+      listedModelDetails({
+        model_name: "M4-qwen4-35b-a3b-heretic-v3-gsq-rco-q2-k-xl",
+        model_info: {
+          max_input_tokens: 65_536,
+          max_output_tokens: 16_384,
+          max_tokens: 65_536,
+          supports_vision: true,
+          supports_reasoning: true,
+        },
+      }),
+    ).toEqual({
+      contextWindow: 65_536,
+      maxTokens: 16_384,
+      images: true,
+      reasoning: true,
+    });
+  });
+
+  it("ignores null LiteLLM model_info fields and drops equal input/output limits", () => {
+    expect(
+      listedModelDetails({
+        model_name: "qwen-apex",
+        model_info: {
+          max_input_tokens: null,
+          max_output_tokens: null,
+          supports_vision: null,
+          supports_reasoning: null,
+        },
+      }),
+    ).toEqual({});
+    expect(
+      listedModelDetails({
+        model_name: "grok-4.7",
+        model_info: {
+          max_input_tokens: 500_000,
+          max_output_tokens: 500_000,
+          max_tokens: 500_000,
+          supports_vision: true,
+          supports_reasoning: true,
+        },
+      }),
+    ).toEqual({
+      contextWindow: 500_000,
+      images: true,
+      reasoning: true,
+    });
+  });
 });
 
 describe("listedModelPricing", () => {

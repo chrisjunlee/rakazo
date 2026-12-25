@@ -140,11 +140,20 @@ export function buildModelConnectPlaintext(
     const includeVisionModelIds =
       !options?.omitVisionModelIds &&
       (input.supportsImages !== undefined || previousVisionModelIds !== undefined);
+    const previousEnabledModelIds = compatiblePrevious?.enabledModelIds;
+    const freshListedModels = options?.listedModels;
+    const prunedPreviousEnabledModelIds =
+      input.enabledModelIds === undefined &&
+      previousEnabledModelIds !== undefined &&
+      freshListedModels &&
+      Object.keys(freshListedModels).length > 0
+        ? previousEnabledModelIds.filter((id) => Object.hasOwn(freshListedModels, id))
+        : previousEnabledModelIds;
     const enabledModelIds = enabledOpenAiCompatibleModelIds(
       {
         kind: "openai_compatible",
         baseUrl: prepared.baseUrl,
-        enabledModelIds: input.enabledModelIds ?? compatiblePrevious?.enabledModelIds,
+        enabledModelIds: input.enabledModelIds ?? prunedPreviousEnabledModelIds,
       },
       prepared.modelId,
     );

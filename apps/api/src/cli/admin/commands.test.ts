@@ -43,6 +43,29 @@ describe("parseAdminArgs", () => {
     });
   });
 
+  it("reads model-settings get, set, and reset with optional --replace", () => {
+    expect(parseAdminArgs(["model-settings", "get", "cred_1"])).toMatchObject({ json: false });
+    expect(parseAdminArgs(["model-settings", "get", "cred_1", "qwen3", "--json"])).toMatchObject({
+      json: true,
+    });
+    expect(parseAdminArgs(["model-settings", "set", "cred_1", "qwen3"])).toMatchObject({
+      json: false,
+    });
+    expect(
+      parseAdminArgs([
+        "model-settings",
+        "set",
+        "cred_1",
+        "qwen3",
+        '{"contextWindow":65536}',
+        "--replace",
+      ]),
+    ).toMatchObject({ json: false });
+    expect(parseAdminArgs(["model-settings", "reset", "cred_1", "qwen3"])).toMatchObject({
+      json: false,
+    });
+  });
+
   it("reads plugin review with optional --no-notify on reject only", () => {
     expect(parseAdminArgs(["plugin", "review", "sub_1", "approve"])).toMatchObject({ json: false });
     expect(
@@ -71,6 +94,12 @@ describe("parseAdminArgs", () => {
     [["billing", "analytics-backfill", "org_1"]],
     [["access", "grant", "person@example.test", "13"]],
     [["access", "grant", "person@example.test", "6", "premium"]],
+    [["model-settings", "get"]],
+    [["model-settings", "get", "cred 1"]],
+    [["model-settings", "set", "cred_1"]],
+    [["model-settings", "set", "cred_1", "qwen3", "{}", "extra"]],
+    [["model-settings", "reset", "cred_1"]],
+    [["model-settings", "reset", "cred_1", "qwen3", "--replace"]],
   ])("refuses %j", (argv) => {
     expect(parseAdminArgs(argv)).toBeNull();
   });
@@ -78,6 +107,8 @@ describe("parseAdminArgs", () => {
   it("lists every command in the usage text", () => {
     expect(ADMIN_USAGE).toContain("bot webhook-key <bot-id> [--rotate]");
     expect(ADMIN_USAGE).toContain("account password-reset <email|userId> [--stdin | --generate]");
+    expect(ADMIN_USAGE).toContain("model-settings get <credential-id> [model-id]");
+    expect(ADMIN_USAGE).toContain("model-settings reset <credential-id> <model-id>");
   });
 });
 
