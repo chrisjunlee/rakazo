@@ -7,13 +7,12 @@ import {
   parseModelSecret,
   readModelCredential,
 } from "@rakazo/adapters";
-import type { Actor, ModelSettings } from "@rakazo/contracts";
+import type { ModelSettings } from "@rakazo/contracts";
 import { ModelSettingsSchema } from "@rakazo/contracts";
 import { catalogEntryFor, modelSettingsDefaults } from "@rakazo/core";
 import { accountPreferencesChangesScope, recordSecurityEvent, spaceChangesTopic } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { saveConnectionModelSettings } from "../../models/model-credentials.js";
-import type { RouterDeps } from "../../router.js";
 import type { AdminCommand, AdminContext, AdminResult } from "./admin-command.js";
 import { AdminCommandError } from "./admin-command.js";
 
@@ -134,7 +133,7 @@ export function parseModelSettingsPatch(raw: unknown): ParsedSettingsPatch {
   return { set: set as Partial<ModelSettings>, unset };
 }
 
-function mergeModelSettings(
+export function mergeModelSettings(
   current: ModelSettings | undefined,
   patch: ParsedSettingsPatch,
   replace: boolean,
@@ -222,14 +221,16 @@ async function writeModelSettings(
   modelId: string,
   settings: ModelSettings,
 ) {
-  const deps = { prisma: context.prisma, secrets: context.secrets } as unknown as RouterDeps;
-  const actor = { userId: credential.userId, spaceId } as unknown as Actor;
   try {
-    await saveConnectionModelSettings(deps, actor, {
-      credentialId: credential.id,
-      modelId,
-      settings,
-    });
+    await saveConnectionModelSettings(
+      { prisma: context.prisma, secrets: context.secrets },
+      { userId: credential.userId, spaceId },
+      {
+        credentialId: credential.id,
+        modelId,
+        settings,
+      },
+    );
   } catch (error) {
     if (error instanceof ORPCError) throw new AdminCommandError(error.message);
     throw error;

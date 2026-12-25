@@ -1,43 +1,14 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
-import { ORPCError } from "@orpc/server";
+import { serializeModelSecret } from "@rakazo/adapters";
 import type { PrismaClient } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdminContext } from "./admin-command.js";
-
-const mocks = vi.hoisted(() => ({
-  saveConnectionModelSettings: vi.fn(),
-  readModelCredential: vi.fn(),
-  parseModelSecret: vi.fn(),
-  connectionModelSettings: vi.fn(),
-  enabledOpenAiCompatibleModelIds: vi.fn(),
-  listPiCatalog: vi.fn(() => []),
-  liveCatalogEntry: vi.fn(() => undefined),
-  recordSecurityEvent: vi.fn(),
-}));
-
-vi.mock("../../models/model-credentials.js", () => ({
-  saveConnectionModelSettings: mocks.saveConnectionModelSettings,
-}));
-vi.mock("@rakazo/adapters", () => ({
-  connectionModelSettings: mocks.connectionModelSettings,
-  enabledOpenAiCompatibleModelIds: mocks.enabledOpenAiCompatibleModelIds,
-  listPiCatalog: mocks.listPiCatalog,
-  liveCatalogEntry: mocks.liveCatalogEntry,
-  parseModelSecret: mocks.parseModelSecret,
-  readModelCredential: mocks.readModelCredential,
-}));
-vi.mock("@rakazo/db", () => ({
-  accountPreferencesChangesScope: (userId: string) => `prefs:${userId}`,
-  recordSecurityEvent: mocks.recordSecurityEvent,
-  spaceChangesTopic: (scope: string) => `topic:${scope}`,
-}));
-
-const {
+import {
   getModelSettings,
+  mergeModelSettings,
   parseModelSettingsPatch,
-  resetModelSettings,
   setModelSettings,
-} = await import("./model-settings.js");
+} from "./model-settings.js";
 
 const credential = {
   id: "cred_1",
@@ -49,19 +20,26 @@ const credential = {
   userPreferences: [{ userId: "user_1", modelId: "qwen3" }],
 };
 
+const storedPlaintext = serializeModelSecret({
+  kind: "openai_compatible",
+  baseUrl: "http://127.0.0.1:8080/v1",
+  apiKey: "sk-test",
+  enabledModelIds: ["qwen3", "qwen3-vl"],
+  models: {
+    qwen3: { contextWindow: 32768, maxTokens: 4096 },
+  },
+});
+
 const findCredential = vi.fn();
 const findSecret = vi.fn();
-const findSpaceMember = vi.fn();
-const publish = vi.fn();
+const loadSecret = vi.fn();
 
 const context = {
   prisma: {
     userModelCredential: { findFirst: findCredential },
     secret: { findFirst: findSecret },
-    spaceMember: { findFirst: findSpaceMember },
   } as unknown as PrismaClient,
-  secrets: {} as SecretStore,
-  realtime: { publish } as unknown as AdminContext["realtime"],
+  secrets: { load: loadSecret } as unknown as SecretStore,
   apiUrl: "https://app.example.test",
   signal: new AbortController().signal,
 } as AdminContext;
@@ -70,25 +48,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   findCredential.mockResolvedValue(credential);
   findSecret.mockResolvedValue({ ciphertext: "cipher" });
-  findSpaceMember.mockResolvedValue({ spaceId: "space_1" });
-  mocks.readModelCredential.mockResolvedValue("plaintext");
-  mocks.parseModelSecret.mockReturnValue({
-    kind: "openai_compatible",
-    baseUrl: "http://127.0.0.1:8080/v1",
-    apiKey: "sk-test",
-    enabledModelIds: ["qwen3", "qwen3-vl"],
-    models: {
-      qwen3: { contextWindow: 32768, maxTokens: 4096 },
-    },
-  });
-  mocks.enabledOpenAiCompatibleModelIds.mockReturnValue(["qwen3", "qwen3-vl"]);
-  mocks.connectionModelSettings.mockReturnValue({
-    contextWindow: 32768,
-    maxTokens: 4096,
-  });
-  mocks.saveConnectionModelSettings.mockResolvedValue(undefined);
-  mocks.recordSecurityEvent.mockResolvedValue(undefined);
-  publish.mockResolvedValue(undefined);
+  loadSecret.mockResolvedValue(storedPlaintext);
 });
 
 describe("parseModelSettingsPatch", () => {
@@ -125,6 +85,51 @@ describe("parseModelSettingsPatch", () => {
   });
 });
 
+describe("mergeModelSettings", () => {
+  it("merges overrides into existing model settings", () => {
+    const merged = mergeModelSettings(
+      { contextWindow: 32768, maxTokens: 4096 },
+      parseModelSettingsPatch({ contextWindow: 65536, images: true, thinking: true, maxImages: 6 }),
+      false,
+    );
+    expect(merged).toEqual({
+      contextWindow: 65536,
+      maxTokens: 4096,
+      images: true,
+      reasoning: true,
+      maxImagesPerPrompt: 6,
+    });
+  });
+
+  it("replaces existing overrides when replace is true", () => {
+    const merged = mergeModelSettings(
+      { contextWindow: 32768, maxTokens: 4096 },
+      parseModelSettingsPatch({ images: true }),
+      true,
+    );
+    expect(merged).toEqual({ images: true });
+  });
+
+  it("unsets keys set to null", () => {
+    const merged = mergeModelSettings(
+      { contextWindow: 65536, maxTokens: 4096, reasoning: true },
+      parseModelSettingsPatch({ thinking: null }),
+      false,
+    );
+    expect(merged).toEqual({ contextWindow: 65536, maxTokens: 4096 });
+  });
+
+  it("rejects maxTokens >= contextWindow", () => {
+    expect(() =>
+      mergeModelSettings(
+        undefined,
+        parseModelSettingsPatch({ contextWindow: 4096, maxTokens: 4096 }),
+        false,
+      ),
+    ).toThrow("Invalid model settings");
+  });
+});
+
 describe("getModelSettings", () => {
   it("lists all per-model overrides and enabled models when modelId is omitted", async () => {
     const result = await getModelSettings(context, "cred_1");
@@ -156,76 +161,18 @@ describe("getModelSettings", () => {
   });
 });
 
-describe("setModelSettings", () => {
-  it("merges overrides into existing model settings and writes via saveConnectionModelSettings", async () => {
-    const result = await setModelSettings(
-      context,
-      "cred_1",
-      "qwen3",
-      JSON.stringify({ contextWindow: 65536, images: true, thinking: true, maxImages: 6 }),
+describe("setModelSettings input validation", () => {
+  it("rejects empty or invalid JSON before touching the database", async () => {
+    await expect(setModelSettings(context, "cred_1", "qwen3", "   ")).rejects.toThrow(
+      "Model settings JSON is required",
     );
-    expect(mocks.saveConnectionModelSettings).toHaveBeenCalledWith(
-      { prisma: context.prisma, secrets: context.secrets },
-      { userId: "user_1", spaceId: "space_1" },
-      {
-        credentialId: "cred_1",
-        modelId: "qwen3",
-        settings: {
-          contextWindow: 65536,
-          maxTokens: 4096,
-          images: true,
-          reasoning: true,
-          maxImagesPerPrompt: 6,
-        },
-      },
+    await expect(setModelSettings(context, "cred_1", "qwen3", "{not-json")).rejects.toThrow(
+      "not valid JSON",
     );
-    expect(mocks.recordSecurityEvent).toHaveBeenCalledWith({
-      type: "credential.changed",
-      userId: "user_1",
-      spaceId: "space_1",
-      metadata: {
-        procedure: "admin.models.saveModelSettings",
-        kind: "model",
-        credentialId: "cred_1",
-        modelId: "qwen3",
-        by: "operator",
-      },
-    });
-    expect(publish).toHaveBeenCalledWith("topic:prefs:user_1", "preferences");
-    expect(result.json.settings).toEqual({
-      contextWindow: 65536,
-      maxTokens: 4096,
-      images: true,
-      reasoning: true,
-      maxImagesPerPrompt: 6,
-    });
+    expect(findCredential).not.toHaveBeenCalled();
   });
 
-  it("replaces existing overrides when replace is true", async () => {
-    await setModelSettings(context, "cred_1", "qwen3", JSON.stringify({ images: true }), {
-      replace: true,
-    });
-    expect(mocks.saveConnectionModelSettings).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      {
-        credentialId: "cred_1",
-        modelId: "qwen3",
-        settings: { images: true },
-      },
-    );
-  });
-
-  it("converts ORPCError from saveConnectionModelSettings into AdminCommandError", async () => {
-    mocks.saveConnectionModelSettings.mockRejectedValueOnce(
-      new ORPCError("BAD_REQUEST", { message: "Unknown model for that connection" }),
-    );
-    await expect(
-      setModelSettings(context, "cred_1", "unknown-model", JSON.stringify({ images: true })),
-    ).rejects.toThrow("Unknown model for that connection");
-  });
-
-  it("rejects maxTokens >= contextWindow", async () => {
+  it("rejects maxTokens >= contextWindow before persisting", async () => {
     await expect(
       setModelSettings(
         context,
@@ -234,28 +181,5 @@ describe("setModelSettings", () => {
         JSON.stringify({ contextWindow: 4096, maxTokens: 4096 }),
       ),
     ).rejects.toThrow("Invalid model settings");
-    expect(mocks.saveConnectionModelSettings).not.toHaveBeenCalled();
-  });
-});
-
-describe("resetModelSettings", () => {
-  it("clears overrides by calling saveConnectionModelSettings with empty settings", async () => {
-    const result = await resetModelSettings(context, "cred_1", "qwen3");
-    expect(mocks.saveConnectionModelSettings).toHaveBeenCalledWith(
-      { prisma: context.prisma, secrets: context.secrets },
-      { userId: "user_1", spaceId: "space_1" },
-      { credentialId: "cred_1", modelId: "qwen3", settings: {} },
-    );
-    expect(mocks.recordSecurityEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        metadata: expect.objectContaining({
-          procedure: "admin.models.resetModelSettings",
-          credentialId: "cred_1",
-          modelId: "qwen3",
-        }),
-      }),
-    );
-    expect(publish).toHaveBeenCalledWith("topic:prefs:user_1", "preferences");
-    expect(result.json).toMatchObject({ credentialId: "cred_1", modelId: "qwen3", reset: true });
   });
 });

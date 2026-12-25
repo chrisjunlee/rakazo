@@ -406,8 +406,8 @@ export async function persistModelCredential(
 
 /** One model's settings on one of the member's connections. */
 export async function saveConnectionModelSettings(
-  deps: RouterDeps,
-  actor: Actor,
+  deps: Pick<RouterDeps, "prisma" | "secrets">,
+  actor: Pick<Actor, "userId" | "spaceId">,
   input: ModelSettingsSave,
 ) {
   const credential = await deps.prisma.userModelCredential.findFirst({

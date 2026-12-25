@@ -925,7 +925,9 @@ async function tryProbeLiteLlmModelInfo(
       response.type === "opaqueredirect" ||
       (response.status >= 300 && response.status < 400)
     ) {
-      await response.body?.cancel().catch(() => undefined);
+      if (response.body) {
+        await bestEffort("cancel rejected /model/info response body", response.body.cancel());
+      }
       return null;
     }
     const body = await readBoundedJson(response, opts);
