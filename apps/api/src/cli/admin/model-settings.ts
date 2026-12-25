@@ -353,7 +353,7 @@ export async function setModelSettings(
   };
 }
 
-export async function resetModelSettings(
+async function resetModelSettings(
   context: AdminContext,
   credentialId: string,
   modelId: string,
