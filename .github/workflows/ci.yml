@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -45,7 +46,7 @@ jobs:
   # GitHub's runners for Web E2E, native computer, publishing and deploys.
   tests:
     name: Tests
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/test-suites.yml
     with:
       runner: ubuntu-latest

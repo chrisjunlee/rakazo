@@ -13,132 +13,261 @@ concurrency:
 
 jobs:
   autofix:
-    name: Auto-fix failed CI run
+    name: Auto-fix failed CI run (DeepSeek)
     if: >-
       github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.actor.login != 'github-actions[bot]' &&
-      !startsWith(github.event.workflow_run.head_branch, 'autofix/') &&
       !contains(github.event.workflow_run.head_commit.message, '[skip ci]') &&
       !contains(github.event.workflow_run.head_commit.message, '[skip autofix]')
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
     permissions:
-      actions: read
+      actions: write
       contents: write
-      pull-requests: write
+      issues: write
     steps:
-      - name: Check agent credentials
-        id: creds
-        env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-        run: |
-          if [[ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::auto-fix skipped: set CLAUDE_CODE_OAUTH_TOKEN in repo Actions secrets. ANTHROPIC_API_KEY is not the credential this repo's Claude jobs use."
-          fi
-
       - name: Checkout failing commit
-        if: steps.creds.outputs.ready == 'true'
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
-          fetch-depth: 0
+          fetch-depth: 20
           persist-credentials: false
 
       - name: Skip when main has moved past the failure
         id: tip
-        if: steps.creds.outputs.ready == 'true'
         env:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
-          git fetch origin "$HEAD_BRANCH"
+          git fetch origin "$HEAD_BRANCH" --depth=20
           tip="$(git rev-parse "origin/$HEAD_BRANCH")"
           if [[ "$tip" != "$HEAD_SHA" ]]; then
             echo "current=false" >> "$GITHUB_OUTPUT"
-            echo "origin/$HEAD_BRANCH is $tip; failed run is $HEAD_SHA. Skipping a stale failure."
+            echo "origin/$HEAD_BRANCH is $tip; failed run is $HEAD_SHA. Skipping stale failure."
           else
             echo "current=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Fetch failed CI logs
-        if: steps.creds.outputs.ready == 'true' && steps.tip.outputs.current == 'true'
+        if: steps.tip.outputs.current == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail
-          gh run view "$RUN_ID" --repo "$REPO" --log-failed > /tmp/ci-failed.log
+          gh run view "$RUN_ID" --repo "$REPO" --log-failed > /tmp/ci-failed.log || true
+          if [[ ! -s /tmp/ci-failed.log ]]; then
+            gh run view "$RUN_ID" --repo "$REPO" > /tmp/ci-failed.log
+          fi
           tail -n 500 /tmp/ci-failed.log > /tmp/ci-failed-tail.log
-          echo "Captured $(wc -l < /tmp/ci-failed.log) log lines."
+          echo "Captured $(wc -l < /tmp/ci-failed.log) failed log lines."
 
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        if: steps.creds.outputs.ready == 'true' && steps.tip.outputs.current == 'true'
-        with:
-          node-version: 24
-
-      - name: Install Claude Code
-        if: steps.creds.outputs.ready == 'true' && steps.tip.outputs.current == 'true'
-        run: bash .github/scripts/install-claude-cli.sh
-
-      - name: Run headless coding agent
-        if: steps.creds.outputs.ready == 'true' && steps.tip.outputs.current == 'true'
+      - name: Enforce retry cap and fail-loud secret check
+        id: gate
+        if: steps.tip.outputs.current == 'true'
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: |
           set -euo pipefail
-          # The agent must not see the checkout token or be able to push.
-          unset GH_TOKEN GITHUB_TOKEN || true
-          PROMPT="CI workflow 'ci' failed for run ${RUN_ID} on branch '${HEAD_BRANCH}'. Read /tmp/ci-failed-tail.log (full log at /tmp/ci-failed.log), identify the root cause, make the minimal targeted fix, and verify the failing test or check locally before stopping. Do not modify unrelated files, disable checks, or commit."
-          "$RUNNER_TEMP/claude-cli/node_modules/.bin/claude" -p "$PROMPT" \
-            --permission-mode acceptEdits \
-            --allowedTools "Bash,Read,Edit,Write,Grep,Glob" \
-            --max-turns 30
+          counts="$(node .github/scripts/deepseek-autofix.mjs --count-retries)"
+          consecutive="$(printf '%s\n' "$counts" | awk -F= '/^consecutive=/{print $2}')"
+          recent_bot="$(printf '%s\n' "$counts" | awk -F= '/^recent_bot=/{print $2}')"
+          echo "consecutive=${consecutive}" >> "$GITHUB_OUTPUT"
+          echo "recent_bot=${recent_bot}" >> "$GITHUB_OUTPUT"
+          echo "next_attempt=$((consecutive + 1))" >> "$GITHUB_OUTPUT"
 
-      - name: Verify fast check suite
-        id: verify
-        if: steps.creds.outputs.ready == 'true' && steps.tip.outputs.current == 'true'
-        run: |
-          set -euo pipefail
-          if [[ -z "$(git status --porcelain)" ]]; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "Agent produced no changes; nothing to PR."
+          if [[ "$consecutive" -ge 2 || "$recent_bot" -ge 2 ]]; then
+            echo "proceed=false" >> "$GITHUB_OUTPUT"
+            echo "escalate_reason=Retry cap exhausted (consecutive=${consecutive}/2, recent_bot=${recent_bot}/2 in 30m)" >> "$GITHUB_OUTPUT"
+            echo "::error::Auto-fix retry cap exhausted (consecutive=${consecutive}, recent_bot=${recent_bot}). Escalating."
             exit 0
           fi
-          node --test \
-            scripts/checks/ratchets.test.mjs \
-            scripts/checks/folder-size.test.mjs \
-            scripts/checks/no-unreferenced-exports.test.mjs
-          echo "changed=true" >> "$GITHUB_OUTPUT"
 
-      - name: Open autofix PR
-        if: steps.verify.outputs.changed == 'true'
+          if [[ -z "$DEEPSEEK_API_KEY" ]]; then
+            echo "proceed=false" >> "$GITHUB_OUTPUT"
+            echo "escalate_reason=Missing required DEEPSEEK_API_KEY Actions secret" >> "$GITHUB_OUTPUT"
+            echo "::error::DEEPSEEK_API_KEY secret is not configured. Refusing silent no-op."
+            exit 0
+          fi
+
+          echo "proceed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Setup workspace
+        if: steps.gate.outputs.proceed == 'true'
+        uses: ./.github/actions/setup-workspace
+        with:
+          turbo: check
+
+      - name: Generate Prisma client
+        if: steps.gate.outputs.proceed == 'true'
+        run: pnpm db:generate
+        env:
+          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
+
+      - name: Run DeepSeek CI healer
+        id: heal
+        if: steps.gate.outputs.proceed == 'true'
+        continue-on-error: true
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_AUTOFIX_MODEL || 'deepseek-v4-pro' }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          AUTOFIX_ATTEMPT: ${{ steps.gate.outputs.next_attempt }}
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN || true
+          set +e
+          node .github/scripts/deepseek-autofix.mjs --log /tmp/ci-failed-tail.log > /tmp/autofix-agent.log 2>&1
+          code=$?
+          set -e
+          cat /tmp/autofix-agent.log
+          echo "exit_code=${code}" >> "$GITHUB_OUTPUT"
+          if [[ "$code" -ne 0 ]]; then
+            exit "$code"
+          fi
+
+      - name: Verify guards and local CI checks
+        id: verify
+        if: steps.gate.outputs.proceed == 'true' && steps.heal.outputs.exit_code == '0'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          set +e
+          guard_out="$(node .github/scripts/deepseek-autofix.mjs --check-guards 2>&1)"
+          guard_code=$?
+          set -e
+          echo "$guard_out"
+          if [[ "$guard_code" -ne 0 ]]; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "reason=Guard violation: $(printf '%s' "$guard_out" | tail -n 1 | tr '\r\n' ' ')" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+          echo "Running scripts/checks/*.test.mjs..."
+          if ! node --test scripts/checks/*.test.mjs; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "reason=Local verification failed: scripts/checks/*.test.mjs" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+          mapfile -t failed_tests < <(node .github/scripts/deepseek-autofix.mjs --extract-tests /tmp/ci-failed.log)
+          if (( ${#failed_tests[@]} > 0 )); then
+            echo "Running extracted vitest files: ${failed_tests[*]}"
+            if ! pnpm exec vitest run "${failed_tests[@]}"; then
+              echo "ok=false" >> "$GITHUB_OUTPUT"
+              echo "reason=Local verification failed: vitest (${failed_tests[*]})" >> "$GITHUB_OUTPUT"
+              exit 1
+            fi
+          fi
+
+          echo "Running Turbo typecheck (pnpm check)..."
+          if ! pnpm check; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "reason=Local verification failed: pnpm check" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
+      - name: Push verified fix to main and dispatch CI
+        id: push
+        if: steps.verify.outputs.ok == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          BASE_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          ATTEMPT: ${{ steps.gate.outputs.next_attempt }}
+        run: |
+          set -euo pipefail
+          git fetch origin "$BASE_BRANCH" --depth=5
+          if [[ "$(git rev-parse "origin/$BASE_BRANCH")" != "$HEAD_SHA" ]]; then
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+            echo "origin/$BASE_BRANCH moved while healing; aborting push without escalating."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "fix(ci): auto-fix run ${RUN_ID} [autofix-attempt:${ATTEMPT}/2]"
+          auth_b64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          git -c "http.extraheader=AUTHORIZATION: basic ${auth_b64}" push origin "HEAD:refs/heads/${BASE_BRANCH}"
+          new_sha="$(git rev-parse HEAD)"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+          echo "new_sha=${new_sha}" >> "$GITHUB_OUTPUT"
+          echo "Dispatched verified fix ${new_sha}; triggering ci.yml via workflow_dispatch..."
+          gh workflow run ci.yml --repo "$REPO" --ref "$BASE_BRANCH"
+
+      - name: Escalate unrecoverable failure to human
+        if: >-
+          steps.tip.outputs.current == 'true' &&
+          steps.push.outputs.pushed != 'true' &&
+          steps.push.outputs.stale != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
-          BASE_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          AUTOFIX_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_MSG: ${{ github.event.workflow_run.head_commit.message }}
+          GATE_REASON: ${{ steps.gate.outputs.escalate_reason }}
+          VERIFY_REASON: ${{ steps.verify.outputs.reason }}
+          HEAL_CODE: ${{ steps.heal.outputs.exit_code }}
         run: |
           set -euo pipefail
-          BRANCH="autofix/ci-${RUN_ID}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$BRANCH"
-          git add -A
-          git commit -m "fix(ci): auto-fix failure from run ${RUN_ID}"
-          git -c "http.extraheader=AUTHORIZATION: bearer ${GH_TOKEN}" push origin "$BRANCH"
-          gh pr create \
-            --repo "$REPO" \
-            --base "$BASE_BRANCH" \
-            --head "$BRANCH" \
-            --title "fix(ci): auto-fix failure from run ${RUN_ID}" \
-            --body "Automated fix attempt for failed CI run ${RUN_URL}. Review carefully before merging. Branch \`autofix/*\` does not trigger another auto-fix."
+          short_sha="${HEAD_SHA:0:9}"
+          head_subject="$(printf '%s\n' "$HEAD_MSG" | head -n 1)"
+          reason="${GATE_REASON:-${VERIFY_REASON:-DeepSeek healer exited with code ${HEAL_CODE:-unknown} without a verified fix}}"
+          agent_tail=""
+          if [[ -f /tmp/autofix-agent.log ]]; then
+            agent_tail="$(tail -n 40 /tmp/autofix-agent.log)"
+          fi
+          ci_tail=""
+          if [[ -f /tmp/ci-failed-tail.log ]]; then
+            ci_tail="$(tail -n 60 /tmp/ci-failed-tail.log)"
+          fi
+
+          title="[CI ESCALATION] main CI failed on ${short_sha}"
+          body_file="/tmp/escalation-body.md"
+          {
+            echo "Automated CI self-healing stopped and requires human intervention."
+            echo
+            echo "- **Reason:** ${reason}"
+            echo "- **Failing commit:** \`${HEAD_SHA}\` - ${head_subject}"
+            echo "- **Failed CI run:** ${RUN_URL}"
+            echo "- **Auto-fix run:** ${AUTOFIX_URL}"
+            echo
+            echo "<details>"
+            echo "<summary>Healer output (tail)</summary>"
+            echo
+            echo '```'
+            printf '%s\n' "$agent_tail"
+            echo '```'
+            echo "</details>"
+            echo
+            echo "<details>"
+            echo "<summary>Failed CI log (tail)</summary>"
+            echo
+            echo '```'
+            printf '%s\n' "$ci_tail"
+            echo '```'
+            echo "</details>"
+          } > "$body_file"
+
+          existing="$(gh issue list --repo "$REPO" --label ci-escalation --state open --json number,title --jq ".[] | select(.title == \"${title}\") | .number" | head -n 1 || true)"
+          if [[ -n "$existing" ]]; then
+            gh issue comment "$existing" --repo "$REPO" --body-file "$body_file"
+          else
+            gh issue create --repo "$REPO" --label ci-escalation --title "$title" --body-file "$body_file"
+          fi
+          echo "::error::Escalated CI failure on ${short_sha}: ${reason}"
+          exit 1
