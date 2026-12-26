@@ -30,9 +30,12 @@ import {
 import {
   advanceOverLimitActionCalls,
   advanceToolCallLoopGuard,
+  advanceToolFanOut,
+  fanOutStopText,
   loopGuardStop,
   loopGuardStopText,
   MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS,
+  MAX_DISTINCT_CALLS_PER_TOOL,
   overLimitStopText,
   toolResultFingerprint,
 } from "./tool-loop.js";
@@ -133,12 +136,21 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
     event.name,
     event.args,
   );
-  if (
-    loopGuard.stuck ||
-    ctx.state.overLimitActionCalls >= MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS
-  ) {
+  const fanOut = advanceToolFanOut(ctx.state.toolFanOut, event.name, event.args);
+  if (loopGuard.stuck) {
+    await stopStuckToolLoop(ctx, event.name, { kind: "streak", refusal: previousRefusal });
+    return true;
+  }
+  if (ctx.state.overLimitActionCalls >= MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS) {
     // An action-limit stop is not about the previous call, which may be another tool's.
-    await stopStuckToolLoop(ctx, event.name, loopGuard.stuck ? previousRefusal : undefined);
+    await stopStuckToolLoop(ctx, event.name, {
+      kind: "over_limit_actions",
+      count: ctx.state.overLimitActionCalls,
+    });
+    return true;
+  }
+  if (fanOut.exceeded) {
+    await stopStuckToolLoop(ctx, event.name, { kind: "fan_out", count: fanOut.count });
     return true;
   }
   if (!ctx.scripted) return false;
@@ -175,8 +187,13 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
   }
 }
 
-/** The model keeps repeating the same call: finish the run with what it has and say why. */
-async function stopStuckToolLoop(ctx: RunContext, toolName: string, refusal?: ToolRefusal) {
+type LoopGuardStopReason =
+  | { kind: "streak"; refusal?: ToolRefusal }
+  | { kind: "over_limit_actions"; count: number }
+  | { kind: "fan_out"; count: number };
+
+/** The model keeps repeating the same call or fanning out too far: finish the run and say why. */
+async function stopStuckToolLoop(ctx: RunContext, toolName: string, reason: LoopGuardStopReason) {
   const { deps, run, runId, bot, thread, workerId, fence } = ctx;
   const { reply } = ctx.state;
   // Otherwise the model keeps calling tools while the stop is saved. The run's own signal stays
@@ -193,12 +210,13 @@ async function stopStuckToolLoop(ctx: RunContext, toolName: string, refusal?: To
   }
   await ctx.computer.checkpoint.flush();
   ctx.state.terminalCheckpointComplete = true;
-  const overLimit = ctx.state.overLimitActionCalls;
   const humanName = humanizeToolName(toolName);
   const stuckText =
-    overLimit >= MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS
-      ? overLimitStopText(humanName, overLimit)
-      : loopGuardStopText(humanName, ctx.state.toolCallStreak);
+    reason.kind === "over_limit_actions"
+      ? overLimitStopText(humanName, reason.count)
+      : reason.kind === "fan_out"
+        ? fanOutStopText(humanName, MAX_DISTINCT_CALLS_PER_TOOL)
+        : loopGuardStopText(humanName, ctx.state.toolCallStreak);
   await ctx.settleRunningHelpers();
   const answeredMessageIds = await conversationRetentionMessages(ctx);
   const stopped = await deps.events.finalizeRun({
@@ -215,7 +233,6 @@ async function stopStuckToolLoop(ctx: RunContext, toolName: string, refusal?: To
   });
   if (!stopped) return;
   await enqueueConversationRetention(ctx, answeredMessageIds);
-  const stoppedForOverLimit = overLimit >= MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS;
   const loop = loopGuardStop(ctx.state.toolCallStreak);
   logLoopGuardStop(
     {
@@ -227,14 +244,17 @@ async function stopStuckToolLoop(ctx: RunContext, toolName: string, refusal?: To
     },
     {
       tool: toolName,
-      reason: stoppedForOverLimit
-        ? "over_limit_actions"
-        : loop.kind === "same_result"
-          ? "repeated_results"
-          : "repeated_calls",
-      count: stoppedForOverLimit ? overLimit : loop.count,
-      failures: ctx.state.toolCallStreak.failures ?? 0,
-      ...(refusal ? { refusal } : {}),
+      reason:
+        reason.kind === "over_limit_actions"
+          ? "over_limit_actions"
+          : reason.kind === "fan_out"
+            ? "distinct_call_fan_out"
+            : loop.kind === "same_result"
+              ? "repeated_results"
+              : "repeated_calls",
+      count: reason.kind === "streak" ? loop.count : reason.count,
+      failures: reason.kind === "fan_out" ? 0 : (ctx.state.toolCallStreak.failures ?? 0),
+      ...(reason.kind === "streak" && reason.refusal ? { refusal: reason.refusal } : {}),
     },
     ctx.secrets,
   );

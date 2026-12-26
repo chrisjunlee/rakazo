@@ -66,7 +66,7 @@ import { PausedTurnToolsUnavailableError } from "../lifecycle/run-lifecycle.js";
 import { subagentMarksUnread } from "../lifecycle/run-notifications.js";
 import type { ScreenTurn } from "../turn/screen-turn.js";
 import { providerToolCallId, runToolCallIds } from "../turn/tool-call-ids.js";
-import type { LoopGuardStreak } from "../turn/tool-loop.js";
+import type { LoopGuardStreak, ToolFanOutState } from "../turn/tool-loop.js";
 import type { ToolRefusal } from "../turn/tool-refusal.js";
 import {
   restoreTurnCheckpoint,
@@ -232,6 +232,8 @@ export interface RunState {
   toolRefusals?: Map<string, ToolRefusal>;
   /** Consecutive `computer_act`/`browser_act` batches over the action limit, this one included. */
   overLimitActionCalls: number;
+  /** Distinct call digests per tool across the turn, regardless of narration or interleaving. */
+  toolFanOut: ToolFanOutState;
   /**
    * Whether outside content has entered the run. A run someone else started begins tainted,
    * and so does a later attempt, including one with restored untrusted tool results. It only

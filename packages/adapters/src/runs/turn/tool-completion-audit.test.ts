@@ -67,6 +67,12 @@ describe("loop guard stop log", () => {
       count: 4,
       failures: 0,
     });
+    logLoopGuardStop(target, {
+      tool: "web_search",
+      reason: "distinct_call_fan_out",
+      count: 61,
+      failures: 0,
+    });
     expect(sink.events).toEqual([
       expect.objectContaining({
         message: "run.loop_guard_stopped",
@@ -79,6 +85,13 @@ describe("loop guard stop log", () => {
         "tool.refusal": "run_not_owner_started",
       }),
       expect.not.objectContaining({ "tool.refusal": expect.anything() }),
+      expect.objectContaining({
+        message: "run.loop_guard_stopped",
+        tool: "web_search",
+        "loop.reason": "distinct_call_fan_out",
+        "loop.count": 61,
+        "loop.failures": 0,
+      }),
     ]);
   });
 });

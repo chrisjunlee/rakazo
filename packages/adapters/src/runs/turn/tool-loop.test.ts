@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { observationToolResult } from "../../computers/screens/computer-tools.js";
-import type { LoopGuardStreak } from "./tool-loop.js";
+import type { LoopGuardStreak, ToolFanOutState } from "./tool-loop.js";
 import {
   advanceOverLimitActionCalls,
   advanceToolCallLoopGuard,
+  advanceToolFanOut,
+  fanOutStopText,
   isLoopGuardStopText,
   loopGuardStop,
   loopGuardStopText,
   MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS,
+  MAX_DISTINCT_CALLS_PER_TOOL,
   overLimitStopText,
   toolCallStreakLength,
   toolResultFingerprint,
@@ -572,5 +575,90 @@ describe("overLimitStopText", () => {
     expect(text).toContain("with too many actions 4 times in a row");
     expect(text).not.toContain("same input");
     expect(isLoopGuardStopText(text)).toBe(true);
+  });
+});
+
+describe("advanceToolFanOut", () => {
+  it("allows up to MAX_DISTINCT_CALLS_PER_TOOL distinct calls per tool and stops on the next", () => {
+    const fanOut: ToolFanOutState = new Map();
+    for (let i = 1; i <= MAX_DISTINCT_CALLS_PER_TOOL; i += 1) {
+      expect(advanceToolFanOut(fanOut, "web_search", { query: `topic ${i}` })).toEqual({
+        count: i,
+        exceeded: false,
+      });
+    }
+    expect(
+      advanceToolFanOut(fanOut, "web_search", {
+        query: `topic ${MAX_DISTINCT_CALLS_PER_TOOL + 1}`,
+      }),
+    ).toEqual({
+      count: MAX_DISTINCT_CALLS_PER_TOOL + 1,
+      exceeded: true,
+    });
+  });
+
+  it("counts repeated calls, reordered keys, and omitted undefined fields only once", () => {
+    const fanOut: ToolFanOutState = new Map();
+    expect(
+      advanceToolFanOut(fanOut, "web_search", { query: "alpha", page: 1, lang: undefined }),
+    ).toEqual({ count: 1, exceeded: false });
+    for (let i = 0; i < 200; i += 1) {
+      expect(advanceToolFanOut(fanOut, "web_search", { page: 1, query: "alpha" })).toEqual({
+        count: 1,
+        exceeded: false,
+      });
+    }
+  });
+
+  it("tracks distinct budgets independently per tool when calls are interleaved", () => {
+    const fanOut: ToolFanOutState = new Map();
+    for (let i = 1; i <= MAX_DISTINCT_CALLS_PER_TOOL; i += 1) {
+      expect(advanceToolFanOut(fanOut, "web_search", { query: `q-${i}` }).exceeded).toBe(false);
+      expect(
+        advanceToolFanOut(fanOut, "web_fetch", { url: `https://example.test/${i}` }).exceeded,
+      ).toBe(false);
+    }
+    expect(advanceToolFanOut(fanOut, "web_search", { query: "one-too-many" })).toEqual({
+      count: MAX_DISTINCT_CALLS_PER_TOOL + 1,
+      exceeded: true,
+    });
+    expect(fanOut.get("web_fetch")?.size).toBe(MAX_DISTINCT_CALLS_PER_TOOL);
+  });
+
+  it("keeps array order and field names significant and handles undefined/null args", () => {
+    const fanOut: ToolFanOutState = new Map();
+    expect(advanceToolFanOut(fanOut, "custom", { items: ["a", "b"] }).count).toBe(1);
+    expect(advanceToolFanOut(fanOut, "custom", { items: ["b", "a"] }).count).toBe(2);
+    expect(advanceToolFanOut(fanOut, "custom", { fieldA: "x" }).count).toBe(3);
+    expect(advanceToolFanOut(fanOut, "custom", { fieldB: "x" }).count).toBe(4);
+    expect(advanceToolFanOut(fanOut, "custom", undefined).count).toBe(5);
+    expect(advanceToolFanOut(fanOut, "custom", null).count).toBe(6);
+    expect(advanceToolFanOut(fanOut, "custom", {}).count).toBe(7);
+  });
+
+  it("respects a custom limit", () => {
+    const fanOut: ToolFanOutState = new Map();
+    expect(advanceToolFanOut(fanOut, "web_search", { query: "a" }, 2)).toEqual({
+      count: 1,
+      exceeded: false,
+    });
+    expect(advanceToolFanOut(fanOut, "web_search", { query: "b" }, 2)).toEqual({
+      count: 2,
+      exceeded: false,
+    });
+    expect(advanceToolFanOut(fanOut, "web_search", { query: "c" }, 2)).toEqual({
+      count: 3,
+      exceeded: true,
+    });
+  });
+});
+
+describe("fanOutStopText", () => {
+  it("names the tool and count, invites continuation, and matches isLoopGuardStopText", () => {
+    const text = fanOutStopText("Web search", MAX_DISTINCT_CALLS_PER_TOOL);
+    expect(text).toContain(`${MAX_DISTINCT_CALLS_PER_TOOL} distinct Web search calls`);
+    expect(text).toContain("Reply to continue");
+    expect(isLoopGuardStopText(text)).toBe(true);
+    expect(isLoopGuardStopText("An ordinary reply")).toBe(false);
   });
 });

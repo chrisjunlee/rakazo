@@ -70,6 +70,7 @@ async function context(row: { status: string }, signalled = true) {
       toolCallStreak: {},
       toolResults: new Map(),
       overLimitActionCalls: 0,
+      toolFanOut: new Map(),
     },
     abortController: new AbortController(),
     computer: {

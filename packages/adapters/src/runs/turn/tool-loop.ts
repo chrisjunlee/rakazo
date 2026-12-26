@@ -9,8 +9,11 @@ const LOOP_GUARD_STOP_COUNT_PATTERN =
   " with (?:(?:nearly )?the same input|the same result|too many actions) ";
 const LOOP_GUARD_STOP_SUFFIX =
   " times in a row without making progress, so I stopped early. Try rephrasing this, or ask me to try a different approach.";
+const FAN_OUT_STOP_PREFIX = "I stopped after reaching ";
+const FAN_OUT_STOP_SUFFIX =
+  " in one turn so I don't run indefinitely. Reply to continue if you want me to keep going, or narrow the request.";
 const LOOP_GUARD_STOP_PATTERN = new RegExp(
-  `^${LOOP_GUARD_STOP_PREFIX}.+${LOOP_GUARD_STOP_COUNT_PATTERN}\\d+${LOOP_GUARD_STOP_SUFFIX.replaceAll(".", "\\.")}$`,
+  `^(?:${LOOP_GUARD_STOP_PREFIX}.+${LOOP_GUARD_STOP_COUNT_PATTERN}\\d+${LOOP_GUARD_STOP_SUFFIX.replaceAll(".", "\\.")}|${FAN_OUT_STOP_PREFIX}\\d+ distinct .+ calls${FAN_OUT_STOP_SUFFIX.replaceAll(".", "\\.")})$`,
 );
 
 /**
@@ -47,6 +50,10 @@ export function overLimitStopText(toolName: string, count: number): string {
   return `${LOOP_GUARD_STOP_PREFIX}${toolName} with too many actions ${count}${LOOP_GUARD_STOP_SUFFIX}`;
 }
 
+export function fanOutStopText(toolName: string, count: number): string {
+  return `${FAN_OUT_STOP_PREFIX}${count} distinct ${toolName} calls${FAN_OUT_STOP_SUFFIX}`;
+}
+
 export function isLoopGuardStopText(text: string): boolean {
   return LOOP_GUARD_STOP_PATTERN.test(text);
 }
@@ -65,6 +72,37 @@ const FAILED_RESULT = "failed:";
 export const MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS = 4;
 /** The most actions one `computer_act` or `browser_act` call may carry. */
 export const MAX_ACTIONS_PER_CALL = 24;
+/** Distinct calls allowed for any single tool within one turn before stopping early. */
+export const MAX_DISTINCT_CALLS_PER_TOOL = 60;
+
+/**
+ * Distinct canonical call digests seen per tool in one turn, kept independent of narration text
+ * and interleaved calls to other tools. Digests keep memory bounded for large arguments.
+ */
+export type ToolFanOutState = Map<string, Set<string>>;
+
+function canonicalArgsJson(args: unknown): string {
+  // Preserve JSON's optional-field handling, then compare objects independently of field order.
+  const serialized = JSON.stringify(args);
+  return serialized === undefined ? "" : stableJsonValue(JSON.parse(serialized));
+}
+
+/** Records a tool call digest in the turn-wide per-tool fan-out set and reports if over limit. */
+export function advanceToolFanOut(
+  fanOut: ToolFanOutState,
+  name: string,
+  args: unknown,
+  limit = MAX_DISTINCT_CALLS_PER_TOOL,
+): { count: number; exceeded: boolean } {
+  const digest = createHash("sha256").update(canonicalArgsJson(args)).digest("hex");
+  let seen = fanOut.get(name);
+  if (!seen) {
+    seen = new Set();
+    fanOut.set(name, seen);
+  }
+  seen.add(digest);
+  return { count: seen.size, exceeded: seen.size > limit };
+}
 
 /** A double click expands to two computer actions; every other action stays as one. */
 export function computerActionCount(action: unknown): number {
@@ -145,10 +183,8 @@ export function advanceToolCallLoopGuard(
   previousResult?: string,
   response?: number,
 ): { streak: LoopGuardStreak; stuck: boolean } {
-  // Preserve JSON's optional-field handling, then compare objects independently of field order.
-  const serialized = JSON.stringify(args);
-  const canonicalArgs =
-    serialized === undefined ? undefined : JSON.parse(stableJsonValue(JSON.parse(serialized)));
+  const canonical = canonicalArgsJson(args);
+  const canonicalArgs = canonical === "" ? undefined : JSON.parse(canonical);
   let next = trackToolCallStreak(streak, name, canonicalArgs);
   if (response !== undefined && response === streak.response && next.shape === streak.shape)
     return { streak, stuck: false };
