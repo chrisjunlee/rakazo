@@ -268,7 +268,7 @@ async function addServerRows(
         installId,
         inventoryOrganizationId,
         organizationId: install.organizationId,
-        ...(install.organizationId ? { allBots: true } : {}),
+        allBots: true,
         slug: `${plugin.name.slice(0, 48)}-${suffix}`,
         name: `${plugin.name}: ${server.name}`.slice(0, 120),
         description: `Installed from plugin ${plugin.name}`,

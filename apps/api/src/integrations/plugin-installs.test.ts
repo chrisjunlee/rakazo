@@ -176,6 +176,7 @@ describe("confirmed plugin installation", () => {
       data: expect.objectContaining({
         installId: "install-test",
         allSpaces: true,
+        allBots: true,
         secretId: "secret-test",
         headers: { "X-Tenant": true },
         transport: "streamable_http",

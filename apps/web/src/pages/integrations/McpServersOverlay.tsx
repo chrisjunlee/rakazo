@@ -113,7 +113,6 @@ export function McpServersOverlay({
       draft.headerName = catalog.auth?.headerName ?? "x-api-key";
       draft.catalogNote = catalog.auth?.note ?? "";
     }
-    if (startAdding?.botId) draft.access = { allBots: false, botIds: [startAdding.botId] };
     return draft;
   });
   const [focusOAuthClient, setFocusOAuthClient] = useState(false);
