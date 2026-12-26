@@ -106,18 +106,18 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "run_subagent",
     description:
-      "Delegate a task to an independent subagent; returns at once, result arrives later. Call several in one turn for parallel subtasks. Never use for creating a bot (use spawn_bot).",
+      "Delegate an async task to a subagent; call several in one turn for parallel work. Not spawn_bot.",
     inputSchema: {
       type: "object",
       properties: {
         name: {
           type: "string",
-          description: "Short label shown in the thread, e.g. scout or reviewer.",
+          description: "Short thread label, e.g. scout.",
         },
-        task: { type: "string", description: "The work the helper should complete." },
+        task: { type: "string", description: "Task to complete." },
         instructions: {
           type: "string",
-          description: "Optional extra system instructions for the helper.",
+          description: "Extra system instructions.",
         },
         model_provider: {
           type: "string",
@@ -129,11 +129,11 @@ export const fleetTools: ConnectorTool[] = [
         },
         include_attachments: {
           type: "boolean",
-          description: "Copy user attachments (default true). Set false if unneeded.",
+          description: "Copy attachments (default true).",
         },
         fallback_to_parent: {
           type: "boolean",
-          description: "Fallback to parent model if pinned window is too small (default false).",
+          description: "Use parent model if window too small (default false).",
         },
       },
       required: ["name", "task"],
