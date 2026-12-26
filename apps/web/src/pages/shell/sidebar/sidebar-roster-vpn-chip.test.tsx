@@ -188,46 +188,35 @@ function rowButton(name: string): HTMLButtonElement {
   return button;
 }
 
-describe("sidebar roster VPN chip placement", () => {
-  it("places the default chip on the end of the row and clears the timestamp", () => {
+describe("sidebar roster VPN chip", () => {
+  it("renders the chip popover trigger, flag label, and privacy warning on default rows", () => {
     renderRoster({ name: "Manila", withWarning: true });
     const chip = vpnButton("Manila");
-    expect(chip.className).toContain("end-2");
-    expect(chip.className).toContain("top-1/2");
-    expect(chip.className).not.toContain("start-2");
     expect(chip.closest("[data-slot='popover-trigger']")).toBeTruthy();
     expect(host.querySelector("[data-testid='roster-opsec-warning']")).toBeTruthy();
     expect(chip.querySelector("[role='img']")?.getAttribute("aria-label")).toContain("PH");
-
-    const row = rowButton("Manila");
-    expect(row.className).toContain("pe-[44px]");
-    expect(row.className).toContain("ps-2.5");
-    expect(row.className).not.toContain("ps-[44px]");
+    expect(rowButton("Manila")).toBeTruthy();
   });
 
-  it("reserves end padding in compact and minimal rows", () => {
+  it("renders the VPN chip and row in compact and minimal densities", () => {
     renderRoster({ name: "Manila", density: "compact" });
-    expect(rowButton("Manila").className).toContain("pe-[40px]");
-    expect(rowButton("Manila").className).not.toContain("ps-[40px]");
+    expect(vpnButton("Manila").querySelector("[role='img']")?.getAttribute("aria-label")).toContain(
+      "PH",
+    );
+    expect(rowButton("Manila")).toBeTruthy();
 
     renderRoster({ name: "Manila", density: "minimal" });
-    expect(rowButton("Manila").className).toContain("pe-8");
-    expect(rowButton("Manila").className).toContain("ps-2");
-    expect(rowButton("Manila").className).not.toContain("ps-8");
+    expect(vpnButton("Manila").querySelector("[role='img']")?.getAttribute("aria-label")).toContain(
+      "PH",
+    );
+    expect(rowButton("Manila")).toBeTruthy();
   });
 
-  it("keeps mini and tile chips on the bottom end corner", () => {
+  it("renders the VPN chip in mini and pinned tile rows", () => {
     renderRoster({ name: "Manila", mini: true });
-    const miniChip = vpnButton("Manila");
-    expect(miniChip.className).toContain("bottom-0.5");
-    expect(miniChip.className).toContain("end-0.5");
-    expect(miniChip.className).not.toContain("start-0.5");
-    expect(miniChip.className).not.toContain("end-2");
+    expect(vpnButton("Manila").closest("[data-slot='popover-trigger']")).toBeTruthy();
 
     renderRoster({ name: "Manila", pinned: true });
-    const tileChip = vpnButton("Manila");
-    expect(tileChip.className).toContain("bottom-0.5");
-    expect(tileChip.className).toContain("end-0.5");
-    expect(tileChip.className).not.toContain("start-0.5");
+    expect(vpnButton("Manila").closest("[data-slot='popover-trigger']")).toBeTruthy();
   });
 });

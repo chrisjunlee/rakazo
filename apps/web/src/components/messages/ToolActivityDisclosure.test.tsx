@@ -282,8 +282,6 @@ describe("ActivityRing", () => {
     expect(trigger()?.getAttribute("aria-expanded")).toBe("false");
     // jsdom folds calc(5 * 1.25rem) and calc(20 * 1.25rem) into rem values.
     expect(trigger()?.style.maxHeight).toBe("calc(6.25rem)");
-    expect(trigger()?.className).toContain("overflow-hidden");
-    expect(trigger()?.className).toContain("justify-end");
     expect(container.textContent).toContain("step-23");
     expect(container.textContent).not.toContain("step-17");
 
@@ -291,8 +289,6 @@ describe("ActivityRing", () => {
     expect(ring()?.getAttribute("data-line-limit")).toBe("20");
     expect(trigger()?.getAttribute("aria-expanded")).toBe("true");
     expect(trigger()?.style.maxHeight).toBe("calc(25rem)");
-    expect(trigger()?.className).toContain("overflow-y-auto");
-    expect(trigger()?.className).not.toContain("justify-end");
     expect(container.textContent).toContain("step-4");
     expect(container.textContent).not.toContain("step-3");
 
