@@ -11,6 +11,7 @@ import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Fragment, useState } from "react";
 import {
+  ACTIVITY_RING_EXPANDED_LINES,
   ACTIVITY_RING_LINES,
   activityRingItems,
   toolStepCount,
@@ -214,8 +215,8 @@ const RING_LINE_HEIGHT = "1.25rem";
 const RING_TEXT_SIZE = "text-[13px]";
 
 /**
- * Live thinking and tool steps, clipped to five lines. A long sentence wraps inside the
- * window; older lines rotate out as the run continues.
+ * Live thinking and tool steps, collapsed to five lines by default. Clicking expands the
+ * window to twenty lines so recent reasoning and steps are readable without filling the chat.
  */
 export function ActivityRing({
   blocks,
@@ -224,18 +225,25 @@ export function ActivityRing({
   blocks: readonly ThreadMessage["blocks"][number][];
   live: boolean;
 }) {
-  const items = activityRingItems(blocks, live);
+  const [expanded, setExpanded] = useState(false);
+  const lineLimit = expanded ? ACTIVITY_RING_EXPANDED_LINES : ACTIVITY_RING_LINES;
+  const items = activityRingItems(blocks, live, lineLimit, !expanded);
   if (items.length === 0) return null;
   return (
     <div
-      className="ms-[7px] max-w-full min-w-0 border-s border-border ps-3"
+      className="ms-[7px] max-w-full min-w-0 border-s border-border ps-3 transition-colors hover:border-foreground/30"
       data-testid="activity-ring"
-      data-line-limit={ACTIVITY_RING_LINES}
+      data-line-limit={lineLimit}
     >
-      <div
-        className={`flex max-w-full flex-col justify-end overflow-hidden ${RING_TEXT_SIZE} text-muted-foreground`}
+      <button
+        type="button"
+        onClick={() => setExpanded((open) => !open)}
+        aria-expanded={expanded}
+        className={`flex w-full max-w-full cursor-pointer flex-col items-stretch rounded-sm text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
+          expanded ? "overflow-y-auto" : "justify-end overflow-hidden"
+        } ${RING_TEXT_SIZE} text-muted-foreground`}
         style={{
-          maxHeight: `calc(${ACTIVITY_RING_LINES} * ${RING_LINE_HEIGHT})`,
+          maxHeight: `calc(${lineLimit} * ${RING_LINE_HEIGHT})`,
           lineHeight: RING_LINE_HEIGHT,
         }}
       >
@@ -243,7 +251,7 @@ export function ActivityRing({
           item.kind === "thinking" ? (
             <div
               key={item.key}
-              className="max-w-full whitespace-pre-wrap break-words text-foreground/75"
+              className="max-w-full shrink-0 whitespace-pre-wrap break-words text-foreground/75"
               data-testid="activity-ring-thinking"
               dir="auto"
             >
@@ -252,7 +260,7 @@ export function ActivityRing({
           ) : (
             <div
               key={item.key}
-              className="flex h-5 min-w-0 items-center gap-2"
+              className="flex h-5 shrink-0 min-w-0 items-center gap-2"
               data-testid="activity-ring-tool"
               data-current={item.current || undefined}
             >
@@ -271,7 +279,7 @@ export function ActivityRing({
             </div>
           ),
         )}
-      </div>
+      </button>
     </div>
   );
 }

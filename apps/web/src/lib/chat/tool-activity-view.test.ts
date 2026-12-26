@@ -1,6 +1,7 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  ACTIVITY_RING_EXPANDED_LINES,
   activityRingItems,
   isToolOnlyNarration,
   messageHasVisibleBlocks,
@@ -42,6 +43,22 @@ describe("activity ring", () => {
     expect(items.some((item) => item.kind === "tool" && item.label === "step-0")).toBe(false);
     expect(items.at(-1)).toMatchObject({ kind: "thinking", text: "tail thought" });
     expect(items.filter((item) => item.kind === "tool")).toHaveLength(5);
+  });
+
+  it("keeps up to twenty lines when expanded without an extra partial line", () => {
+    const steps = Array.from({ length: 24 }, (_, index) => ({
+      label: `step-${index}`,
+      count: 1,
+    }));
+    const items = activityRingItems(
+      [{ kind: "steps", steps }],
+      true,
+      ACTIVITY_RING_EXPANDED_LINES,
+      false,
+    );
+    expect(items).toHaveLength(20);
+    expect(items[0]).toMatchObject({ label: "step-4" });
+    expect(items.at(-1)).toMatchObject({ label: "step-23", current: true });
   });
 
   it("marks only the latest tool current while the run is live", () => {

@@ -6,11 +6,11 @@ export function toolStepCount(steps: readonly { count: number }[]): number {
   return steps.reduce((total, step) => total + step.count, 0);
 }
 
-/** Live thinking and tool steps share this many lines. Older lines rotate out. */
+/** Live thinking and tool steps share this many lines while collapsed. Older lines rotate out. */
 export const ACTIVITY_RING_LINES = 5;
 
-/** One extra line stays mounted so the clipped window can hide a partial first line. */
-const ACTIVITY_RING_KEEP_LINES = ACTIVITY_RING_LINES + 1;
+/** Clicking the live ring expands it to this many lines. */
+export const ACTIVITY_RING_EXPANDED_LINES = 20;
 
 /** Chars per line on a wide chat, so the kept tail still fills the ring there. */
 const ACTIVITY_RING_WIDE_CHARS = 96;
@@ -26,7 +26,11 @@ type ActivityRingItem =
 export function activityRingItems(
   blocks: readonly MessageBlock[],
   live: boolean,
+  lineLimit = ACTIVITY_RING_LINES,
+  /** Keep one extra line mounted so a clipped window can hide a partial first line. */
+  includePartialLine = true,
 ): ActivityRingItem[] {
+  const keepLines = includePartialLine ? lineLimit + 1 : lineLimit;
   const items: ActivityRingItem[] = [];
   blocks.forEach((block, blockIndex) => {
     if (block.kind === "thinking" && block.text.trim()) {
@@ -52,11 +56,11 @@ export function activityRingItems(
     const itemLines = item.kind === "tool" ? 1 : wideLineCount(item.text);
     start = index;
     lines += itemLines;
-    if (lines < ACTIVITY_RING_KEEP_LINES) continue;
-    if (item.kind === "thinking" && itemLines > ACTIVITY_RING_KEEP_LINES) {
+    if (lines < keepLines) continue;
+    if (item.kind === "thinking" && itemLines > keepLines) {
       items[index] = {
         ...item,
-        text: tailThinking(item.text, ACTIVITY_RING_KEEP_LINES, ACTIVITY_RING_WIDE_CHARS),
+        text: tailThinking(item.text, keepLines, ACTIVITY_RING_WIDE_CHARS),
       };
     }
     break;

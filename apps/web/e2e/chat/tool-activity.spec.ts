@@ -56,12 +56,25 @@ test("tool activity shows for live and finished runs when the user turned it on"
     await expect(page.getByTestId("tool-activity")).toHaveCount(0);
     await expect(page.getByTestId("thinking-activity")).toHaveCount(0);
     await expect(ring).toHaveAttribute("data-line-limit", "5");
+    await expect(ring.locator("button[aria-expanded]")).toHaveAttribute("aria-expanded", "false");
     await expect(ring).toContainText(THINKING_TEXT);
     await expect(ring).toContainText("Check conflicts");
     await expect(ring).not.toContainText("Open calendar");
     await expect(page.getByTestId("tool-step-note")).toHaveCount(0);
     await expect(page.locator("body")).toHaveJSProperty("scrollWidth", viewport.width);
     await captureScreenshot(page, testInfo, `default-live-${viewport.name}`);
+
+    await ring.locator("button[aria-expanded]").click();
+    await expect(ring).toHaveAttribute("data-line-limit", "20");
+    await expect(ring.locator("button[aria-expanded]")).toHaveAttribute("aria-expanded", "true");
+    await expect(ring).toContainText("Open calendar");
+    await expect(ring).toContainText(THINKING_TEXT);
+    await expect(page.locator("body")).toHaveJSProperty("scrollWidth", viewport.width);
+    await captureScreenshot(page, testInfo, `default-live-expanded-${viewport.name}`);
+
+    await ring.locator("button[aria-expanded]").click();
+    await expect(ring).toHaveAttribute("data-line-limit", "5");
+    await expect(ring.locator("button[aria-expanded]")).toHaveAttribute("aria-expanded", "false");
 
     await openThread(page, "done");
     await expect(page.getByTestId("message-bot-bubble")).toContainText(REPLY_TEXT);

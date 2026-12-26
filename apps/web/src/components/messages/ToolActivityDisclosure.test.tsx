@@ -16,6 +16,7 @@ const visibleText = (html: string) =>
     .trim();
 
 import {
+  ActivityRing,
   LIVE_TOOL_STEP_WINDOW,
   StandaloneToolActivity,
   ThinkingDisclosure,
@@ -261,6 +262,53 @@ describe("ToolOnlyNarration", () => {
     expect(visibleText(html)).toContain("word79");
     expect(visibleText(html)).not.toContain("word0");
     expect(visibleText(html)).not.toContain("Thought");
+  });
+});
+
+describe("ActivityRing", () => {
+  it("collapses to five lines by default and toggles to twenty lines on click", () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const render = (count: number) =>
+      flushSync(() =>
+        root.render(<ActivityRing live blocks={[{ kind: "steps", steps: stepsOf(count) }]} />),
+      );
+
+    render(24);
+    const ring = () => container.querySelector('[data-testid="activity-ring"]');
+    const trigger = () => container.querySelector<HTMLButtonElement>("button[aria-expanded]");
+
+    expect(ring()?.getAttribute("data-line-limit")).toBe("5");
+    expect(trigger()?.getAttribute("aria-expanded")).toBe("false");
+    // jsdom folds calc(5 * 1.25rem) and calc(20 * 1.25rem) into rem values.
+    expect(trigger()?.style.maxHeight).toBe("calc(6.25rem)");
+    expect(trigger()?.className).toContain("overflow-hidden");
+    expect(trigger()?.className).toContain("justify-end");
+    expect(container.textContent).toContain("step-23");
+    expect(container.textContent).not.toContain("step-17");
+
+    flushSync(() => trigger()?.click());
+    expect(ring()?.getAttribute("data-line-limit")).toBe("20");
+    expect(trigger()?.getAttribute("aria-expanded")).toBe("true");
+    expect(trigger()?.style.maxHeight).toBe("calc(25rem)");
+    expect(trigger()?.className).toContain("overflow-y-auto");
+    expect(trigger()?.className).not.toContain("justify-end");
+    expect(container.textContent).toContain("step-4");
+    expect(container.textContent).not.toContain("step-3");
+
+    // Stays expanded as new steps stream in.
+    render(25);
+    expect(ring()?.getAttribute("data-line-limit")).toBe("20");
+    expect(trigger()?.getAttribute("aria-expanded")).toBe("true");
+    expect(container.textContent).toContain("step-24");
+    expect(container.textContent).toContain("step-5");
+    expect(container.textContent).not.toContain("step-4");
+
+    flushSync(() => trigger()?.click());
+    expect(ring()?.getAttribute("data-line-limit")).toBe("5");
+    expect(trigger()?.getAttribute("aria-expanded")).toBe("false");
+    expect(trigger()?.style.maxHeight).toBe("calc(6.25rem)");
+    root.unmount();
   });
 });
 

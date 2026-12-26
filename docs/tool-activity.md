@@ -9,10 +9,12 @@ tools the bot called during the run.
 - The choice is stored in the browser's local storage (`rakazo.showToolActivity`), so it
   applies to that browser or desktop install only. It is not saved to the account and does
   not sync between devices.
-- While a run is live, thinking text and tool steps share one rotating ring of five lines.
-  A long thinking sentence wraps inside that window; older lines drop off as new thinking
-  or tool steps arrive, so a long run does not fill the chat. Reasoning is live-only and
-  is not stored when the run finishes.
+- While a run is live, thinking text and tool steps share one rotating ring collapsed to
+  five lines by default. Clicking the ring expands it to twenty lines (scrollable if lines
+  wrap further); clicking again collapses it back to five lines. A long thinking sentence
+  wraps inside that window; older lines drop off as new thinking or tool steps arrive, so a
+  long run does not fill the chat. Reasoning is live-only and is not stored when the run
+  finishes.
 - A live tools-only message is that ring, not a chat bubble. Once the reply has text, the
   same ring sits with the text instead of a stack of thinking rows.
 - When the run finishes, the tool card folds to one line with the tool count and duration.
