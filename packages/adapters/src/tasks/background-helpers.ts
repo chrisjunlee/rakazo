@@ -293,15 +293,6 @@ export async function startBackgroundHelper(
         ),
     );
   const clientNonce = `background-helper:${input.effectKey}`;
-  const card: HelperBlock = {
-    kind: "subagent",
-    agentId: input.executionId,
-    name: input.name,
-    task: input.task,
-    status: "running",
-    startedAt: new Date().toISOString(),
-    ...(modelProvider && modelId ? { modelProvider, modelId } : {}),
-  };
   let capabilities: HelperModelCapabilities =
     modelProvider && modelId
       ? await resolveHelperModelCapabilities(ctx, modelProvider, modelId)
@@ -415,6 +406,15 @@ export async function startBackgroundHelper(
       // Only this turn's live worker may start one, but the card is not part of the turn: a turn
       // ending settles its own helper cards as stopped, while this helper keeps working.
       await assertRunCanWriteHistory(tx, runId, { lease: runLeaseFor(deps, runId) });
+      const card: HelperBlock = {
+        kind: "subagent",
+        agentId: input.executionId,
+        name: input.name,
+        task: input.task,
+        status: "running",
+        startedAt: new Date().toISOString(),
+        ...(modelProvider && modelId ? { modelProvider, modelId } : {}),
+      };
       const message = await createThreadMessageInTransaction(tx, {
         threadId: thread.id,
         role: "bot",

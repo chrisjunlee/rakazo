@@ -630,6 +630,14 @@ describe("starting a background helper", () => {
       }),
       select: { id: true },
     });
+    const createdCard = vi.mocked(createThreadMessageInTransaction).mock.calls.at(-1)?.[1]
+      ?.blocks[0];
+    expect(createdCard).toMatchObject({
+      kind: "subagent",
+      modelProvider: "fixture",
+      modelId: "parent-large",
+      startedAt: expect.any(String),
+    });
   });
 
   it("returns the typed error when fallbackToParent is true and the parent model also fails preflight", async () => {
