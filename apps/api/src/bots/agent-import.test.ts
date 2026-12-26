@@ -604,6 +604,190 @@ describe("importing several Grok Bots at once", () => {
       }),
     ]);
   });
+
+  it("skips name-only Grok Bot apps already connected on the account and routes connectable ones to app cards", async () => {
+    const files = exported([
+      {
+        name: "Subscriptions",
+        instructions: "Track recurring charges.",
+        apps: [
+          { name: "Gmail" },
+          { name: "Gmail (work)" },
+          { name: "Google Drive" },
+          { name: "Google Calendar" },
+          { name: "Google Sheets" },
+          { name: "Slack" },
+          { name: "Origin" },
+          { name: "X" },
+          { name: "X Drafts" },
+        ],
+      },
+    ]);
+    const postedBlocks: unknown[][] = [];
+    const baseDb = fakeDb() as Record<string, Record<string, (...args: unknown[]) => unknown>>;
+    const trackingDb = new Proxy(baseDb, {
+      get(target, prop: string) {
+        if (prop === "connection") {
+          return {
+            findMany: async () => [
+              { provider: "gmail", displayName: "Gmail" },
+              { provider: "googledrive", displayName: "Google Drive" },
+              { provider: "googlecalendar", displayName: "Google Calendar" },
+              { provider: "googlesheets", displayName: "Google Sheets" },
+            ],
+          };
+        }
+        if (prop === "message") {
+          return new Proxy(target.message!, {
+            get(msgTarget, method: string) {
+              if (method === "create") {
+                return async (args: { data: { blocks: unknown[] } }) => {
+                  postedBlocks.push(args.data.blocks);
+                  return (msgTarget.create as (a: unknown) => unknown)(args);
+                };
+              }
+              return msgTarget[method];
+            },
+          });
+        }
+        return target[prop];
+      },
+    }) as never;
+    const managedAppCatalog = vi.fn(async () => [
+      {
+        connectorId: "composio",
+        slug: "slack",
+        name: "Slack",
+        description: "Team chat",
+        logo: null,
+        connected: false,
+        noAuth: false,
+      },
+    ]);
+    const deps = services({
+      prisma: trackingDb,
+      createBot: async (_actor, request) => {
+        await request.seed(trackingDb, bot.id);
+        return bot;
+      },
+      managedAppCatalog,
+    });
+    const plan = await previewAgentImport(deps, actor, {
+      files,
+      skillFiles: {},
+      includeSecrets: false,
+    });
+    expect(plan.leftovers.map((item) => item.title)).toEqual(["Origin", "X", "X Drafts"]);
+    expect(plan.skipped).toEqual(
+      expect.arrayContaining([
+        { path: "apps: Gmail", reason: "connected" },
+        { path: "apps: Gmail (work)", reason: "connected" },
+        { path: "apps: Google Drive", reason: "connected" },
+        { path: "apps: Google Calendar", reason: "connected" },
+        { path: "apps: Google Sheets", reason: "connected" },
+      ]),
+    );
+    await createImportedBots(deps, actor, {
+      agents: [
+        { importKey: "import-key-shared-1", files },
+        { importKey: "import-key-shared-2", files },
+      ],
+    });
+    // Batch import reuses one managed catalog fetch across all bots.
+    expect(managedAppCatalog).toHaveBeenCalledTimes(2);
+    expect(postedBlocks).toContainEqual([
+      expect.objectContaining({
+        kind: "app_connect",
+        connectorId: "composio",
+        provider: "slack",
+        status: "pending",
+      }),
+    ]);
+    const leftoverText = postedBlocks
+      .flat()
+      .filter((block): block is { kind: "text"; text: string } =>
+        Boolean(block && typeof block === "object" && "kind" in block && block.kind === "text"),
+      )
+      .map((block) => block.text)
+      .join("\n");
+    expect(leftoverText).toContain("Origin");
+    expect(leftoverText).toContain("X Drafts");
+    expect(leftoverText).not.toContain("Gmail");
+    expect(leftoverText).not.toContain("Google Drive");
+    expect(leftoverText).not.toContain("Google Calendar");
+    expect(leftoverText).not.toContain("Google Sheets");
+  });
+
+  it("posts no leftover message when all imported apps and shared MCP endpoints are already connected", async () => {
+    const files = exported([
+      {
+        name: "CleanBot",
+        instructions: "Use already-connected tools.",
+        apps: [
+          { name: "Gmail" },
+          { name: "BotDirectory", mcp_url: "https://api.botdirectory.ai/mcp" },
+        ],
+      },
+    ]);
+    const postedBlocks: unknown[][] = [];
+    const baseDb = fakeDb() as Record<string, Record<string, (...args: unknown[]) => unknown>>;
+    const trackingDb = new Proxy(baseDb, {
+      get(target, prop: string) {
+        if (prop === "connection") {
+          return { findMany: async () => [{ provider: "gmail", displayName: "Gmail" }] };
+        }
+        if (prop === "mcpServer") {
+          return {
+            findMany: async () => [
+              {
+                slug: "botdirectory",
+                name: "botdirectory",
+                endpoint: "https://api.botdirectory.ai/mcp",
+              },
+            ],
+          };
+        }
+        if (prop === "message") {
+          return new Proxy(target.message!, {
+            get(msgTarget, method: string) {
+              if (method === "create") {
+                return async (args: { data: { blocks: unknown[] } }) => {
+                  postedBlocks.push(args.data.blocks);
+                  return (msgTarget.create as (a: unknown) => unknown)(args);
+                };
+              }
+              return msgTarget[method];
+            },
+          });
+        }
+        return target[prop];
+      },
+    }) as never;
+    const deps = services({
+      prisma: trackingDb,
+      createBot: async (_actor, request) => {
+        await request.seed(trackingDb, bot.id);
+        return bot;
+      },
+    });
+    const plan = await previewAgentImport(deps, actor, {
+      files,
+      skillFiles: {},
+      includeSecrets: false,
+    });
+    expect(plan.leftovers).toEqual([]);
+    expect(plan.mcpServers).toEqual([]);
+    expect(plan.skipped).toEqual(
+      expect.arrayContaining([
+        { path: "apps: Gmail", reason: "connected" },
+        { path: "BotDirectory", reason: "connected" },
+      ]),
+    );
+    await createImportedBots(deps, actor, {
+      agents: [{ importKey: "import-key-all-connected", files }],
+    });
+    expect(postedBlocks).toEqual([]);
+  });
 });
 
 describe("a Rakazo bot's export", () => {

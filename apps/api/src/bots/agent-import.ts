@@ -70,9 +70,14 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
+  blockedPresetLeftoverItems,
+  freeMcpSlug,
   importedServerNeedsOAuth,
+  isAlreadySharedMcpEndpoint,
   isManagedPresetCandidate,
+  mergeManagedImportApps,
   partitionManagedImportApps,
+  resolveImportedPlanApps,
 } from "./agent-import-apps.js";
 import { requestDigest } from "./agent-import-digest.js";
 import type { ImportRecord } from "./agent-import-setup.js";
@@ -207,6 +212,8 @@ export type Built = {
   routineInputs: Map<string, CreateRoutineInputType>;
   mcpConfigs: Map<string, ImportedMcpServer & { slug: string }>;
   connectedKeyIds: Set<string>;
+  /** Unconnected managed catalog apps matched from name-only app entries (e.g. Grok Bot apps). */
+  nameOnlyManagedApps?: ConnectionCatalogItem[];
   /** Skills left out of the plan because the user has the same one, by the name theirs has. */
   reusedSkills?: ReadonlyMap<string, string>;
   /** Whether the organization policy permits personal MCP servers in this space. */
@@ -218,6 +225,7 @@ async function buildPlan(
   services: AgentImportServices,
   actor: Actor,
   input: { files: AgentImportFile[]; includeSecrets: boolean; skillFiles: SkillFiles },
+  loadCatalog?: () => Promise<ConnectionCatalogItem[]>,
 ): Promise<Built> {
   const { files, includeSecrets } = input;
   const base = parsePlan(files, input.skillFiles, services.routineTriggers);
@@ -251,18 +259,19 @@ async function buildPlan(
   }
 
   const found = [...plan.skipped, ...settings.skipped];
-  // An app to connect again is something the new bot can help with, so it goes to its chat.
   const skipped = found.filter((entry) => entry.reason !== "reconnect");
-  const appLeftovers = found
-    .filter((entry) => entry.reason === "reconnect")
-    .map((entry, index) => ({
-      id: `leftover:app:${index}`,
-      title: entry.path
-        .replace(/^apps: /, "")
-        .replace(/\s+/g, " ")
-        .slice(0, 80),
-      content: "A connected app. Connect it again.",
-    }));
+  const catalogLoader =
+    loadCatalog ??
+    (services.managedAppCatalog ? () => services.managedAppCatalog!(actor) : undefined);
+  const { connectedSkipped, nameOnlyManagedApps, appLeftovers, sharedMcpServers } =
+    await resolveImportedPlanApps(
+      services.prisma,
+      actor,
+      found.filter((entry) => entry.reason === "reconnect"),
+      settings.mcpServers.length > 0,
+      catalogLoader,
+    );
+  skipped.push(...connectedSkipped);
   const apiKeys: AgentImportPlan["apiKeys"] = [];
   for (const key of settings.apiKeys) {
     if (await services.hasModelConnection(actor, key.provider)) {
@@ -279,11 +288,15 @@ async function buildPlan(
     (await organizationPolicyForSpace(services.prisma, actor.spaceId)).allowPersonalMcp;
   const mcpServers: AgentImportPlan["mcpServers"] = [];
   for (const server of settings.mcpServers) {
+    if (isAlreadySharedMcpEndpoint(server.config, sharedMcpServers)) {
+      skipped.push({ path: server.title, reason: "connected" });
+      continue;
+    }
     if (!allowServers && !(services.managedAppCatalog && isManagedPresetCandidate(server.config))) {
       skipped.push({ path: server.title, reason: "unsupported", blockedByOrganization: true });
       continue;
     }
-    const slug = freeSlug(server.config.slug, slugs);
+    const slug = freeMcpSlug(server.config.slug, slugs);
     mcpConfigs.set(server.id, { ...server, slug });
     mcpServers.push({
       id: server.id,
@@ -370,6 +383,7 @@ async function buildPlan(
     routineInputs,
     mcpConfigs,
     connectedKeyIds,
+    ...(nameOnlyManagedApps.length ? { nameOnlyManagedApps } : {}),
     allowPersonalMcp: allowServers,
   };
 }
@@ -444,11 +458,15 @@ export async function createImportedBots<PreparedKey>(
   signal?: AbortSignal,
 ): Promise<({ bot: Bot } | { error: string; data?: Record<string, unknown> })[]> {
   const results: ({ bot: Bot } | { error: string; data?: Record<string, unknown> })[] = [];
+  let cachedCatalog: Promise<ConnectionCatalogItem[]> | undefined;
+  const loadCatalog = services.managedAppCatalog
+    ? () => (cachedCatalog ??= services.managedAppCatalog!(actor))
+    : undefined;
   for (const { importKey, files, workspaceFiles } of input.agents) {
     signal?.throwIfAborted();
     try {
       const request = { files, includeSecrets: false, skillFiles: {} };
-      const built = await buildPlan(services as AgentImportServices, actor, request);
+      const built = await buildPlan(services as AgentImportServices, actor, request, loadCatalog);
       const { plan } = built;
       const name = AgentImportCreateInput.shape.name.safeParse(plan.suggestedName);
       if (!name.success) throw refused("BAD_REQUEST", "name_required", "This bot has no name.");
@@ -480,6 +498,7 @@ export async function createImportedBots<PreparedKey>(
             modelUsable: plan.model?.status === "ready",
           }),
           build: async () => built,
+          loadCatalog,
         },
         signal,
       );
@@ -506,6 +525,8 @@ export type ImportedBotRequest = Pick<
   build: () => Promise<Built>;
   /** Posted before the checklist, such as cards for apps the bot works with. */
   cards?: MessageBlock[];
+  /** Shared catalog loader for batch imports so the catalog is fetched at most once. */
+  loadCatalog?: () => Promise<ConnectionCatalogItem[]>;
   /** Runs first in the create's transaction. */
   beforeWrite?: (tx: Prisma.TransactionClient) => Promise<void>;
 };
@@ -561,21 +582,17 @@ export async function writeImportedBot<PreparedKey>(
   const selectedServers = selected(plan.mcpServers, input.selection.mcpServers).map(
     (item) => mcpConfigs.get(item.id)!,
   );
-  const { managedApps, remainingServers } = await partitionManagedImportApps(
+  const { managedApps: presetManagedApps, remainingServers } = await partitionManagedImportApps(
     selectedServers,
-    services.managedAppCatalog ? () => services.managedAppCatalog!(actor) : undefined,
+    input.loadCatalog ??
+      (services.managedAppCatalog ? () => services.managedAppCatalog!(actor) : undefined),
   );
-  // Enforce the personal-MCP policy only on the raw-server route; managed connectors stay allowed.
-  // Any selected preset that couldn't match a managed connector (e.g. during an outage) is handed
-  // to the bot's chat as a reconnect note instead of being silently dropped.
-  const blockedPresetLeftovers =
-    built.allowPersonalMcp === false
-      ? remainingServers.map((server, index) => ({
-          id: `leftover:managed-app:${index}`,
-          title: server.title.replace(/\s+/g, " ").slice(0, 80),
-          content: "A connected app. Connect it again.",
-        }))
-      : [];
+  const managedApps = mergeManagedImportApps(built.nameOnlyManagedApps ?? [], presetManagedApps);
+  // Enforce personal-MCP policy only on raw servers; unmatched presets become reconnect notes.
+  const blockedPresetLeftovers = blockedPresetLeftoverItems(
+    built.allowPersonalMcp,
+    remainingServers,
+  );
   const servers = built.allowPersonalMcp === false ? [] : remainingServers;
   const routines = selected(plan.routines, input.selection.routines).map(
     (item) => routineInputs.get(item.id)!,
@@ -771,7 +788,7 @@ export async function writeImportedBot<PreparedKey>(
     );
     if (preparedServers.length > 0) await assertToolAllowed(tx, actor);
     for (const prepared of preparedServers) {
-      const slug = freeSlug(prepared.config.slug, slugs);
+      const slug = freeMcpSlug(prepared.config.slug, slugs);
       const config = {
         ...prepared.config,
         slug,
@@ -975,16 +992,6 @@ function conflict(message: string) {
     if (isUniqueViolation(error)) throw refused("CONFLICT", "name_just_taken", message);
     throw error;
   };
-}
-
-function freeSlug(slug: string, used: Set<string>): string {
-  let candidate = slug;
-  for (let n = 2; used.has(candidate); n += 1) {
-    const tail = `-${n}`;
-    candidate = `${slug.slice(0, 64 - tail.length)}${tail}`;
-  }
-  used.add(candidate);
-  return candidate;
 }
 
 /** Daily logs and other notes first (in plan order, oldest first), then USER.md, then MEMORY.md. */
