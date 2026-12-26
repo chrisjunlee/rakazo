@@ -32,7 +32,7 @@ import { AskCard } from "../../../components/messages/AskCard";
 import { ChatBubble } from "../../../components/messages/ChatBubble";
 import { CloudAgentCard } from "../../../components/messages/CloudAgentCard";
 import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCard";
-import { SubagentCard } from "../../../components/messages/SubagentCard";
+import { SubagentCard, SubagentDelegationPanel } from "../../../components/messages/SubagentCard";
 import {
   ActivityRing,
   LiveNarration,
@@ -539,6 +539,28 @@ export const MessageView = memo(function MessageView({
             );
           }
           if (block.kind === "subagent") {
+            const subagents = blocks.filter(
+              (b): b is Extract<MessageBlock, { kind: "subagent" }> => b.kind === "subagent",
+            );
+            if (subagents.length > 1) {
+              if (blocks.findIndex((b) => b.kind === "subagent") !== i) return null;
+              const { botId } = message;
+              const onStop =
+                botId && !message.id.startsWith("subagent:")
+                  ? () => rpc.threads.stopHelper({ botId, messageId: message.id })
+                  : undefined;
+              return (
+                <SubagentDelegationPanel
+                  key={i}
+                  items={subagents.map((subagent) => ({
+                    key: subagent.agentId,
+                    block: subagent,
+                    message,
+                    onStop,
+                  }))}
+                />
+              );
+            }
             const { botId } = message;
             // A saved running card is a background helper's; a live one belongs to this turn.
             const onStop =

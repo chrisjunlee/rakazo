@@ -22,7 +22,6 @@ import {
   separateAskAnswers,
   timeSeparatorIds,
   unreadDividerMessageId,
-  voiceChatHoldsMessage,
 } from "@rakazo/core";
 import { modelRetryLabel } from "@rakazo/i18n/run-error";
 import { workingFallback } from "@rakazo/i18n/working-label";
@@ -43,13 +42,13 @@ import {
   useState,
 } from "react";
 import { ActiveBotGlyph } from "../../../components/ai/CollaborationMarker";
-import { LazyVoiceChatCard } from "../../../components/call/LazyVoiceChatCard";
 import { PendingVoiceNotes } from "../../../components/PendingVoiceNotes";
 import {
   isDetachedRange,
   lastSelectedText,
   quoteDraftForSelection,
 } from "../../../lib/chat/quote-selection";
+import { groupSubagentItems } from "../../../lib/chat/subagent-group";
 import { messageHasVisibleBlocks } from "../../../lib/chat/tool-activity-view";
 import { TRANSCRIPT_CONTENT_PADDING } from "../../../lib/chat/transcript-layout";
 import {
@@ -72,6 +71,7 @@ import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
+import { SubagentGroupRow, VoiceChatGroupRow } from "./transcript-group-row";
 import { useReplyAnnouncement } from "./use-reply-announcement";
 import { useReplySwipe } from "./use-reply-swipe";
 
@@ -363,6 +363,7 @@ export const Transcript = memo(function Transcript({
     : items;
   const shownItems = showTail ? exchangeItems.slice(-FIRST_FRAME_ROWS) : exchangeItems;
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
+  const groupedShownItems = groupSubagentItems(shownItems, helperRowKey);
   const activity = liveActivityLine(messages);
   const retrying = activity?.modelRetry;
   const activityLine = modelRetryLabel(activity) ?? (activity?.text.trim() || undefined);
@@ -797,32 +798,31 @@ export const Transcript = memo(function Transcript({
               {t`Load earlier messages`}
             </Button>
           ) : null}
-          {shownItems.map((item) => {
-            if (item.kind === "voiceChat") {
+          {groupedShownItems.map((item) => {
+            if (item.kind === "subagentGroup")
               return (
-                <div key={item.key}>
-                  {item.messages[0] && separatorIds.has(item.messages[0].id) ? (
-                    <TimeSeparator
-                      createdAt={item.messages[0].createdAt}
-                      locale={i18n.locale || "en"}
-                    />
-                  ) : null}
-                  {voiceChatHoldsMessage(item, unreadDividerId) ? (
-                    <UnreadDivider
-                      afterSeparator={Boolean(
-                        item.messages[0] && separatorIds.has(item.messages[0].id),
-                      )}
-                    />
-                  ) : null}
-                  <LazyVoiceChatCard
-                    group={item}
-                    revealMessageId={scrollRequest?.messageId}
-                    onReveal={scrollToRequestedMessage}
-                    onCallBack={onCallBack}
-                  />
-                </div>
+                <SubagentGroupRow
+                  key={item.key}
+                  messages={item.messages}
+                  separatorIds={separatorIds}
+                  unreadDividerId={unreadDividerId}
+                  locale={i18n.locale || "en"}
+                  rpc={rpc}
+                />
               );
-            }
+            if (item.kind === "voiceChat")
+              return (
+                <VoiceChatGroupRow
+                  key={item.key}
+                  group={item}
+                  separatorIds={separatorIds}
+                  unreadDividerId={unreadDividerId}
+                  locale={i18n.locale || "en"}
+                  revealMessageId={scrollRequest?.messageId}
+                  onReveal={scrollToRequestedMessage}
+                  onCallBack={onCallBack}
+                />
+              );
             const message = item.message;
             const peerReceipt = isPeerReceiptBlocks(message.blocks);
             const swipe = peerReceipt ? undefined : replySwipe(message);

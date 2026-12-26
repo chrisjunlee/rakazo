@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import { helperRowKey, selectedHelper } from "../../pages/shell/chat/helper-details";
 
-import { SubagentCard } from "./SubagentCard";
+import { SubagentCard, SubagentDelegationPanel } from "./SubagentCard";
 
 function mountCard(
   block: Parameters<typeof SubagentCard>[0]["block"],
@@ -153,5 +153,127 @@ describe("SubagentCard", () => {
     expect(card.toggle()?.textContent).not.toContain("Failed");
     expect(card.get("subagent-body")).toBeNull();
     card.unmount();
+  });
+
+  it("shows model, final duration, and token usage on a card and in its details", () => {
+    const card = mountCard({
+      ...finished,
+      agentId: "stats-1",
+      modelProvider: "anthropic",
+      modelId: "claude-sonnet-4",
+      durationMs: 4200,
+      usage: { inputTokens: 1200, outputTokens: 350, totalTokens: 1550 },
+    });
+    expect(card.get("subagent-model")?.textContent).toBe("anthropic/claude-sonnet-4");
+    expect(card.get("subagent-duration")?.textContent).toBe("4.2s");
+    expect(card.get("subagent-tokens")?.textContent).toContain("1.6k tok");
+    card.click();
+    expect(card.get("subagent-meta")?.textContent).toContain("anthropic/claude-sonnet-4");
+    expect(card.get("subagent-meta")?.textContent).toContain("4.2s");
+    expect(card.get("subagent-meta")?.textContent).toContain("1.2k in / 350 out");
+    card.unmount();
+  });
+
+  it("ticks elapsed duration while a helper with startedAt is running", () => {
+    vi.useFakeTimers();
+    const start = new Date("2026-12-26T10:00:00.000Z");
+    vi.setSystemTime(new Date("2026-12-26T10:00:05.000Z"));
+    const card = mountCard({
+      ...finished,
+      agentId: "elapsed-1",
+      status: "running",
+      result: undefined,
+      startedAt: start.toISOString(),
+    });
+    expect(card.get("subagent-duration")?.textContent).toBe("5s");
+    flushSync(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(card.get("subagent-duration")?.textContent).toBe("8s");
+    card.unmount();
+    vi.useRealTimers();
+  });
+});
+
+describe("SubagentDelegationPanel", () => {
+  it("renders expanded by default with worker counts, subtasks, models, durations, and tokens", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-26T10:00:10.000Z"));
+    const onStop = vi.fn(async () => ({ ok: true }));
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    flushSync(() =>
+      root.render(
+        <SubagentDelegationPanel
+          items={[
+            {
+              key: "a",
+              block: {
+                kind: "subagent",
+                agentId: "a",
+                name: "Researcher",
+                task: "Compare venue pricing",
+                status: "running",
+                modelProvider: "openrouter",
+                modelId: "anthropic/claude-sonnet-4",
+                startedAt: "2026-12-26T10:00:00.000Z",
+              },
+              onStop,
+            },
+            {
+              key: "b",
+              block: {
+                kind: "subagent",
+                agentId: "b",
+                name: "Summarizer",
+                task: "Draft executive recap",
+                status: "completed",
+                modelProvider: "openai",
+                modelId: "gpt-5",
+                durationMs: 4200,
+                usage: { inputTokens: 800, outputTokens: 400, totalTokens: 1200 },
+                result: "Done",
+              },
+            },
+          ]}
+        />,
+      ),
+    );
+    const panel = container.querySelector('[data-testid="subagent-delegation-panel"]');
+    expect(panel).not.toBeNull();
+    const header = container.querySelector<HTMLButtonElement>(
+      '[data-testid="subagent-delegation-header"]',
+    );
+    expect(header?.getAttribute("aria-expanded")).toBe("true");
+    expect(header?.textContent).toContain("Delegated to 2 subagents");
+    expect(header?.textContent).toContain("1 running");
+    expect(header?.textContent).toContain("1 completed");
+    expect(container.querySelector('[data-testid="subagent-group-duration"]')?.textContent).toBe(
+      "10s",
+    );
+    expect(container.querySelector('[data-testid="subagent-group-tokens"]')?.textContent).toContain(
+      "1.2k tok",
+    );
+    const list = container.querySelector('[data-testid="subagent-delegation-list"]');
+    expect(list?.textContent).toContain("Researcher");
+    expect(list?.textContent).toContain("Compare venue pricing");
+    expect(list?.textContent).toContain("anthropic/claude-sonnet-4");
+    expect(list?.textContent).toContain("Summarizer");
+    expect(list?.textContent).toContain("Draft executive recap");
+    expect(list?.textContent).toContain("openai/gpt-5");
+    expect(list?.textContent).toContain("4.2s");
+
+    const stop = container.querySelector<HTMLButtonElement>('button[aria-label="Stop"]');
+    flushSync(() => stop?.click());
+    expect(onStop).toHaveBeenCalledOnce();
+
+    flushSync(() => header?.click());
+    expect(header?.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector('[data-testid="subagent-delegation-list"]')).toBeNull();
+
+    root.unmount();
+    container.remove();
+    vi.useRealTimers();
   });
 });

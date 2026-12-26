@@ -55,6 +55,12 @@ type HelperDeps = Pick<ExecutorDeps, "prisma"> & {
 };
 type HelperBlock = Extract<MessageBlock, { kind: "subagent" }>;
 
+function nonNegativeInt(value: number | null | undefined): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.round(value)
+    : undefined;
+}
+
 /** Delegation has one behavior in every conversation, without recursive result chains. */
 export function backgroundHelpersAllowed(turn: { trigger: string }): boolean {
   return turn.trigger !== HELPER_RESULT_TRIGGER && isConversationalRun(turn.trigger);
@@ -149,6 +155,8 @@ export async function startBackgroundHelper(
     name: input.name,
     task: input.task,
     status: "running",
+    startedAt: new Date().toISOString(),
+    ...(modelProvider && modelId ? { modelProvider, modelId } : {}),
   };
   const committed = await deps.prisma.$transaction(async (tx) => {
     // Every start goes through this chat, so its lock makes the replay check and the cap exact
@@ -366,10 +374,47 @@ export async function returnHelperOutcome(
       detail?: Pick<HelperBlock, "activity" | "filesMessageId">,
       wakeRunId?: string,
     ) => {
+      const [runStats, usageAgg] = await Promise.all([
+        tx.run.findUnique({
+          where: { id: run.id },
+          select: { modelProvider: true, modelId: true, startedAt: true, completedAt: true },
+        }),
+        tx.usageRecord.aggregate({
+          where: { runId: run.id },
+          _sum: { inputTokens: true, outputTokens: true, totalTokens: true },
+        }),
+      ]);
+      const startedAt = runStats?.startedAt?.toISOString() ?? helper.startedAt;
+      const finishedAt = (runStats?.completedAt ?? new Date()).toISOString();
+      const startedMs = startedAt ? Date.parse(startedAt) : Number.NaN;
+      const finishedMs = Date.parse(finishedAt);
+      const durationMs =
+        Number.isFinite(startedMs) && Number.isFinite(finishedMs)
+          ? Math.max(0, Math.round(finishedMs - startedMs))
+          : helper.durationMs;
+      const resolvedProvider = runStats?.modelProvider ?? helper.modelProvider;
+      const resolvedModelId = runStats?.modelId ?? helper.modelId;
+      const inputTokens = nonNegativeInt(usageAgg._sum.inputTokens);
+      const outputTokens = nonNegativeInt(usageAgg._sum.outputTokens);
+      const totalTokens = nonNegativeInt(usageAgg._sum.totalTokens);
+      const usage =
+        inputTokens !== undefined || outputTokens !== undefined || totalTokens !== undefined
+          ? {
+              ...(inputTokens !== undefined ? { inputTokens } : {}),
+              ...(outputTokens !== undefined ? { outputTokens } : {}),
+              ...(totalTokens !== undefined ? { totalTokens } : {}),
+            }
+          : helper.usage;
       const settled: HelperBlock = {
         ...helper,
         status: outcome.status === "completed" ? "completed" : "failed",
         ...detail,
+        ...(resolvedProvider ? { modelProvider: resolvedProvider } : {}),
+        ...(resolvedModelId ? { modelId: resolvedModelId } : {}),
+        ...(startedAt ? { startedAt } : {}),
+        finishedAt,
+        ...(durationMs !== undefined ? { durationMs } : {}),
+        ...(usage ? { usage } : {}),
         progress: undefined,
         result,
       };

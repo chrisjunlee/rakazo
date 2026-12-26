@@ -579,6 +579,39 @@ describe("projectMessages", () => {
     ]);
     expect(durable).toHaveLength(1);
     expect(durable[0]?.blocks[0]).toMatchObject({ status: "completed", result: "ok" });
+
+    const withStats = projectMessages([
+      {
+        id: "e3",
+        threadId: "t1",
+        seq: 2,
+        type: "thread.subagent",
+        runId: "r1",
+        payload: {
+          agentId: "a2",
+          name: "analyst",
+          task: "compare",
+          status: "completed",
+          result: "done",
+          modelProvider: "anthropic",
+          modelId: "claude-sonnet-4",
+          startedAt: "2026-12-26T10:00:00.000Z",
+          finishedAt: "2026-12-26T10:00:04.200Z",
+          durationMs: 4200,
+          usage: { inputTokens: 300, outputTokens: 150, totalTokens: 450 },
+        },
+        createdAt: "2026-12-26T10:00:04.200Z",
+      },
+    ]);
+    expect(withStats[0]?.blocks[0]).toMatchObject({
+      kind: "subagent",
+      modelProvider: "anthropic",
+      modelId: "claude-sonnet-4",
+      startedAt: "2026-12-26T10:00:00.000Z",
+      finishedAt: "2026-12-26T10:00:04.200Z",
+      durationMs: 4200,
+      usage: { inputTokens: 300, outputTokens: 150, totalTokens: 450 },
+    });
   });
 
   it("drops prior history when a later clear event is replayed", () => {

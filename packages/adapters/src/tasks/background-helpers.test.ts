@@ -452,13 +452,89 @@ describe("returning a helper's outcome", () => {
 
 describe("passing a helper's result back in a shared space", () => {
   // The bot was made by "creator"; "member" shares the space and started the helper.
+  it("persists model, startedAt, finishedAt, durationMs, and token usage on helper cards", async () => {
+    const startH = harness({ providers: ["anthropic"] });
+    startH.ctx.run.modelProvider = "anthropic";
+    startH.ctx.run.modelId = "claude-sonnet-4";
+    startH.ctx.run.modelPinned = true;
+    await startBackgroundHelper(startH.ctx, START);
+    const createdCard = vi.mocked(createThreadMessageInTransaction).mock.calls.at(-1)?.[1]
+      ?.blocks[0];
+    expect(createdCard).toMatchObject({
+      kind: "subagent",
+      modelProvider: "anthropic",
+      modelId: "claude-sonnet-4",
+      startedAt: expect.any(String),
+      status: "running",
+    });
+
+    const startedAt = new Date("2026-12-26T10:00:00.000Z");
+    const completedAt = new Date("2026-12-26T10:00:12.345Z");
+    const h = shared({
+      runStats: {
+        modelProvider: "openrouter",
+        modelId: "anthropic/claude-sonnet-4",
+        startedAt,
+        completedAt,
+      },
+      usageSum: {
+        inputTokens: 1200,
+        outputTokens: 350,
+        totalTokens: 1550,
+      },
+    });
+    await h.returned;
+    const updateCall = h.tx.message.update.mock.calls.at(-1)?.[0] as {
+      data: { blocks: unknown[] };
+    };
+    expect(updateCall.data.blocks[0]).toMatchObject({
+      kind: "subagent",
+      status: "completed",
+      modelProvider: "openrouter",
+      modelId: "anthropic/claude-sonnet-4",
+      startedAt: startedAt.toISOString(),
+      finishedAt: completedAt.toISOString(),
+      durationMs: 12_345,
+      usage: {
+        inputTokens: 1200,
+        outputTokens: 350,
+        totalTokens: 1550,
+      },
+    });
+  });
+
   function shared(
-    overrides: { member?: boolean; archived?: boolean; attachments?: unknown[] } = {},
+    overrides: {
+      member?: boolean;
+      archived?: boolean;
+      attachments?: unknown[];
+      runStats?: {
+        modelProvider: string | null;
+        modelId: string | null;
+        startedAt: Date | null;
+        completedAt: Date | null;
+      } | null;
+      usageSum?: {
+        inputTokens: number | null;
+        outputTokens: number | null;
+        totalTokens: number | null;
+      };
+    } = {},
   ) {
     const createRun = vi.fn(async (_args: unknown) => ({ id: "wake" }));
+    const updateMessage = vi.fn(async (_args: unknown) => ({}));
     const tx = {
       $queryRaw: vi.fn(async () => []),
-      run: { updateMany: vi.fn(async () => ({ count: 1 })), create: createRun },
+      run: {
+        updateMany: vi.fn(async () => ({ count: 1 })),
+        create: createRun,
+        findUnique: vi.fn(async () => overrides.runStats ?? null),
+      },
+      usageRecord: {
+        aggregate: vi.fn(async () => ({
+          _sum: overrides.usageSum ?? { inputTokens: null, outputTokens: null, totalTokens: null },
+        })),
+      },
       message: {
         findMany: vi.fn(async () =>
           overrides.attachments ? [{ id: "helper-file", blocks: overrides.attachments }] : [],
@@ -470,7 +546,7 @@ describe("passing a helper's result back in a shared space", () => {
             { kind: "subagent", agentId: "call-1", name: "scout", task: "t", status: "running" },
           ],
         })),
-        update: vi.fn(async () => ({})),
+        update: updateMessage,
       },
       spaceMember: {
         findUnique: vi.fn(async () => (overrides.member === false ? null : { id: "membership" })),
@@ -504,7 +580,7 @@ describe("passing a helper's result back in a shared space", () => {
       run,
       { status: "completed", text: "found three venues" },
     );
-    return { returned, createRun, enqueue };
+    return { returned, createRun, enqueue, tx };
   }
 
   it("returns attached files to the conversation under the result run", async () => {

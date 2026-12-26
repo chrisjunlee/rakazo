@@ -463,6 +463,38 @@ it("stops a background helper from its saved running card, never a turn's live o
   });
 });
 
+it("groups multiple subagent blocks inside one message into a delegation panel", () => {
+  renderView("bot", [
+    {
+      kind: "subagent",
+      agentId: "w1",
+      name: "scout",
+      task: "venues",
+      status: "running",
+      modelProvider: "anthropic",
+      modelId: "claude-sonnet-4",
+      startedAt: new Date().toISOString(),
+    },
+    {
+      kind: "subagent",
+      agentId: "w2",
+      name: "budget",
+      task: "costs",
+      status: "completed",
+      durationMs: 3200,
+      usage: { totalTokens: 900 },
+    },
+  ]);
+  const panel = container.querySelector('[data-testid="subagent-delegation-panel"]');
+  expect(panel).not.toBeNull();
+  expect(panel?.textContent).toContain("Delegated to 2 subagents");
+  expect(panel?.textContent).toContain("scout");
+  expect(panel?.textContent).toContain("budget");
+  expect(panel?.textContent).toContain("anthropic/claude-sonnet-4");
+  expect(panel?.textContent).toContain("3.2s");
+  expect(panel?.textContent).toContain("900 tok");
+});
+
 it("draws a reply's pictures in one row instead of one under another", async () => {
   vi.mocked(rpc.artifacts.get).mockResolvedValue({
     contentBase64: btoa("image"),

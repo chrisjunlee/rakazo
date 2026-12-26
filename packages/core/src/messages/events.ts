@@ -5,7 +5,6 @@ import type {
   ToolHistory,
   ToolStepCall,
 } from "@rakazo/contracts";
-import { preserveIdentitySource } from "../bots/identity-source.js";
 import { cloudAgentBlockFromPayload } from "../integrations/cloud-agent.js";
 import { sliceWellFormed } from "../primitives/slice-well-formed.js";
 import {
@@ -22,6 +21,7 @@ import { payloadAuthor } from "./message-replies.js";
 import { isMidTurnCardMessage } from "./message-text.js";
 import type { SecretMatcher } from "./secret-matcher.js";
 import { coordinateValues, protectedMatcher, rangesAcrossBreaks } from "./secret-matcher.js";
+import { subagentBlockFromPayload } from "./subagent-block.js";
 
 export {
   clearQuotaWaitActivity,
@@ -714,24 +714,7 @@ export function progressMessageText(
     : String(payload?.text ?? "");
 }
 
-export function subagentBlockFromPayload(
-  payload: Record<string, unknown>,
-): Extract<MessageBlock, { kind: "subagent" }> {
-  const status = payload.status;
-  return preserveIdentitySource(
-    payload,
-    {
-      kind: "subagent",
-      agentId: String(payload.agentId ?? ""),
-      name: String(payload.name ?? ""),
-      task: String(payload.task ?? ""),
-      status: status === "completed" || status === "failed" ? status : "running",
-      progress: payload.progress ? String(payload.progress) : undefined,
-      result: payload.result ? String(payload.result) : undefined,
-    },
-    ["name"],
-  );
-}
+export { subagentBlockFromPayload };
 
 /** What redaction writes in place of a secret. */
 export const REDACTED_MARKER = "[redacted]";
