@@ -668,10 +668,10 @@ export function SidebarRoster({
                         : mini
                           ? "mx-auto size-12 justify-center rounded-xl"
                           : compact
-                            ? `w-full min-h-11 gap-2 rounded-xl py-1.5 pe-2.5 ${hasVpn ? "ps-[40px]" : "ps-2.5"}`
+                            ? `w-full min-h-11 gap-2 rounded-xl py-1.5 ps-2.5 ${hasVpn ? "pe-[40px]" : "pe-2.5"}`
                             : minimal
-                              ? `w-full gap-2 rounded-lg py-0 pe-2 ${hasVpn ? "ps-8" : "ps-2"}`
-                              : `w-full gap-3 rounded-xl py-[10px] pe-2.5 ${hasVpn ? "ps-[44px]" : "ps-2.5"}`
+                              ? `w-full gap-2 rounded-lg py-0 ps-2 ${hasVpn ? "pe-8" : "pe-2"}`
+                              : `w-full gap-3 rounded-xl py-[10px] ps-2.5 ${hasVpn ? "pe-[44px]" : "pe-2.5"}`
                     } text-start ${
                       bulkSelected
                         ? "bg-primary/15 ring-1 ring-inset ring-primary/70"
@@ -920,8 +920,8 @@ export function SidebarRoster({
                             onClick={(event) => event.stopPropagation()}
                             className={`absolute z-10 opacity-90 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                               mini || tiles
-                                ? "bottom-0.5 start-0.5 rounded-full bg-sidebar"
-                                : "start-2 top-1/2 -translate-y-1/2 rounded-full"
+                                ? "bottom-0.5 end-0.5 rounded-full bg-sidebar"
+                                : "end-2 top-1/2 -translate-y-1/2 rounded-full"
                             }`}
                           >
                             <ComputerVpnFlagChip botVpn={botVpn} overview={vpn!.overview} compact />
@@ -932,7 +932,7 @@ export function SidebarRoster({
                               <span
                                 data-testid="roster-opsec-warning"
                                 title="Privacy warning: open to see it"
-                                className="absolute -end-0.5 -top-0.5 size-2 rounded-[1px] bg-amber-400 ring-1 ring-sidebar"
+                                className="absolute -start-0.5 -top-0.5 size-2 rounded-[1px] bg-amber-400 ring-1 ring-sidebar"
                               />
                             ) : null}
                           </button>
