@@ -5,6 +5,7 @@ import {
   HELPER_RESULT_TRIGGER,
   isApprovalAskBlock,
   isConversationalRun,
+  MODEL_CONTEXT_TOO_SMALL_ERROR,
   QUEUE_HOLDING_RUN_STATUSES,
   STOPPED_HELPER_RESULT,
 } from "@rakazo/core";
@@ -20,17 +21,27 @@ import {
 } from "@rakazo/db";
 import { withoutDeclinedModels } from "../models/model-ai-recipient.js";
 import { resolveModelChoice } from "../models/model-choice.js";
+import { parseModelSecret } from "../models/model-secret.js";
 import {
+  findConnectedModelCredential,
+  loadStoredModelSecret,
   PINNED_PROVIDER_NOT_CONNECTED,
   validateBotModelChange,
 } from "../models/model-selection.js";
+import { connectionModelSettings } from "../models/model-settings.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { chatResourceScope } from "../runs/assembly/run-context.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { fleetPrepareDeps } from "../runs/turn/run-model.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
+import { estimateTextTokens } from "../runtime/context/context-selection.js";
 import { listPiCatalog } from "../runtime/pi/models/pi-models.js";
+import {
+  effectiveOutputReserve,
+  resolveCompletionMaxTokens,
+} from "../runtime/pi/pi-runtime-limits.js";
+import { resolveRuntimeModel } from "../runtime/pi/pi-runtime-models.js";
 import { helperResultText, maxParallelSubagents } from "../runtime/pi/tools/pi-runtime-subagent.js";
 import {
   backgroundHelperLimitNote,
@@ -47,6 +58,31 @@ const RESULT_LIMIT = 12_000;
  * and a model with a large window would carry every tool result whole until that window fills.
  */
 export const HELPER_RUN_LIMITS = { contextBudgetTokens: 128_000, wrapUpAfterToolCalls: 60 };
+/** Models below this context window skip inherited user images so image tokens do not exhaust room. */
+export const MIN_HELPER_IMAGE_CONTEXT_WINDOW = 16_384;
+/** Conservative reserve for helper system instructions and tool definitions during preflight. */
+export const HELPER_CONTEXT_PREFLIGHT_TOOL_OVERHEAD_TOKENS = 4_096;
+/** Fixed planning estimate per copied image when artifact dimensions are not loaded. */
+export const HELPER_IMAGE_TOKEN_ESTIMATE = 1_600;
+/** Framing cost per copied file metadata block (file bytes stay out of message history). */
+export const HELPER_FILE_TOKEN_ESTIMATE = 64;
+
+export interface SubagentContextWindowError {
+  error: string;
+  code: "context_window_too_small";
+  model: { provider: string; id: string; contextWindow: number };
+  estimatedTokens: number;
+  availableTokens: number;
+  outputReserve: number;
+  suggestedAction: string;
+}
+
+interface HelperModelCapabilities {
+  contextWindow?: number;
+  maxTokens?: number;
+  reasoning?: boolean;
+  acceptsImages?: boolean;
+}
 
 // Stop only settles a card, so it brings no job queue.
 type HelperDeps = Pick<ExecutorDeps, "prisma"> & {
@@ -112,6 +148,100 @@ async function resolveHelperModelPin(
   return { provider: validated.provider, model: validated.model };
 }
 
+async function resolveHelperModelCapabilities(
+  ctx: RunContext,
+  provider: string,
+  modelId: string,
+): Promise<HelperModelCapabilities> {
+  const canonical = canonicalPiProviderId(provider);
+  const runtime = resolveRuntimeModel({ provider: canonical, id: modelId }).model;
+  let settings: ReturnType<typeof connectionModelSettings> = {};
+  if (ctx.deps.secretStore && ctx.deps.prisma.userModelCredential) {
+    const scope = { userId: ctx.run.userId, spaceId: ctx.run.spaceId };
+    const credential = await findConnectedModelCredential(
+      ctx.deps.prisma,
+      ctx.deps.secretStore,
+      scope,
+      canonical,
+      modelId,
+    );
+    if (credential) {
+      const loaded = await loadStoredModelSecret(
+        ctx.deps.prisma,
+        ctx.deps.secretStore,
+        scope.userId,
+        credential.secretId,
+      );
+      if (loaded.status === "loaded") {
+        try {
+          settings = connectionModelSettings(
+            parseModelSecret(loaded.plaintext),
+            canonical,
+            modelId,
+            credential,
+          );
+        } catch {
+          settings = {};
+        }
+      }
+    }
+  }
+  return {
+    contextWindow: settings.contextWindow ?? runtime?.contextWindow,
+    maxTokens: settings.maxTokens ?? runtime?.maxTokens,
+    reasoning: settings.reasoning ?? runtime?.reasoning,
+    acceptsImages: settings.images ?? (runtime ? runtime.input.includes("image") : undefined),
+  };
+}
+
+function shouldSkipHelperImages(capabilities: HelperModelCapabilities): boolean {
+  return (
+    capabilities.acceptsImages === false ||
+    (capabilities.contextWindow !== undefined &&
+      capabilities.contextWindow < MIN_HELPER_IMAGE_CONTEXT_WINDOW)
+  );
+}
+
+function evaluateHelperContextWindow(
+  provider: string,
+  modelId: string,
+  prompt: string,
+  capabilities: HelperModelCapabilities,
+  attachments: { files: number; images: number } = { files: 0, images: 0 },
+): SubagentContextWindowError | undefined {
+  const contextWindow = capabilities.contextWindow;
+  if (contextWindow === undefined || !Number.isFinite(contextWindow) || contextWindow <= 0) {
+    return undefined;
+  }
+  const outputReserve = effectiveOutputReserve(
+    contextWindow,
+    resolveCompletionMaxTokens(
+      capabilities.maxTokens,
+      undefined,
+      undefined,
+      capabilities.reasoning,
+      contextWindow,
+    ),
+  );
+  const availableTokens = Math.max(0, Math.floor(contextWindow - outputReserve));
+  const estimatedTokens =
+    HELPER_CONTEXT_PREFLIGHT_TOOL_OVERHEAD_TOKENS +
+    estimateTextTokens(prompt) +
+    attachments.files * HELPER_FILE_TOKEN_ESTIMATE +
+    attachments.images * HELPER_IMAGE_TOKEN_ESTIMATE;
+  if (estimatedTokens <= availableTokens) return undefined;
+  return {
+    error: `${MODEL_CONTEXT_TOO_SMALL_ERROR} (${provider}/${modelId}: ~${estimatedTokens} estimated tokens vs ${availableTokens} available input tokens in a ${contextWindow}-token window.)`,
+    code: "context_window_too_small",
+    model: { provider, id: modelId, contextWindow },
+    estimatedTokens,
+    availableTokens,
+    outputReserve,
+    suggestedAction:
+      "Retry with a larger-context model, omit model_provider/model_id (or set fallback_to_parent: true) to use the parent model, or set include_attachments: false.",
+  };
+}
+
 export async function startBackgroundHelper(
   ctx: RunContext,
   input: {
@@ -120,6 +250,8 @@ export async function startBackgroundHelper(
     instructions: string;
     modelProvider: string;
     modelId: string;
+    includeAttachments?: boolean;
+    fallbackToParent?: boolean;
     executionId: string;
     effectKey: string;
   },
@@ -133,22 +265,34 @@ export async function startBackgroundHelper(
   if (Boolean(input.modelProvider) !== Boolean(input.modelId)) {
     return { error: "model_provider and model_id must both be set" };
   }
+  const explicitPin = Boolean(input.modelProvider && input.modelId);
+  const parentProvider = (run.modelPinned ? run.modelProvider : "") ?? "";
+  const parentModelId = (run.modelPinned ? run.modelId : "") ?? "";
   // An inherited parent pin is already stored and is not checked again.
-  let modelProvider = input.modelProvider || (run.modelPinned ? run.modelProvider : "");
-  let modelId = input.modelId || (run.modelPinned ? run.modelId : "");
-  if (input.modelProvider && input.modelId) {
+  let modelProvider = input.modelProvider || parentProvider;
+  let modelId = input.modelId || parentModelId;
+  if (explicitPin) {
     const resolved = await resolveHelperModelPin(ctx, input.modelProvider, input.modelId);
     if ("error" in resolved) return resolved;
     modelProvider = resolved.provider;
     modelId = resolved.model;
   }
+  const promptText = helperPrompt(input);
+  const includeAttachments = input.includeAttachments !== false;
+  let fellBackFrom: { provider: string; id: string } | undefined;
+  const canFallbackToParent = () =>
+    Boolean(
+      input.fallbackToParent &&
+        explicitPin &&
+        !fellBackFrom &&
+        !(
+          parentProvider &&
+          parentModelId &&
+          canonicalPiProviderId(parentProvider) === canonicalPiProviderId(modelProvider) &&
+          parentModelId === modelId
+        ),
+    );
   const clientNonce = `background-helper:${input.effectKey}`;
-  const started = (id: string | null) => ({
-    ok: true as const,
-    ...(id ? { id } : {}),
-    name: input.name,
-    note: startedNote(input.name),
-  });
   const card: HelperBlock = {
     kind: "subagent",
     agentId: input.executionId,
@@ -158,126 +302,224 @@ export async function startBackgroundHelper(
     startedAt: new Date().toISOString(),
     ...(modelProvider && modelId ? { modelProvider, modelId } : {}),
   };
-  const committed = await deps.prisma.$transaction(async (tx) => {
-    // Every start goes through this chat, so its lock makes the replay check and the cap exact
-    // even when one turn starts several helpers at once.
-    if (thread.groupId)
-      await tx.$queryRaw`SELECT id FROM chat_groups WHERE id = ${thread.groupId} FOR NO KEY UPDATE`;
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR UPDATE`;
-    // The cap belongs to the bot, including starts in different conversations. A helper waiting
-    // on a question does no work and may wait for days, so it takes no place.
-    await tx.$queryRaw`SELECT id FROM bots WHERE id = ${bot.id} FOR UPDATE`;
-    const earlier = await tx.run.findFirst({
-      where: { spaceId: run.spaceId, clientNonce },
-      select: { sourceMessageId: true },
-    });
-    if (earlier) return { cardId: earlier.sourceMessageId, helperRunId: undefined };
-    const running = await tx.run.count({
-      where: {
-        botId: bot.id,
-        trigger: BACKGROUND_HELPER_TRIGGER,
-        status: { in: [...QUEUE_HOLDING_RUN_STATUSES] },
-      },
-    });
-    if (running >= maxParallelSubagents()) return "full" as const;
-    // Only this turn's live worker may start one, but the card is not part of the turn: a turn
-    // ending settles its own helper cards as stopped, while this helper keeps working.
-    await assertRunCanWriteHistory(tx, runId, { lease: runLeaseFor(deps, runId) });
-    const message = await createThreadMessageInTransaction(tx, {
-      threadId: thread.id,
-      role: "bot",
-      blocks: [card],
-      botId: bot.id,
-      markUnread: false,
-    });
-    const event = await appendEventInTransaction(tx, {
-      spaceId: run.spaceId,
-      threadId: thread.id,
-      botId: bot.id,
-      type: "thread.message.created",
-      payload: { messageId: message.id, role: "bot", blocks: [card] },
-    });
-    // The helper's own thread: no chat list shows it, nothing sent to the bot waits behind the
-    // helper, and it goes when the bot is deleted. A helper started from a private chat keeps that
-    // member on its thread so exports, departures and row security keep its content private too.
-    const helperThread = await tx.thread.create({
-      data: {
-        spaceId: run.spaceId,
-        userId: run.userId,
-        helperBotId: bot.id,
-        ...(ctx.privateMemberUserId ? { memberUserId: ctx.privateMemberUserId } : {}),
-      },
-      select: { id: true },
-    });
-    const task = await tx.task.create({
-      data: {
-        spaceId: run.spaceId,
-        botId: bot.id,
-        threadId: helperThread.id,
-        userId: run.userId,
-        prompt: helperPrompt(input),
-        status: "queued",
-      },
-    });
-    const helperRun = await tx.run.create({
-      data: {
-        spaceId: run.spaceId,
-        botId: bot.id,
-        threadId: helperThread.id,
-        taskId: task.id,
-        userId: run.userId,
-        status: "queued",
-        trigger: BACKGROUND_HELPER_TRIGGER,
-        sourceMessageId: message.id,
-        delegatedFromRunId: runId,
-        clientNonce,
-        ...(modelProvider && modelId ? { modelProvider, modelId, modelPinned: true } : {}),
-      },
-      select: { id: true },
-    });
-    // The originating user's files remain available even when the parent never booted
-    // its computer. Keep the input on the helper's own history for restart and approval resume.
-    const sources = await loadRunSourceAttachmentMessages(tx, {
-      threadId: thread.id,
-      runId,
-      sourceMessageId: run.sourceMessageId,
-    });
-    // One message per source message, as they came, so the helper reads the newest one's pictures.
-    for (const source of sources) {
-      const attachments = storedMessageBlocks(source).filter(
-        (block) => block.kind === "file" || block.kind === "image",
+  let capabilities: HelperModelCapabilities =
+    modelProvider && modelId
+      ? await resolveHelperModelCapabilities(ctx, modelProvider, modelId)
+      : {};
+  const basePreflight =
+    modelProvider && modelId
+      ? evaluateHelperContextWindow(modelProvider, modelId, promptText, capabilities)
+      : undefined;
+  if (basePreflight) {
+    if (!canFallbackToParent()) return basePreflight;
+    fellBackFrom = { provider: modelProvider, id: modelId };
+    modelProvider = parentProvider;
+    modelId = parentModelId;
+    capabilities =
+      modelProvider && modelId
+        ? await resolveHelperModelCapabilities(ctx, modelProvider, modelId)
+        : {};
+    if (modelProvider && modelId) {
+      const parentPreflight = evaluateHelperContextWindow(
+        modelProvider,
+        modelId,
+        promptText,
+        capabilities,
       );
-      if (!attachments.length) continue;
-      const input = await createThreadMessageInTransaction(tx, {
-        threadId: helperThread.id,
-        role: "user",
-        authorUserId: run.userId,
+      if (parentPreflight) return parentPreflight;
+    }
+  }
+  const started = (id: string | null, skippedImages: boolean) => ({
+    ok: true as const,
+    ...(id ? { id } : {}),
+    name: input.name,
+    note: skippedImages
+      ? `${startedNote(input.name)} Attached images were skipped for this helper model.`
+      : startedNote(input.name),
+    ...(skippedImages ? { skippedImages: true as const } : {}),
+    ...(fellBackFrom
+      ? {
+          fellBackToParent: true as const,
+          requestedModel: fellBackFrom,
+          fallbackReason: "context_window_too_small" as const,
+        }
+      : {}),
+  });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const skipImages = includeAttachments && shouldSkipHelperImages(capabilities);
+    const committed = await deps.prisma.$transaction(async (tx) => {
+      // Every start goes through this chat, so its lock makes the replay check and the cap exact
+      // even when one turn starts several helpers at once.
+      if (thread.groupId)
+        await tx.$queryRaw`SELECT id FROM chat_groups WHERE id = ${thread.groupId} FOR NO KEY UPDATE`;
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR UPDATE`;
+      // The cap belongs to the bot, including starts in different conversations. A helper waiting
+      // on a question does no work and may wait for days, so it takes no place.
+      await tx.$queryRaw`SELECT id FROM bots WHERE id = ${bot.id} FOR UPDATE`;
+      const earlier = await tx.run.findFirst({
+        where: { spaceId: run.spaceId, clientNonce },
+        select: { sourceMessageId: true },
+      });
+      if (earlier) {
+        return {
+          status: "started" as const,
+          cardId: earlier.sourceMessageId,
+          helperRunId: undefined,
+          skippedImages: false,
+        };
+      }
+      const running = await tx.run.count({
+        where: {
+          botId: bot.id,
+          trigger: BACKGROUND_HELPER_TRIGGER,
+          status: { in: [...QUEUE_HOLDING_RUN_STATUSES] },
+        },
+      });
+      if (running >= maxParallelSubagents()) return { status: "full" as const };
+      // Load source attachments before committing any rows so preflight can reject or fall back cleanly.
+      const attachmentMessages: MessageBlock[][] = [];
+      let fileCount = 0;
+      let imageCount = 0;
+      let skippedImages = false;
+      if (includeAttachments) {
+        const sources = await loadRunSourceAttachmentMessages(tx, {
+          threadId: thread.id,
+          runId,
+          sourceMessageId: run.sourceMessageId,
+        });
+        for (const source of sources) {
+          const all = storedMessageBlocks(source).filter(
+            (block) => block.kind === "file" || block.kind === "image",
+          );
+          if (!all.length) continue;
+          const kept = skipImages ? all.filter((block) => block.kind !== "image") : all;
+          if (kept.length < all.length) skippedImages = true;
+          if (!kept.length) continue;
+          for (const block of kept) {
+            if (block.kind === "image") imageCount += 1;
+            else fileCount += 1;
+          }
+          attachmentMessages.push(kept);
+        }
+      }
+      if (modelProvider && modelId && (fileCount > 0 || imageCount > 0)) {
+        const contextError = evaluateHelperContextWindow(
+          modelProvider,
+          modelId,
+          promptText,
+          capabilities,
+          { files: fileCount, images: imageCount },
+        );
+        if (contextError) return { status: "context_too_small" as const, error: contextError };
+      }
+      // Only this turn's live worker may start one, but the card is not part of the turn: a turn
+      // ending settles its own helper cards as stopped, while this helper keeps working.
+      await assertRunCanWriteHistory(tx, runId, { lease: runLeaseFor(deps, runId) });
+      const message = await createThreadMessageInTransaction(tx, {
+        threadId: thread.id,
+        role: "bot",
+        blocks: [card],
         botId: bot.id,
-        runId: helperRun.id,
-        blocks: attachments,
         markUnread: false,
       });
-      await appendEventInTransaction(tx, {
+      const event = await appendEventInTransaction(tx, {
         spaceId: run.spaceId,
-        threadId: helperThread.id,
+        threadId: thread.id,
         botId: bot.id,
-        runId: helperRun.id,
         type: "thread.message.created",
-        payload: { messageId: input.id, role: "user", blocks: attachments },
+        payload: { messageId: message.id, role: "bot", blocks: [card] },
       });
+      // The helper's own thread: no chat list shows it, nothing sent to the bot waits behind the
+      // helper, and it goes when the bot is deleted. A helper started from a private chat keeps that
+      // member on its thread so exports, departures and row security keep its content private too.
+      const helperThread = await tx.thread.create({
+        data: {
+          spaceId: run.spaceId,
+          userId: run.userId,
+          helperBotId: bot.id,
+          ...(ctx.privateMemberUserId ? { memberUserId: ctx.privateMemberUserId } : {}),
+        },
+        select: { id: true },
+      });
+      const task = await tx.task.create({
+        data: {
+          spaceId: run.spaceId,
+          botId: bot.id,
+          threadId: helperThread.id,
+          userId: run.userId,
+          prompt: promptText,
+          status: "queued",
+        },
+      });
+      const helperRun = await tx.run.create({
+        data: {
+          spaceId: run.spaceId,
+          botId: bot.id,
+          threadId: helperThread.id,
+          taskId: task.id,
+          userId: run.userId,
+          status: "queued",
+          trigger: BACKGROUND_HELPER_TRIGGER,
+          sourceMessageId: message.id,
+          delegatedFromRunId: runId,
+          clientNonce,
+          ...(modelProvider && modelId ? { modelProvider, modelId, modelPinned: true } : {}),
+        },
+        select: { id: true },
+      });
+      // One message per source message, as they came, so the helper reads the newest one's pictures.
+      for (const attachments of attachmentMessages) {
+        const input = await createThreadMessageInTransaction(tx, {
+          threadId: helperThread.id,
+          role: "user",
+          authorUserId: run.userId,
+          botId: bot.id,
+          runId: helperRun.id,
+          blocks: attachments,
+          markUnread: false,
+        });
+        await appendEventInTransaction(tx, {
+          spaceId: run.spaceId,
+          threadId: helperThread.id,
+          botId: bot.id,
+          runId: helperRun.id,
+          type: "thread.message.created",
+          payload: { messageId: input.id, role: "user", blocks: attachments },
+        });
+      }
+      return {
+        status: "started" as const,
+        cardId: message.id,
+        eventSeq: event.seq,
+        helperRunId: helperRun.id,
+        skippedImages,
+      };
+    }, THREAD_LOCK_TRANSACTION_OPTIONS);
+    if (committed.status === "full") {
+      return {
+        error: backgroundHelperLimitNote(maxParallelSubagents()),
+      };
     }
-    return { cardId: message.id, eventSeq: event.seq, helperRunId: helperRun.id };
-  }, THREAD_LOCK_TRANSACTION_OPTIONS);
-  if (committed === "full") {
-    return {
-      error: backgroundHelperLimitNote(maxParallelSubagents()),
-    };
+    if (committed.status === "context_too_small") {
+      if (attempt === 0 && canFallbackToParent()) {
+        fellBackFrom = { provider: modelProvider, id: modelId };
+        modelProvider = parentProvider;
+        modelId = parentModelId;
+        capabilities =
+          modelProvider && modelId
+            ? await resolveHelperModelCapabilities(ctx, modelProvider, modelId)
+            : {};
+        continue;
+      }
+      return committed.error;
+    }
+    if (committed.helperRunId) {
+      await deps.events.notify(thread.id, committed.eventSeq);
+      await wakeRun(deps.jobs, committed.helperRunId);
+    }
+    return started(committed.cardId, committed.skippedImages);
   }
-  if (committed.helperRunId) {
-    await deps.events.notify(thread.id, committed.eventSeq);
-    await wakeRun(deps.jobs, committed.helperRunId);
-  }
-  return started(committed.cardId);
+  return { error: MODEL_CONTEXT_TOO_SMALL_ERROR };
 }
 
 /**

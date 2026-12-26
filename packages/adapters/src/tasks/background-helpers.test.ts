@@ -43,6 +43,7 @@ function harness(
     threadBotId?: string | null;
     providers?: string[];
     helperStatuses?: string[];
+    secretPlaintext?: string;
   } = {},
 ) {
   const createRun = vi.fn(async (_args: unknown) => ({ id: "helper-run" }));
@@ -116,7 +117,7 @@ function harness(
       prisma,
       events: { notify: vi.fn(async () => undefined) },
       jobs: { enqueue },
-      secretStore: { load: vi.fn(async () => "fake-api-key") },
+      secretStore: { load: vi.fn(async () => overrides.secretPlaintext ?? "fake-api-key") },
       billingEnabled: false,
     },
     run: { id: "run-1", spaceId: "space", userId: "user", trigger: overrides.trigger ?? "user" },
@@ -414,8 +415,9 @@ describe("starting a background helper", () => {
     expect(h.enqueue).not.toHaveBeenCalled();
   });
 
-  it("describes model_provider as a provider id and model_id as an id or provider/id", () => {
+  it("describes model_provider, model_id, include_attachments, and fallback_to_parent", () => {
     const tool = fleetTools.find((entry) => entry.name === "run_subagent");
+    expect(tool?.description).toContain("parallel");
     expect(tool?.inputSchema).toMatchObject({
       properties: {
         model_provider: {
@@ -424,8 +426,269 @@ describe("starting a background helper", () => {
         model_id: {
           description: "Model id or provider/id. Set together with model_provider.",
         },
+        include_attachments: { type: "boolean" },
+        fallback_to_parent: { type: "boolean" },
       },
     });
+  });
+
+  it("skips loading and copying source attachments when includeAttachments is false", async () => {
+    const h = harness();
+    h.ctx.run.sourceMessageId = "user-message";
+    h.tx.message.findMany.mockResolvedValue([
+      {
+        id: "user-message",
+        blocks: [
+          { kind: "image", artifactId: "img-1", mimeType: "image/png" },
+          {
+            kind: "file",
+            artifactId: "file-1",
+            name: "notes.txt",
+            mimeType: "text/plain",
+            size: 12,
+          },
+        ],
+      },
+    ]);
+    const call = {
+      name: "run_subagent",
+      args: {
+        name: "scout",
+        task: "summarize without attachments",
+        include_attachments: false,
+      },
+      executionId: "call-no-att",
+      effectKey: "effect-no-att",
+      finish: async (result: unknown) => result,
+    } as unknown as ToolCall;
+    vi.mocked(createThreadMessageInTransaction).mockClear();
+    await expect(messagingTools.run_subagent!(h.ctx, call)).resolves.toEqual({
+      ok: true,
+      id: "card",
+      name: "scout",
+      note: startedNote("scout"),
+    });
+    expect(h.tx.steeringMessage.findMany).not.toHaveBeenCalled();
+    expect(h.tx.message.findMany).not.toHaveBeenCalled();
+    const helperMessages = vi
+      .mocked(createThreadMessageInTransaction)
+      .mock.calls.filter(([, input]) => input.threadId === "helper-thread");
+    expect(helperMessages).toEqual([]);
+  });
+
+  it("skips copied images (while keeping files) for text-only models", async () => {
+    const h = harness({
+      providers: ["openai-compatible"],
+      secretPlaintext: JSON.stringify({
+        kind: "openai_compatible",
+        baseUrl: "https://example.test/v1",
+        models: { "text-only-model": { images: false, contextWindow: 64_000 } },
+      }),
+    });
+    h.ctx.run.sourceMessageId = "user-message";
+    const image = { kind: "image", artifactId: "img-1", mimeType: "image/png" };
+    const file = {
+      kind: "file",
+      artifactId: "file-1",
+      name: "notes.txt",
+      mimeType: "text/plain",
+      size: 12,
+    };
+    h.tx.message.findMany.mockResolvedValue([{ id: "user-message", blocks: [image, file] }]);
+    vi.mocked(createThreadMessageInTransaction).mockClear();
+    const result = await startBackgroundHelper(h.ctx, {
+      ...START,
+      modelProvider: "openai-compatible",
+      modelId: "text-only-model",
+    });
+    expect(result).toMatchObject({ ok: true, skippedImages: true });
+    const helperMessages = vi
+      .mocked(createThreadMessageInTransaction)
+      .mock.calls.filter(([, input]) => input.threadId === "helper-thread")
+      .map(([, input]) => input.blocks);
+    expect(helperMessages).toEqual([[file]]);
+  });
+
+  it("skips copied images (while keeping files) for tiny-context models", async () => {
+    const h = harness({
+      providers: ["openai-compatible"],
+      secretPlaintext: JSON.stringify({
+        kind: "openai_compatible",
+        baseUrl: "https://example.test/v1",
+        models: { "tiny-model": { images: true, contextWindow: 12_000 } },
+      }),
+    });
+    h.ctx.run.sourceMessageId = "user-message";
+    const image = { kind: "image", artifactId: "img-1", mimeType: "image/png" };
+    const file = {
+      kind: "file",
+      artifactId: "file-1",
+      name: "notes.txt",
+      mimeType: "text/plain",
+      size: 12,
+    };
+    h.tx.message.findMany.mockResolvedValue([{ id: "user-message", blocks: [image, file] }]);
+    vi.mocked(createThreadMessageInTransaction).mockClear();
+    const result = await startBackgroundHelper(h.ctx, {
+      ...START,
+      modelProvider: "openai-compatible",
+      modelId: "tiny-model",
+    });
+    expect(result).toMatchObject({ ok: true, skippedImages: true });
+    const helperMessages = vi
+      .mocked(createThreadMessageInTransaction)
+      .mock.calls.filter(([, input]) => input.threadId === "helper-thread")
+      .map(([, input]) => input.blocks);
+    expect(helperMessages).toEqual([[file]]);
+  });
+
+  it("returns a typed context_window_too_small error before writing when the prompt exceeds contextWindow", async () => {
+    const h = harness({
+      providers: ["opencode-go"],
+      secretPlaintext: JSON.stringify({
+        kind: "api_key",
+        key: "fake-api-key",
+        models: { "claude-haiku-5-5": { contextWindow: 4_096 } },
+      }),
+    });
+    const result = await startBackgroundHelper(h.ctx, {
+      ...START,
+      modelProvider: "opencode-go",
+      modelId: "claude-haiku-5-5",
+    });
+    expect(result).toMatchObject({
+      code: "context_window_too_small",
+      model: { provider: "opencode-go", id: "claude-haiku-5-5", contextWindow: 4_096 },
+      error: expect.stringContaining("context window is too small"),
+      suggestedAction: expect.stringContaining("include_attachments: false"),
+    });
+    expect(h.prisma.$transaction).not.toHaveBeenCalled();
+    expect(h.createRun).not.toHaveBeenCalled();
+    expect(h.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("returns a typed context_window_too_small error when copied attachments push the run over contextWindow", async () => {
+    const h = harness({
+      providers: ["opencode-go"],
+      secretPlaintext: JSON.stringify({
+        kind: "api_key",
+        key: "fake-api-key",
+        models: { "claude-haiku-5-5": { contextWindow: 16_384 } },
+      }),
+    });
+    h.ctx.run.sourceMessageId = "user-message";
+    const images = Array.from({ length: 6 }, (_, index) => ({
+      kind: "image",
+      artifactId: `img-${index}`,
+      mimeType: "image/png",
+    }));
+    h.tx.message.findMany.mockResolvedValue([{ id: "user-message", blocks: images }]);
+    const result = await startBackgroundHelper(h.ctx, {
+      ...START,
+      modelProvider: "opencode-go",
+      modelId: "claude-haiku-5-5",
+    });
+    expect(result).toMatchObject({
+      code: "context_window_too_small",
+      model: { provider: "opencode-go", id: "claude-haiku-5-5", contextWindow: 16_384 },
+    });
+    expect(h.createRun).not.toHaveBeenCalled();
+    expect(h.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the parent model when fallbackToParent is true and the pinned model is too small", async () => {
+    const h = harness({
+      providers: ["opencode-go"],
+      secretPlaintext: JSON.stringify({
+        kind: "api_key",
+        key: "fake-api-key",
+        models: { "claude-haiku-5-5": { contextWindow: 4_096 } },
+      }),
+    });
+    Object.assign(h.ctx.run, {
+      modelPinned: true,
+      modelProvider: "fixture",
+      modelId: "parent-large",
+    });
+    const result = await startBackgroundHelper(h.ctx, {
+      ...START,
+      modelProvider: "opencode-go",
+      modelId: "claude-haiku-5-5",
+      fallbackToParent: true,
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      fellBackToParent: true,
+      requestedModel: { provider: "opencode-go", id: "claude-haiku-5-5" },
+      fallbackReason: "context_window_too_small",
+    });
+    expect(h.createRun).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        modelProvider: "fixture",
+        modelId: "parent-large",
+        modelPinned: true,
+      }),
+      select: { id: true },
+    });
+  });
+
+  it("returns the typed error when fallbackToParent is true and the parent model also fails preflight", async () => {
+    const h = harness({
+      providers: ["opencode-go"],
+      secretPlaintext: JSON.stringify({
+        kind: "api_key",
+        key: "fake-api-key",
+        models: { "claude-haiku-5-5": { contextWindow: 4_096 } },
+      }),
+    });
+    Object.assign(h.ctx.run, {
+      modelPinned: true,
+      modelProvider: "opencode-go",
+      modelId: "claude-haiku-5-5",
+    });
+    const result = await startBackgroundHelper(h.ctx, {
+      ...START,
+      modelProvider: "opencode-go",
+      modelId: "claude-haiku-5-5",
+      fallbackToParent: true,
+    });
+    expect(result).toMatchObject({
+      code: "context_window_too_small",
+      model: { provider: "opencode-go", id: "claude-haiku-5-5", contextWindow: 4_096 },
+    });
+    expect(h.createRun).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the parent model after attachment preflight fails when fallbackToParent is true", async () => {
+    const h = harness({
+      providers: ["opencode-go"],
+      secretPlaintext: JSON.stringify({
+        kind: "api_key",
+        key: "fake-api-key",
+        models: { "claude-haiku-5-5": { contextWindow: 16_384 } },
+      }),
+    });
+    h.ctx.run.sourceMessageId = "user-message";
+    const images = Array.from({ length: 6 }, (_, index) => ({
+      kind: "image",
+      artifactId: `img-${index}`,
+      mimeType: "image/png",
+    }));
+    h.tx.message.findMany.mockResolvedValue([{ id: "user-message", blocks: images }]);
+    const result = await startBackgroundHelper(h.ctx, {
+      ...START,
+      modelProvider: "opencode-go",
+      modelId: "claude-haiku-5-5",
+      fallbackToParent: true,
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      fellBackToParent: true,
+      requestedModel: { provider: "opencode-go", id: "claude-haiku-5-5" },
+      fallbackReason: "context_window_too_small",
+    });
+    expect(h.createRun.mock.calls[0]?.[0]).not.toHaveProperty("data.modelPinned");
+    expect(h.enqueue).toHaveBeenCalledExactlyOnceWith(runContinueJob("helper-run"));
   });
 });
 

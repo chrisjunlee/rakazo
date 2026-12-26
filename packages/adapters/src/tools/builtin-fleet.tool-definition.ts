@@ -106,7 +106,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "run_subagent",
     description:
-      "Delegate a task to an independent subagent. Returns immediately; its result comes back later. You remain available to the user. Never call this because the user asked to create a bot — that is spawn_bot, and spawn_bot alone.",
+      "Delegate a task to an independent subagent; returns at once, result arrives later. Call several in one turn for parallel subtasks. Never use for creating a bot (use spawn_bot).",
     inputSchema: {
       type: "object",
       properties: {
@@ -126,6 +126,14 @@ export const fleetTools: ConnectorTool[] = [
         model_id: {
           type: "string",
           description: "Model id or provider/id. Set together with model_provider.",
+        },
+        include_attachments: {
+          type: "boolean",
+          description: "Copy user attachments (default true). Set false if unneeded.",
+        },
+        fallback_to_parent: {
+          type: "boolean",
+          description: "Fallback to parent model if pinned window is too small (default false).",
         },
       },
       required: ["name", "task"],

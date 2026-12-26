@@ -571,7 +571,7 @@ export function userTurnInstructions(parts: {
       parts.disabledBuiltinTools,
       "run_subagent",
       parts.backgroundHelpersAllowed
-        ? "run_subagent hands work to a helper and returns at once; its result comes back later. End your turn when nothing else needs doing. Wait for the results you need before a final answer, combine related ones, and honor newer instructions or cancellation. Subagents act under the applicable permissions and can request approval in this chat."
+        ? "run_subagent hands work to a helper and returns at once; its result comes back later. For independent subtasks that can run concurrently (such as researching separate topics, comparing options, or checking distinct sources), issue multiple run_subagent calls in the same turn to fan out in parallel instead of waiting for one before starting the next. Set include_attachments to false when a helper does not need the user's attached files or images. End your turn when nothing else needs doing. Wait for the results you need before a final answer, combine related ones, and honor newer instructions or cancellation. Subagents act under the applicable permissions and can request approval in this chat."
         : "Subagent delegation is unavailable in this conversation. Complete the work yourself; do not claim to have delegated it.",
     ),
     parts.botDirectory,

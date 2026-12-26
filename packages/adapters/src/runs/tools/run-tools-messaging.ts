@@ -303,6 +303,12 @@ export const messagingTools: ToolHandlers = {
         instructions: redactSecrets(String(args.instructions ?? "").trim(), ctx.secrets),
         modelProvider: String(args.model_provider ?? "").trim(),
         modelId: String(args.model_id ?? "").trim(),
+        ...(typeof args.include_attachments === "boolean"
+          ? { includeAttachments: args.include_attachments }
+          : {}),
+        ...(typeof args.fallback_to_parent === "boolean"
+          ? { fallbackToParent: args.fallback_to_parent }
+          : {}),
         executionId: call.executionId,
         effectKey: call.effectKey,
       }),
