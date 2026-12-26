@@ -59,15 +59,15 @@ const RESULT_LIMIT = 12_000;
  */
 export const HELPER_RUN_LIMITS = { contextBudgetTokens: 128_000, wrapUpAfterToolCalls: 60 };
 /** Models below this context window skip inherited user images so image tokens do not exhaust room. */
-export const MIN_HELPER_IMAGE_CONTEXT_WINDOW = 16_384;
+const MIN_HELPER_IMAGE_CONTEXT_WINDOW = 16_384;
 /** Conservative reserve for helper system instructions and tool definitions during preflight. */
-export const HELPER_CONTEXT_PREFLIGHT_TOOL_OVERHEAD_TOKENS = 4_096;
+const HELPER_CONTEXT_PREFLIGHT_TOOL_OVERHEAD_TOKENS = 4_096;
 /** Fixed planning estimate per copied image when artifact dimensions are not loaded. */
-export const HELPER_IMAGE_TOKEN_ESTIMATE = 1_600;
+const HELPER_IMAGE_TOKEN_ESTIMATE = 1_600;
 /** Framing cost per copied file metadata block (file bytes stay out of message history). */
-export const HELPER_FILE_TOKEN_ESTIMATE = 64;
+const HELPER_FILE_TOKEN_ESTIMATE = 64;
 
-export interface SubagentContextWindowError {
+interface SubagentContextWindowError {
   error: string;
   code: "context_window_too_small";
   model: { provider: string; id: string; contextWindow: number };
@@ -336,9 +336,9 @@ export async function startBackgroundHelper(
         }
       : {}),
   });
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const commitHelper = async () => {
     const skipImages = includeAttachments && shouldSkipHelperImages(capabilities);
-    const committed = await deps.prisma.$transaction(async (tx) => {
+    return deps.prisma.$transaction(async (tx) => {
       // Every start goes through this chat, so its lock makes the replay check and the cap exact
       // even when one turn starts several helpers at once.
       if (thread.groupId)
@@ -495,31 +495,31 @@ export async function startBackgroundHelper(
         skippedImages,
       };
     }, THREAD_LOCK_TRANSACTION_OPTIONS);
-    if (committed.status === "full") {
-      return {
-        error: backgroundHelperLimitNote(maxParallelSubagents()),
-      };
-    }
-    if (committed.status === "context_too_small") {
-      if (attempt === 0 && canFallbackToParent()) {
-        fellBackFrom = { provider: modelProvider, id: modelId };
-        modelProvider = parentProvider;
-        modelId = parentModelId;
-        capabilities =
-          modelProvider && modelId
-            ? await resolveHelperModelCapabilities(ctx, modelProvider, modelId)
-            : {};
-        continue;
-      }
-      return committed.error;
-    }
-    if (committed.helperRunId) {
-      await deps.events.notify(thread.id, committed.eventSeq);
-      await wakeRun(deps.jobs, committed.helperRunId);
-    }
-    return started(committed.cardId, committed.skippedImages);
+  };
+  let committed = await commitHelper();
+  if (committed.status === "context_too_small" && canFallbackToParent()) {
+    fellBackFrom = { provider: modelProvider, id: modelId };
+    modelProvider = parentProvider;
+    modelId = parentModelId;
+    capabilities =
+      modelProvider && modelId
+        ? await resolveHelperModelCapabilities(ctx, modelProvider, modelId)
+        : {};
+    committed = await commitHelper();
   }
-  return { error: MODEL_CONTEXT_TOO_SMALL_ERROR };
+  if (committed.status === "full") {
+    return {
+      error: backgroundHelperLimitNote(maxParallelSubagents()),
+    };
+  }
+  if (committed.status === "context_too_small") {
+    return committed.error;
+  }
+  if (committed.helperRunId) {
+    await deps.events.notify(thread.id, committed.eventSeq);
+    await wakeRun(deps.jobs, committed.helperRunId);
+  }
+  return started(committed.cardId, committed.skippedImages);
 }
 
 /**
