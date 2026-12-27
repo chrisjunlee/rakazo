@@ -13,3 +13,8 @@ interface ImportMeta {
 declare module "*.po" {
   export const messages: Record<string, unknown>;
 }
+
+declare module "*.m4a" {
+  const src: string;
+  export default src;
+}

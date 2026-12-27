@@ -79,6 +79,10 @@ model User {
   streamReplies                Boolean?
   unifiedInbox                 Boolean                       @default(true)
   notificationSounds           Boolean                       @default(false)
+  /// Global mute for alert cues. Off until the account turns it on.
+  soundsMuted                  Boolean                       @default(false)
+  /// Per-cue overrides. Missing keys use the cue default. The notification cue stays on notificationSounds.
+  soundCues                    Json                          @default("{}")
   /// Chat links leave the app without the external-link prompt.
   openLinksWithoutPrompt       Boolean                       @default(true)
   /// IANA timezone such as "Pacific/Auckland". Null until set; bots then get UTC only.

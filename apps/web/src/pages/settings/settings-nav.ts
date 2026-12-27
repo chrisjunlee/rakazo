@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import {
+  Bell,
   Brain,
   Building2,
   CloudDownload,
@@ -32,6 +33,41 @@ export type SettingsNavItem = {
   keywords?: string[];
 };
 
+/** Sidebar order for the sections this deployment offers. A Space's own page opens from Spaces. */
+export function settingsNavSectionIds(
+  available: {
+    messaging: boolean;
+    wallet: boolean;
+    computer: boolean;
+    vpn: boolean;
+    billing: boolean;
+    updates: boolean;
+    labs: boolean;
+  },
+  extras: { live: boolean },
+): SettingsSection[] {
+  return [
+    "general",
+    "models",
+    "confirmations",
+    "vault",
+    ...(available.wallet ? (["wallet"] as const) : []),
+    ...(available.computer ? (["computer"] as const) : []),
+    ...(available.vpn ? (["vpn"] as const) : []),
+    "organization",
+    "spaces",
+    "memory",
+    "voice",
+    "sounds",
+    ...(extras.live ? (["live"] as const) : []),
+    ...(available.messaging ? (["messaging"] as const) : []),
+    "usage",
+    ...(available.billing ? (["billing"] as const) : []),
+    ...(available.labs ? (["labs"] as const) : []),
+    ...(available.updates ? (["updates"] as const) : []),
+  ];
+}
+
 /** The settings sections this deployment offers, in nav order; a Space's own page opens from Spaces. */
 export function useSettingsNavItems(available: {
   messaging: boolean;
@@ -46,6 +82,10 @@ export function useSettingsNavItems(available: {
   const { phoneAccess } = useDesktopPhoneAccess();
   const desktop = desktopBridge();
   const live = desktop?.platform === "darwin" || desktop?.platform === "win32";
+  const ids = settingsNavSectionIds(
+    { ...available, computer: available.computer || Boolean(phoneAccess) },
+    { live: Boolean(desktop?.pointAskSettings) },
+  );
   const navItems: SettingsNavItem[] = [
     // The essentials, then what bots can use, then how work is organized, then optional
     // features, then the account's usage and billing, then experiments.
@@ -118,6 +158,13 @@ export function useSettingsNavItems(available: {
       icon: Volume2,
       description: t`Calls, dictation, and replies read aloud.`,
     },
+    {
+      id: "sounds",
+      label: t`Sounds`,
+      icon: Bell,
+      description: t`Mute all sounds, or turn each alert on or off.`,
+      keywords: [t`Mute all sounds`, t`Notifications`, t`Ringtone`],
+    },
     ...(desktop?.pointAskSettings
       ? [
           {
@@ -148,5 +195,12 @@ export function useSettingsNavItems(available: {
       ? [{ id: "updates" as const, label: t`Updates`, icon: CloudDownload }]
       : []),
   ];
-  return { navItems, hasPhoneAccess: Boolean(phoneAccess) };
+  const byId = new Map(navItems.map((item) => [item.id, item]));
+  return {
+    navItems: ids.flatMap((id) => {
+      const item = byId.get(id);
+      return item ? [item] : [];
+    }),
+    hasPhoneAccess: Boolean(phoneAccess),
+  };
 }

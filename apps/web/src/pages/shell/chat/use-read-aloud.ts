@@ -5,6 +5,7 @@ import { toast } from "@rakazo/ui-web";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { speaker, voiceNotReadyText } from "../../../lib/calls/tts";
+import { webAlertSoundsMuted } from "../../../lib/sounds/alert-sound-preference";
 
 const READ_ALOUD_TOAST = "read-aloud-error";
 
@@ -72,6 +73,7 @@ export function useReadAloud({
     };
   }, []);
 
+  const soundsMuted = webAlertSoundsMuted();
   useEffect(() => {
     if (!active || !snapshot || snapshot.botId !== active.id) return;
     const lastBot = [...snapshot.messages].reverse().find((message) => message.role === "bot");
@@ -82,7 +84,8 @@ export function useReadAloud({
       return;
     }
     // An active call owns the speaker; another chat's replies must not cut into it.
-    if (callBotId !== undefined || !active.autoSpeak) {
+    // Global mute blocks a new automatic read. It does not stop one already speaking.
+    if (callBotId !== undefined || !active.autoSpeak || soundsMuted) {
       autoSpoken.current = lastBot?.id ?? null;
       return;
     }
@@ -107,6 +110,7 @@ export function useReadAloud({
     snapshot?.run?.status,
     snapshot?.botId,
     active?.autoSpeak,
+    soundsMuted,
     active?.id,
     callBotId,
     pendingSendBotId,

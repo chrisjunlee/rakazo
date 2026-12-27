@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { alertSoundsFromPreferences } from "@rakazo/contracts";
 import { createRefreshCoalescer, isRetryableError, reportUiLocale } from "@rakazo/core";
 import { needsFirstBot } from "@rakazo/core/first-bot";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -19,8 +20,8 @@ import type { LoadFailureKind } from "../api/user-error";
 import { errorText, loadFailureKind } from "../api/user-error";
 import { offerPasskeyOnce } from "../auth/passkey";
 import { isPaywallShown } from "../billing/billing";
-
 import { offerSelfHostedSupportOnce } from "../billing/self-hosted-support";
+import { rememberAlertSounds } from "../calls/call-sounds";
 import { checkDeviceTimezone } from "../i18n/device-timezone";
 import { getActiveUiLocale } from "../i18n/i18n";
 import { appBadgeGeneration } from "../notifications/app-badge";
@@ -130,6 +131,7 @@ export function useInbox(
       setGroups((current) => retainInboxValue(current, navigation.current.groups));
       setSpaces((current) => retainInboxValue(current, navigation.spaces));
       setMe((current) => retainInboxValue(current, nextMe));
+      rememberAlertSounds(alertSoundsFromPreferences(nextMe.chatPreferences));
       // Seed shared React Query caches so opening chats or settings avoids redundant fetches.
       queryClient.setQueryData(rpcQuery("me").queryKey, nextMe);
       queryClient.setQueryData(accountRpcQuery("me").queryKey, nextMe);

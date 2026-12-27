@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppState, Modal, StyleSheet, Text, Vibration, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { useCallSession } from "../../lib/calls/call-session";
+import { loadCallSoundsEnabled } from "../../lib/calls/call-sounds";
 import {
   getIncomingCall,
   respondInApp,
@@ -26,31 +27,37 @@ export function IncomingCall() {
   useEffect(() => {
     setError(null);
     if (!id || active || usesNativeIncomingCallRingtone()) return;
-    const player = createAudioPlayer(require("../../assets/sounds/warm-start.m4a"));
-    player.loop = true;
     let disposed = false;
-    let playSeq = 0;
-    const play = () => {
-      const seq = ++playSeq;
-      if (AppState.currentState === "active") {
-        void activateVoiceAudio()
-          .then(() => {
-            if (!disposed && seq === playSeq) player.play();
-          })
-          .catch(() => undefined);
-        Vibration.vibrate([0, 400, 300, 400, 1500], true);
-      } else {
-        player.pause();
-        Vibration.cancel();
-      }
-    };
-    play();
-    const subscription = AppState.addEventListener("change", play);
+    let player: ReturnType<typeof createAudioPlayer> | undefined;
+    let subscription: { remove: () => void } | undefined;
+    void loadCallSoundsEnabled().then((on) => {
+      if (disposed || !on) return;
+      player = createAudioPlayer(require("../../assets/sounds/warm-start.m4a"));
+      player.loop = true;
+      let playSeq = 0;
+      const play = () => {
+        const seq = ++playSeq;
+        if (!player) return;
+        if (AppState.currentState === "active") {
+          void activateVoiceAudio()
+            .then(() => {
+              if (!disposed && seq === playSeq) player?.play();
+            })
+            .catch(() => undefined);
+          Vibration.vibrate([0, 400, 300, 400, 1500], true);
+        } else {
+          player.pause();
+          Vibration.cancel();
+        }
+      };
+      play();
+      subscription = AppState.addEventListener("change", play);
+    });
     return () => {
       disposed = true;
-      subscription.remove();
+      subscription?.remove();
       // Not remove(): on Android that leaves the looping player running until garbage collection.
-      player.release();
+      player?.release();
       Vibration.cancel();
     };
   }, [id, active]);

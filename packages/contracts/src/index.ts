@@ -1,5 +1,6 @@
 export * from "./account/account-export.js";
 export * from "./account/ai-consent.js";
+export * from "./account/alert-sounds.js";
 export * from "./account/analytics.js";
 export * from "./account/audit-events.js";
 export * from "./account/auth.js";

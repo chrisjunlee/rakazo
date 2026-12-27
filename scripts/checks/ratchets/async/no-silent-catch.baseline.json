@@ -101,7 +101,6 @@
   "apps/mobile/lib/voice/voice.ts": 4,
   "apps/web/src/App.tsx": 1,
   "apps/web/src/components/account/PasskeyOffer.tsx": 1,
-  "apps/web/src/components/call/IncomingCall.tsx": 1,
   "apps/web/src/components/computers/ComputerDeviceSettings.tsx": 1,
   "apps/web/src/components/messages/SecretAskCard.tsx": 1,
   "apps/web/src/components/settings/AccountDataSettings.tsx": 1,

@@ -96,9 +96,14 @@ const bots = [scout];
 const groups: Array<{ id: string; snoozedUntil?: string | null }> = [{ id: "group-g" }];
 const roster = { changed: vi.fn() };
 
-type HarnessProps = { botId?: string; groupId?: string; notificationSounds?: boolean };
+type HarnessProps = {
+  botId?: string;
+  groupId?: string;
+  notificationSounds?: boolean;
+  soundsMuted?: boolean;
+};
 
-function Harness({ botId, groupId, notificationSounds }: HarnessProps) {
+function Harness({ botId, groupId, notificationSounds, soundsMuted }: HarnessProps) {
   hook = useBrowserNotifications(
     noBots,
     { current: bots },
@@ -108,6 +113,7 @@ function Harness({ botId, groupId, notificationSounds }: HarnessProps) {
       activeGroupId: { current: groupId },
       openChat,
       notificationSounds,
+      soundsMuted,
       meId: "user-1",
       groupsRef: { current: groups },
       roster,
@@ -185,6 +191,56 @@ afterEach(() => {
 });
 
 describe("useBrowserNotifications chat alerts", () => {
+  it("keeps browser notifications silent unless that cue is on", async () => {
+    await open({ botId: "bot-a" });
+    await send({ kind: "help" });
+    expect(FakeNotification.shown[0]?.options.silent).toBe(true);
+    FakeNotification.shown = [];
+    await open({ botId: "bot-a", notificationSounds: true });
+    await send({ kind: "help" });
+    expect(FakeNotification.shown[0]?.options.silent).toBe(false);
+  });
+
+  it("keeps browser and desktop alerts silent while all sounds are muted", async () => {
+    await open({ botId: "bot-a", notificationSounds: true, soundsMuted: true });
+    await send({ kind: "help" });
+    expect(FakeNotification.shown[0]?.options.silent).toBe(true);
+    FakeNotification.shown = [];
+    vi.stubGlobal("rakazoDesktop", {});
+    await open({ botId: "bot-a", notificationSounds: true, soundsMuted: true });
+    await send({ kind: "takeover" });
+    expect(FakeNotification.shown[0]?.options.silent).toBe(true);
+  });
+
+  it("keeps the browser finished-run notification silent unless that cue is on", async () => {
+    visible = false;
+    await open({ groupId: "group-g" });
+    const event = {
+      id: "event-silent",
+      type: "thread.message.created",
+      threadId: "thread-g",
+      seq: 5,
+      botId: "bot-b",
+      payload: { role: "bot", blocks: [{ type: "text", text: "The report is ready." }] },
+    } as const;
+    act(() => hook.notifyBrowserForEvent(event, "thread-g", 4, true, "Scout", true, "group-g"));
+    expect(FakeNotification.shown[0]?.options.silent).toBe(true);
+    FakeNotification.shown = [];
+    await open({ groupId: "group-g", notificationSounds: true });
+    act(() =>
+      hook.notifyBrowserForEvent(
+        { ...event, id: "event-sound" },
+        "thread-g",
+        4,
+        true,
+        "Scout",
+        true,
+        "group-g",
+      ),
+    );
+    expect(FakeNotification.shown[0]?.options.silent).toBe(false);
+  });
+
   it("keeps desktop alerts silent by default", async () => {
     vi.stubGlobal("rakazoDesktop", {});
     await open({ botId: "bot-a" });

@@ -57,7 +57,6 @@ import { keepTimezone } from "../../lib/locale/kept-timezone";
 import { timezoneOptions } from "../../lib/locale/local-timezone";
 import type { UiLocale } from "../../lib/locale/ui-locale";
 import { UI_LOCALES } from "../../lib/locale/ui-locale";
-import { desktopBridge } from "../../lib/platform/desktop";
 import type { BotsSidebarDensity } from "../../lib/preferences/bots-sidebar-density-pref";
 import { botsSidebarDensityPreference } from "../../lib/preferences/bots-sidebar-density-pref";
 import {
@@ -479,17 +478,6 @@ export function GeneralSettingsPanels({
           />
         ) : null}
       </SettingsGroup>
-
-      {desktopBridge() && me?.chatPreferences?.notificationSounds !== undefined ? (
-        <SettingsGroup title={<Trans>Notifications</Trans>}>
-          <SettingsSwitchRow
-            label={<Trans>Sound for alerts that need attention</Trans>}
-            checked={me.chatPreferences.notificationSounds}
-            disabled={chatSaveDisabled}
-            onCheckedChange={(notificationSounds) => chatSave.run({ notificationSounds })}
-          />
-        </SettingsGroup>
-      ) : null}
 
       <TrustedLinkSitesSettings />
 

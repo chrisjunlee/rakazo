@@ -1,6 +1,7 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { webAlertCueEnabled } from "./sounds/alert-sound-preference";
 
-type VpnSoundKind =
+export type VpnSoundKind =
   | "vpn-on"
   | "vpn-off"
   | "lock-on"
@@ -69,6 +70,16 @@ function scheduleChime(ctx: AudioContext, steps: readonly ToneStep[], cutoffHz: 
  * Plays a crystalline chime for VPN and Kill Switch state transitions.
  */
 export function playVpnSound(kind: VpnSoundKind): void {
+  if (!webAlertCueEnabled(kind)) return;
+  playVpnChime(kind);
+}
+
+/** Plays the chime even when the cue is off, for the Sounds page. */
+export function previewVpnSound(kind: VpnSoundKind): void {
+  playVpnChime(kind);
+}
+
+function playVpnChime(kind: VpnSoundKind): void {
   const ctx = getAudioContext();
   if (!ctx) return;
   if (ctx.state === "suspended") {

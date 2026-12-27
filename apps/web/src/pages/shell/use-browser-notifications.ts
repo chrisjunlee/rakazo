@@ -1,5 +1,5 @@
 import type { Bot, ChatAlert, ProductEvent } from "@rakazo/contracts";
-import { botAvatarPhoto, chatAlertNeedsAttention } from "@rakazo/contracts";
+import { alertCueEnabled, botAvatarPhoto, chatAlertNeedsAttention } from "@rakazo/contracts";
 import { chatSnoozed, followStream, retry, signalSpaceAvailabilityChange } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
@@ -66,6 +66,8 @@ type ChatAlertOptions = {
   /** The signed-in person, whose own messages never notify them. */
   meId: string | undefined;
   notificationSounds?: boolean;
+  soundsMuted?: boolean;
+  soundCues?: Readonly<Record<string, boolean>>;
   /** Current groups, so a snooze that lands after a reply was queued is still honored. */
   groupsRef?: RefObject<readonly SnoozableChat[]>;
   /** The server's roster signals: one when the stream opens, then one per change. */
@@ -129,12 +131,17 @@ export function useBrowserNotifications(
     groupsRef,
     roster,
     notificationSounds,
+    soundsMuted,
+    soundCues,
   }: ChatAlertOptions,
 ) {
   const meIdRef = useRef(meId);
   meIdRef.current = meId;
   const soundEnabled = useRef(false);
-  soundEnabled.current = notificationSounds === true;
+  soundEnabled.current = alertCueEnabled(
+    { muted: soundsMuted === true, notificationSounds, cues: soundCues },
+    "notifications",
+  );
   const icons = useRef<NotificationIcons | undefined>(undefined);
   useEffect(() => {
     if (icons.current) return icons.current.prepareNotificationIcons(bots);
@@ -190,7 +197,7 @@ export function useBrowserNotifications(
           ...(icon ? { icon } : {}),
           // Per chat and kind: a repeat replaces its copy, but a question after a reply still pops up.
           tag,
-          ...(desktop ? { silent: !playSound } : {}),
+          silent: desktop ? !playSound : !soundEnabled.current,
         });
         openChatOnClick(notification, shown.current, () => openChatRef.current(alert));
       } catch {
@@ -299,7 +306,7 @@ export function useBrowserNotifications(
             body,
             tag,
             ...(icon ? { icon } : {}),
-            ...(desktopBridge() ? { silent: true } : {}),
+            silent: Boolean(desktopBridge()) || !soundEnabled.current,
           });
           openChatOnClick(notification, shown.current, () =>
             openChatRef.current({ botId: pending.botId, groupId: pending.groupId }),

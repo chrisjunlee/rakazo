@@ -1,11 +1,17 @@
+import type { AlertCue, AlertSoundPreference } from "@rakazo/contracts";
+import { alertCueEnabled, alertSoundsFromPreferences } from "@rakazo/contracts";
 import { nextWaitUnit } from "@rakazo/core/call-client";
 import type { AudioPlayer } from "expo-audio";
-import * as SecureStore from "expo-secure-store";
 import { activateVoiceAudio, callAudioActive } from "../voice/voice";
 
-export const CALL_SOUNDS_KEY = "rakazo.call-sounds";
-export const WAIT_SOUND_KEY = "rakazo.wait-sound";
-export const CALL_GREETING_KEY = "rakazo.call-greeting";
+type PhoneCue = Extract<AlertCue, "call-sounds" | "wait-sound" | "call-greeting">;
+
+let snapshot: AlertSoundPreference = {};
+
+/** The account preference, published when the signed-in person is loaded or saved. */
+export function rememberAlertSounds(pref: AlertSoundPreference | undefined): void {
+  snapshot = pref ?? {};
+}
 
 export type CallCue = "start" | "end";
 
@@ -49,30 +55,44 @@ const WAIT_FADE_MS = 150;
 const WAIT_FADE_STEPS = 6;
 
 export async function loadCallSoundsEnabled(): Promise<boolean> {
-  return (await SecureStore.getItemAsync(CALL_SOUNDS_KEY)) !== "0";
+  return alertCueEnabled(snapshot, "call-sounds");
 }
 
 export async function saveCallSoundsEnabled(on: boolean): Promise<void> {
-  if (on) await SecureStore.deleteItemAsync(CALL_SOUNDS_KEY);
-  else await SecureStore.setItemAsync(CALL_SOUNDS_KEY, "0");
+  await savePhoneCue("call-sounds", on);
 }
 
 export async function loadWaitSoundEnabled(): Promise<boolean> {
-  return (await SecureStore.getItemAsync(WAIT_SOUND_KEY)) !== "0";
+  return alertCueEnabled(snapshot, "wait-sound");
 }
 
 export async function saveWaitSoundEnabled(on: boolean): Promise<void> {
-  if (on) await SecureStore.deleteItemAsync(WAIT_SOUND_KEY);
-  else await SecureStore.setItemAsync(WAIT_SOUND_KEY, "0");
+  await savePhoneCue("wait-sound", on);
 }
 
 export async function loadCallGreetingEnabled(): Promise<boolean> {
-  return (await SecureStore.getItemAsync(CALL_GREETING_KEY)) !== "0";
+  return alertCueEnabled(snapshot, "call-greeting");
 }
 
 export async function saveCallGreetingEnabled(on: boolean): Promise<void> {
-  if (on) await SecureStore.deleteItemAsync(CALL_GREETING_KEY);
-  else await SecureStore.setItemAsync(CALL_GREETING_KEY, "0");
+  await savePhoneCue("call-greeting", on);
+}
+
+async function savePhoneCue(cue: PhoneCue, on: boolean): Promise<void> {
+  const previous = snapshot;
+  snapshot = { ...snapshot, cues: { ...snapshot.cues, [cue]: on } };
+  try {
+    const { rpc } = await import("../api/api");
+    const saved = await rpc("preferences/update", {
+      chatPreferences: { soundCues: { [cue]: on } },
+    });
+    if (saved && "chatPreferences" in saved && saved.chatPreferences) {
+      rememberAlertSounds(alertSoundsFromPreferences(saved.chatPreferences));
+    }
+  } catch (error) {
+    snapshot = previous;
+    throw error;
+  }
 }
 
 export async function playCallCue(cue: CallCue): Promise<void> {

@@ -62,6 +62,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { aiConsentStatus, allowAiConsent, declineAiConsent } from "../account/ai-consent.js";
+import { mergedAccountSoundCues } from "../account/alert-sound-cues.js";
 import { desktopPresence, registerDesktopPush } from "../account/desktop-push.js";
 import { submitFeedback } from "../account/feedback.js";
 import { analyticsRoutes } from "../analytics/analytics-routes.js";
@@ -316,10 +317,13 @@ export function accountRoutes(ctx: RouterContext) {
         };
         const updatingLabs = input.labToggle !== undefined;
         const dismissChangelogIds = input.dismissChangelogIds;
+        const { soundCues: soundCuePatch, ...chatColumns } = input.chatPreferences ?? {};
+        const mergedSoundCues = await mergedAccountSoundCues(deps.prisma, userId, soundCuePatch);
         const baseData = {
           ...(input.locale === undefined ? {} : { locale: input.locale }),
           ...(botAvatarSet === undefined ? {} : { botAvatarSet }),
-          ...input.chatPreferences,
+          ...chatColumns,
+          ...(mergedSoundCues === undefined ? {} : { soundCues: mergedSoundCues }),
         };
         const updateUserLockedArrays = (includeBaseData: boolean) =>
           deps.prisma.$transaction(async (tx) => {

@@ -5,6 +5,7 @@ import type {
   RealtimeFanout,
   SecretStore,
 } from "@rakazo/adapter-kit";
+import { alertCueEnabled, alertSoundsFromPreferences } from "@rakazo/contracts";
 import { resolveMeetingSigningKey } from "@rakazo/core/node/secrets-guard";
 import { isVitestRuntime } from "@rakazo/core/node/test-runtime";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -191,13 +192,13 @@ export async function createPushDelivery(input: {
     input.notifications ??
     new ExpoPushProvider(pushTokens, {
       sessionExpiresAt: (sessionId) => pushSessionExpiresAt(prisma, sessionId),
-      notificationSounds: async (userId) =>
-        (
-          await prisma.user.findUnique({
-            where: { id: userId },
-            select: { notificationSounds: true },
-          })
-        )?.notificationSounds === true,
+      notificationSounds: async (userId) => {
+        const user = await prisma.user.findUnique({
+          where: { id: userId },
+          select: { notificationSounds: true, soundsMuted: true, soundCues: true },
+        });
+        return alertCueEnabled(alertSoundsFromPreferences(user), "notifications");
+      },
       jobs: input.jobs,
       accessToken: input.expoAccessToken,
       voip: await createApnsVoipProvider(apnsVoip),

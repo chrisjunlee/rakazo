@@ -1,4 +1,5 @@
 import type { Bot } from "@rakazo/contracts";
+import { alertSoundsFromPreferences } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
@@ -20,6 +21,7 @@ import { createSpaceRpc, rpcForSpace, selectedSpaceId } from "../lib/query/rpc";
 import { SpaceRpcProvider } from "../lib/query/space-rpc";
 import { InboundOriginProvider } from "../lib/routines/inbound-url";
 import { screenDockPreference } from "../lib/screen-dock";
+import { publishAlertSounds } from "../lib/sounds/alert-sound-preference";
 import { useRailSpaceSwitch } from "./shell/app-rail";
 import type { CreateBotDialogInput } from "./shell/bots/create-bot-dialog";
 import { createBotInSpace } from "./shell/bots/create-bot-in-space";
@@ -146,6 +148,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     placeholderData: bootstrapMe && bootstrapMe.userId === userId ? bootstrapMe : undefined,
   });
   const chatPreferences = useChatPreferences(me?.chatPreferences);
+  publishAlertSounds(alertSoundsFromPreferences(me?.chatPreferences));
   const enterToSend = composerEnterToSendPreference.use();
   const showToolActivity = toolActivityPreference.use();
   const thread = useThreadState(chatPreferences.streamReplies);
@@ -291,6 +294,8 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
       activeBotId,
       activeGroupId,
       notificationSounds: me?.chatPreferences?.notificationSounds,
+      soundsMuted: me?.chatPreferences?.soundsMuted,
+      soundCues: me?.chatPreferences?.soundCues,
       openChat: (chat) => {
         setMobileSidebarOpen(false);
         if (chat.spaceId && chat.spaceId !== shellSpaceId)

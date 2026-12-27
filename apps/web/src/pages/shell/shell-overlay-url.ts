@@ -9,6 +9,7 @@ const SETTINGS_SECTIONS = [
   "models",
   "memory",
   "voice",
+  "sounds",
   "live",
   "confirmations",
   "vault",

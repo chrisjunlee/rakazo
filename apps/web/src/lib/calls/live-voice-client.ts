@@ -6,6 +6,8 @@ import { bytesToBase64, LiveVoiceLink, voiceTiming } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { analyticsSurface } from "../platform/desktop.js";
 import { createSpaceRpc } from "../query/rpc.js";
+import { webAlertCueEnabled } from "../sounds/alert-sound-preference.js";
+import { LIVE_AWAY_NOTES_HZ, LIVE_BACK_NOTES_HZ } from "../sounds/live-cues.js";
 import { liveUtterance } from "./live-utterance.js";
 import { speechRate } from "./speech-rate-preference.js";
 
@@ -19,9 +21,6 @@ const SPEED_BACKLOG_S = 0.25;
 const AWAY_CUE_MS = 1_000;
 const CUE_GAIN = 0.08;
 const CUE_NOTE_S = 0.12;
-/** Falling when the connection is lost, rising when it is back. */
-const AWAY_NOTES_HZ = [425, 320];
-const BACK_NOTES_HZ = [320, 425];
 
 export interface LiveVoiceClient {
   decide?(id: string, allow: boolean): void;
@@ -208,8 +207,8 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
   let awayTimer: ReturnType<typeof setTimeout> | undefined;
   let awayCued = false;
 
-  const playCue = (notes: number[]) => {
-    if (!audioCtx) return;
+  const playCue = (cue: "live-away" | "live-back", notes: readonly number[]) => {
+    if (!webAlertCueEnabled(cue) || !audioCtx) return;
     const oscillator = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
     const start = audioCtx.currentTime;
@@ -482,12 +481,12 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
       options.onReconnecting(true);
       awayTimer = setTimeout(() => {
         awayCued = true;
-        playCue(AWAY_NOTES_HZ);
+        playCue("live-away", LIVE_AWAY_NOTES_HZ);
       }, AWAY_CUE_MS);
     },
     onBack: () => {
       clearTimeout(awayTimer);
-      if (awayCued) playCue(BACK_NOTES_HZ);
+      if (awayCued) playCue("live-back", LIVE_BACK_NOTES_HZ);
       awayCued = false;
       options.onReconnecting(false);
     },

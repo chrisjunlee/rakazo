@@ -1,3 +1,5 @@
+import { webAlertCueEnabled } from "../sounds/alert-sound-preference";
+
 /** Ringback while the call connects: one tone, then a pause, like a phone line. */
 const RINGBACK_HZ = 425;
 const TONE_MS = 1_000;
@@ -19,7 +21,7 @@ export async function pickUp(signal: AbortSignal, options: { ring?: boolean } = 
     await microphoneReady();
     return;
   }
-  const tone = startRingback();
+  const tone = startRingback(false);
   signal.addEventListener("abort", tone.stop, { once: true });
   if (signal.aborted) tone.stop();
   try {
@@ -59,7 +61,14 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-function startRingback(): { stop: () => void } {
+/** One tone for the Sounds page, even when the cue is off. */
+export function previewRingback(): void {
+  const tone = startRingback(true);
+  setTimeout(() => tone.stop(), 1200);
+}
+
+function startRingback(preview: boolean): { stop: () => void } {
+  if (!preview && !webAlertCueEnabled("ringback")) return { stop: () => undefined };
   const Context =
     globalThis.AudioContext ??
     (globalThis as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;

@@ -15,6 +15,14 @@ describe("readShellOverlay", () => {
     expect(read("?m=msg_1&routine=r_1")).toBeNull();
   });
 
+  it("round-trips the Sounds section and keeps it after Voice", () => {
+    const overlay = { kind: "settings", section: "sounds", spaceId: null } as const;
+    expect(read("?settings=sounds")).toEqual(overlay);
+    expect(readShellOverlay(withShellOverlay(new URLSearchParams("?m=msg_1"), overlay))).toEqual(
+      overlay,
+    );
+  });
+
   it("opens a settings section, falling back to general for bare or unknown values", () => {
     expect(read("?settings=voice")).toEqual({ kind: "settings", section: "voice", spaceId: null });
     expect(read("?settings=space&space=sp_1")).toEqual({

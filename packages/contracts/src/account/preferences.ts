@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { SoundCuesSchema } from "./alert-sounds.js";
 
 /** Null leaves the choice with the device, including its existing saved preference. */
 export const ChatPreferencesSchema = z.object({
@@ -19,12 +20,18 @@ export const AccountChatPreferencesSchema = ChatPreferencesSchema.extend({
   notificationSounds: z.boolean().optional(),
   // Account-only, like the sound switch: a bot never turns off the link prompt for its owner.
   openLinksWithoutPrompt: z.boolean().optional(),
+  /** Global mute for alert cues. Missing on older servers, which do not mute. */
+  soundsMuted: z.boolean().optional(),
+  /** Explicit per-cue overrides. Missing keys keep the cue default. */
+  soundCues: SoundCuesSchema.optional(),
 });
 
 export const AccountChatPreferencesPatchSchema = ChatPreferencesPatchSchema.extend({
   unifiedInbox: z.boolean().optional(),
   notificationSounds: z.boolean().optional(),
   openLinksWithoutPrompt: z.boolean().optional(),
+  soundsMuted: z.boolean().optional(),
+  soundCues: SoundCuesSchema.optional(),
 });
 export type AccountChatPreferencesPatch = z.infer<typeof AccountChatPreferencesPatchSchema>;
 

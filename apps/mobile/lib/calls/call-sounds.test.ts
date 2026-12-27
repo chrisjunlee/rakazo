@@ -1,17 +1,18 @@
 import { deferred } from "@rakazo/core/test-async";
 import { createAudioPlayer, setAudioModeAsync } from "expo-audio";
-import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
-  CALL_GREETING_KEY,
   loadCallGreetingEnabled,
   playCallCue,
   preloadWaitSound,
   releaseWaitSound,
+  rememberAlertSounds,
   saveCallGreetingEnabled,
   startWaitSound,
   stopWaitSound,
 } from "./call-sounds";
+
+vi.mock("../api/api", () => ({ rpc: vi.fn(async () => ({})) }));
 
 // Metro resolves bundled audio assets to numeric IDs.
 const assets = await vi.hoisted(async () => {
@@ -76,7 +77,7 @@ const held = (players: Array<ReturnType<typeof waitUnitPlayer>>) =>
 beforeEach(() => {
   vi.clearAllMocks();
   call.active = false;
-  vi.mocked(getItemAsync).mockResolvedValue(null);
+  rememberAlertSounds(undefined);
   vi.useFakeTimers();
   vi.mocked(createAudioPlayer).mockReturnValue(
     player as unknown as ReturnType<typeof createAudioPlayer>,
@@ -91,14 +92,28 @@ afterAll(() => {
   else delete assets.require.extensions[".m4a"];
 });
 
-it("greets on calls until the greeting is turned off on this device", async () => {
+it("stores the call greeting on the account", async () => {
   expect(await loadCallGreetingEnabled()).toBe(true);
   await saveCallGreetingEnabled(false);
-  expect(setItemAsync).toHaveBeenCalledWith(CALL_GREETING_KEY, "0");
-  vi.mocked(getItemAsync).mockResolvedValue("0");
   expect(await loadCallGreetingEnabled()).toBe(false);
   await saveCallGreetingEnabled(true);
-  expect(deleteItemAsync).toHaveBeenCalledWith(CALL_GREETING_KEY);
+  expect(await loadCallGreetingEnabled()).toBe(true);
+});
+
+it("does not play a call cue when the account mute or that cue is off", async () => {
+  rememberAlertSounds({ muted: true, cues: { "call-sounds": true } });
+  await playCallCue("start");
+  expect(createAudioPlayer).not.toHaveBeenCalled();
+
+  rememberAlertSounds({ muted: false, cues: { "call-sounds": false } });
+  await playCallCue("start");
+  expect(createAudioPlayer).not.toHaveBeenCalled();
+
+  rememberAlertSounds({ muted: false, cues: { "call-sounds": true } });
+  const playing = playCallCue("start");
+  await vi.advanceTimersByTimeAsync(1600);
+  await playing;
+  expect(createAudioPlayer).toHaveBeenCalled();
 });
 
 it.each(["start", "end"] as const)(
@@ -216,11 +231,8 @@ it("ends a unit still playing from an earlier start instead of overlapping it", 
 });
 
 it("cancels a cue pending its settings read at hang-up", async () => {
-  const waiting = deferred<string | null>();
-  vi.mocked(getItemAsync).mockReturnValueOnce(waiting.promise);
   const playing = playCallCue("start");
   releaseWaitSound();
-  waiting.resolve(null);
   await playing;
   expect(createAudioPlayer).not.toHaveBeenCalled();
 });
