@@ -626,6 +626,13 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     },
     [navigate],
   );
+  const openGroup = useCallback(
+    (id: string) => {
+      multiviewOpenPreference.set(false);
+      navigate(`/app/g/${id}`);
+    },
+    [navigate],
+  );
   const botNames = useMemo(() => new Map(bots.map((bot) => [bot.id, bot.name])), [bots]);
   const vpn = useComputerVpn({
     rpc,
@@ -641,6 +648,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     vpn,
     multiview,
     openBot,
+    openGroup,
     openSpaceChat,
     openComputer,
     currentSpaceId: bootstrapMe?.spaceId,

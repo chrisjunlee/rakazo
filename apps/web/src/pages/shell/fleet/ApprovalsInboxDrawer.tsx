@@ -67,7 +67,7 @@ function riskBadge(risk: FleetInboxRisk): string {
 
 /**
  * Unified "Needs You" Approvals, Tool Questions, CAPTCHA Takeover, and optional VPN Triage Inbox.
- * Supports keyboard shortcuts: J/K select, A approve, D deny, T jump to bot takeover.
+ * Supports keyboard shortcuts: J/K select, Enter open chat, A approve, D deny, T jump to bot takeover.
  */
 export function ApprovalsInboxDrawer({
   open,
@@ -76,6 +76,7 @@ export function ApprovalsInboxDrawer({
   loading,
   onRefresh,
   onItemsResolved,
+  onJumpToChat,
   onTakeoverBot,
 }: {
   open: boolean;
@@ -84,6 +85,7 @@ export function ApprovalsInboxDrawer({
   loading: boolean;
   onRefresh: () => Promise<void>;
   onItemsResolved: (resolvedIds: readonly string[]) => void;
+  onJumpToChat: (botId: string, spaceId?: string, groupId?: string) => void;
   onTakeoverBot: (botId: string, spaceId?: string) => void;
 }) {
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -95,6 +97,15 @@ export function ApprovalsInboxDrawer({
   const lowRiskItems = useMemo(
     () => items.filter((item) => item.risk === "low" && item.kind !== "captcha_takeover"),
     [items],
+  );
+
+  const openItemChat = useCallback(
+    (item: FleetInboxItem) => {
+      if (!item.botId && !item.groupId) return;
+      onOpenChange(false);
+      onJumpToChat(item.botId, item.spaceId, item.groupId);
+    },
+    [onJumpToChat, onOpenChange],
   );
 
   const resolveBatch = useCallback(
@@ -158,6 +169,14 @@ export function ApprovalsInboxDrawer({
       event.preventDefault();
       onOpenChange(false);
       onTakeoverBot(selectedItem.botId, selectedItem.spaceId);
+    } else if (
+      event.key === "Enter" &&
+      selectedItem &&
+      (selectedItem.botId || selectedItem.groupId) &&
+      !(event.target instanceof Element && event.target.closest("button, a, [role='button']"))
+    ) {
+      event.preventDefault();
+      openItemChat(selectedItem);
     }
   });
 
@@ -222,6 +241,10 @@ export function ApprovalsInboxDrawer({
           </kbd>
           <span>Select</span>
           <kbd className="rounded bg-background px-1.5 py-0.5 font-mono text-caption ring-1 ring-border">
+            Enter
+          </kbd>
+          <span>Open chat</span>
+          <kbd className="rounded bg-background px-1.5 py-0.5 font-mono text-caption ring-1 ring-border">
             A
           </kbd>
           <span>Approve</span>
@@ -250,21 +273,31 @@ export function ApprovalsInboxDrawer({
               const selected = index === clampedIndex;
               const badge = kindBadge(item.kind);
               const Icon = badge.icon;
+              const canOpenChat = Boolean(item.botId || item.groupId);
               return (
                 <div
                   key={item.id}
                   data-testid={`inbox-item-${item.id}`}
-                  className={`rounded-xl border p-3 transition-colors ${
+                  className={`relative rounded-xl border p-3 transition-colors ${
                     selected
-                      ? "border-primary bg-primary/5 ring-1 ring-primary/30"
+                      ? `border-primary bg-primary/5 ring-1 ring-primary/30 ${
+                          canOpenChat ? "hover:bg-primary/10" : ""
+                        }`
                       : "border-border bg-card hover:border-border/90 hover:bg-muted/30"
                   }`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <button
                       type="button"
-                      onClick={() => setSelectedIndex(index)}
-                      className="min-w-0 flex-1 space-y-1 text-left outline-none"
+                      data-testid={`inbox-item-open-${item.id}`}
+                      title={canOpenChat ? "Open chat" : undefined}
+                      onClick={() => {
+                        setSelectedIndex(index);
+                        if (canOpenChat) openItemChat(item);
+                      }}
+                      className={`min-w-0 flex-1 space-y-1 text-left outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring ${
+                        canOpenChat ? "cursor-pointer" : ""
+                      }`}
                     >
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
@@ -294,7 +327,7 @@ export function ApprovalsInboxDrawer({
                         </p>
                       ) : null}
                     </button>
-                    <div className="flex shrink-0 items-center gap-1">
+                    <div className="relative z-10 flex shrink-0 items-center gap-1">
                       {item.botId ? (
                         <Button
                           type="button"

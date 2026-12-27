@@ -25,6 +25,7 @@ export function useFleetShell({
   vpn,
   multiview,
   openBot,
+  openGroup,
   openSpaceChat,
   openComputer,
   currentSpaceId,
@@ -33,6 +34,7 @@ export function useFleetShell({
   vpn?: ComputerVpnController;
   multiview: MultiviewTiles;
   openBot: (botId: string) => void;
+  openGroup: (groupId: string) => void;
   openSpaceChat: (spaceId: string, path: string) => void;
   openComputer: (botId?: string, takeControl?: boolean) => Promise<boolean>;
   currentSpaceId: string | undefined;
@@ -48,15 +50,19 @@ export function useFleetShell({
   }, []);
 
   const jumpToChat = useCallback(
-    (botId: string, spaceId?: string) => {
+    (botId: string, spaceId?: string, groupId?: string) => {
+      if (!botId && !groupId) return;
       multiviewOpenPreference.set(false);
+      const path = groupId ? `/app/g/${groupId}` : `/app/${botId}`;
       if (spaceId && currentSpaceId && spaceId !== currentSpaceId) {
-        openSpaceChat(spaceId, `/app/${botId}`);
+        openSpaceChat(spaceId, path);
+      } else if (groupId) {
+        openGroup(groupId);
       } else {
         openBot(botId);
       }
     },
-    [currentSpaceId, openBot, openSpaceChat],
+    [currentSpaceId, openBot, openGroup, openSpaceChat],
   );
 
   const openInMultiview = useCallback(
@@ -146,6 +152,7 @@ export function FleetOverlays({
             const resolved = new Set(resolvedIds);
             fleetShell.inbox.setItems((prev) => prev.filter((item) => !resolved.has(item.id)));
           }}
+          onJumpToChat={fleetShell.jumpToChat}
           onTakeoverBot={fleetShell.takeoverBot}
         />
       ) : null}

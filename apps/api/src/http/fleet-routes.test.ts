@@ -309,6 +309,7 @@ describe("mountFleetRoutes", () => {
                 status: "waiting_input",
                 createdAt: new Date("2026-12-07T20:00:00.000Z"),
                 bot: { name: "Researcher" },
+                thread: { groupId: "group-1" },
               },
               {
                 id: "run-takeover",
@@ -318,6 +319,7 @@ describe("mountFleetRoutes", () => {
                 status: "waiting_takeover",
                 createdAt: new Date("2026-12-07T20:05:00.000Z"),
                 bot: { name: "BrowserBot" },
+                thread: { groupId: null },
               },
             ]),
           },
@@ -349,10 +351,12 @@ describe("mountFleetRoutes", () => {
 
       const response = await app.request("/api/fleet/inbox");
       expect(response.status).toBe(200);
-      const body = (await response.json()) as { items: Array<{ id: string; kind: string }> };
-      expect(body.items.map((item) => [item.id, item.kind])).toEqual([
-        ["takeover:run-takeover", "takeover"],
-        ["ask:msg-1", "approval"],
+      const body = (await response.json()) as {
+        items: Array<{ id: string; kind: string; groupId?: string | null }>;
+      };
+      expect(body.items.map((item) => [item.id, item.kind, item.groupId])).toEqual([
+        ["takeover:run-takeover", "takeover", null],
+        ["ask:msg-1", "approval", "group-1"],
       ]);
     });
 

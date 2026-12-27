@@ -43,6 +43,7 @@ export type FleetInboxItem = {
   kind: FleetInboxKind;
   botId: string;
   botName: string;
+  groupId?: string;
   spaceId: string;
   spaceName?: string;
   threadId?: string;
@@ -250,6 +251,7 @@ export async function fetchFleetInbox(signal?: AbortSignal): Promise<FleetInboxI
       kind,
       botId,
       botName: asString(item.botName, kind === "vpn_switch" ? "Computer VPN" : "Bot"),
+      groupId: asString(item.groupId) || undefined,
       spaceId,
       spaceName: asString(item.spaceName) || undefined,
       threadId: asString(item.threadId) || undefined,

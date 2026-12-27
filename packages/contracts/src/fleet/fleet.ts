@@ -74,6 +74,7 @@ const FleetInboxItemSchema = z.object({
   spaceName: z.string(),
   botId: Id.nullable(),
   botName: z.string().nullable(),
+  groupId: Id.nullable().optional(),
   threadId: Id.nullable(),
   runId: Id.nullable(),
   messageId: Id.nullable(),

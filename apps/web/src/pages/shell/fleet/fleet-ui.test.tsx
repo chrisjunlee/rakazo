@@ -271,6 +271,7 @@ describe("Fleet UI components", () => {
           loading={false}
           onRefresh={onRefresh}
           onItemsResolved={onItemsResolved}
+          onJumpToChat={vi.fn()}
           onTakeoverBot={vi.fn()}
         />,
       );
@@ -300,6 +301,124 @@ describe("Fleet UI components", () => {
       kind: "approval",
       action: "approve",
     });
+  });
+
+  it("navigates to the item chat and closes ApprovalsInboxDrawer when clicking an item card or pressing Enter", async () => {
+    const onOpenChange = vi.fn();
+    const onJumpToChat = vi.fn();
+    const onTakeoverBot = vi.fn();
+    const items: FleetInboxItem[] = [
+      SAMPLE_INBOX_ITEMS[0]!,
+      {
+        ...SAMPLE_INBOX_ITEMS[1]!,
+        spaceId: "space-2",
+        spaceName: "Ops Space",
+        groupId: "group-7",
+      },
+      {
+        id: "vpn_switch:prompt-1",
+        kind: "vpn_switch",
+        botId: "",
+        botName: "Computer VPN",
+        spaceId: "space-1",
+        title: "VPN disconnected",
+        detail: "Switch to fallback",
+        risk: "medium",
+        createdAt: "2026-12-07T19:57:00.000Z",
+      },
+    ];
+
+    await act(async () => {
+      root.render(
+        <ApprovalsInboxDrawer
+          open={true}
+          onOpenChange={onOpenChange}
+          items={items}
+          loading={false}
+          onRefresh={vi.fn().mockResolvedValue(undefined)}
+          onItemsResolved={vi.fn()}
+          onJumpToChat={onJumpToChat}
+          onTakeoverBot={onTakeoverBot}
+        />,
+      );
+    });
+
+    await act(async () => {
+      byTestId("inbox-item-open-ask:msg-1")?.click();
+    });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(onJumpToChat).toHaveBeenCalledWith("bot-needs", "space-1", undefined);
+
+    onOpenChange.mockClear();
+    onJumpToChat.mockClear();
+
+    await act(async () => {
+      byTestId("inbox-item-open-ask:msg-2")?.click();
+    });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(onJumpToChat).toHaveBeenCalledWith("bot-working", "space-2", "group-7");
+
+    onOpenChange.mockClear();
+    onJumpToChat.mockClear();
+
+    await act(async () => {
+      byTestId("inbox-item-open-vpn_switch:prompt-1")?.click();
+    });
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(onJumpToChat).not.toHaveBeenCalled();
+
+    // Action buttons (Takeover, Deny, Approve) must not trigger chat navigation.
+    const firstCard = byTestId("inbox-item-ask:msg-1")!;
+    const buttons = [...firstCard.querySelectorAll("button")];
+    const takeoverBtn = buttons.find((b) => b.textContent?.trim() === "Takeover");
+    const denyBtn = buttons.find((b) => b.textContent?.trim() === "Deny");
+    const approveBtn = buttons.find((b) => b.textContent?.trim() === "Approve");
+    expect(takeoverBtn).toBeDefined();
+    expect(denyBtn).toBeDefined();
+    expect(approveBtn).toBeDefined();
+
+    await act(async () => {
+      takeoverBtn?.click();
+    });
+    expect(onTakeoverBot).toHaveBeenCalledWith("bot-needs", "space-1");
+    expect(onJumpToChat).not.toHaveBeenCalled();
+
+    onOpenChange.mockClear();
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ resolved: 1, failed: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    await act(async () => {
+      denyBtn?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onJumpToChat).not.toHaveBeenCalled();
+
+    await act(async () => {
+      approveBtn?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onJumpToChat).not.toHaveBeenCalled();
+
+    // Keyboard J/K + Enter navigates to the selected item's chat unless focus is on a button.
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", bubbles: true }));
+    });
+    await act(async () => {
+      denyBtn?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(onJumpToChat).not.toHaveBeenCalled();
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(onJumpToChat).toHaveBeenCalledWith("bot-working", "space-2", "group-7");
   });
 
   it("renders + suffix and timezone label in MissionControlModal when todayCostComplete is false", async () => {
