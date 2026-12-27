@@ -39,7 +39,7 @@ import {
 import { selectedSpaceId } from "../../lib/api/api";
 import { currentPlan, openBillingPage, planEndsAt } from "../../lib/billing/billing";
 import { rememberReferral } from "../../lib/billing/referral";
-import { allowsWebCheckout, offersPlayPlan } from "../../lib/billing/store-billing";
+import { allowsWebCheckout } from "../../lib/billing/store-billing";
 import { useDateLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { analyticsClient } from "../../lib/native/analytics-surface";
@@ -47,7 +47,6 @@ import type { SaveSend } from "../../lib/query/query";
 import { formRead, queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import type { SettingsTarget } from "../../lib/query/settings-target";
-import { openFromSettingsSheet } from "../../lib/settings/settings-sheet";
 
 export default function BillingScreen() {
   const sideInsets = useSideInsets();
@@ -276,13 +275,6 @@ export default function BillingScreen() {
                 ],
               )
             }
-          />
-        ) : null}
-        {canBuy || offersPlayPlan(status) ? (
-          <SettingsRow
-            title={plan && !status.byokFreeUntil ? t`Change plan` : t`Choose a plan`}
-            chevron="right"
-            onPress={() => openFromSettingsSheet(router, "/paywall?dismissible=1")}
           />
         ) : null}
       </SettingsGroup>

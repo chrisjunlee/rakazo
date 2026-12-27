@@ -8,7 +8,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import BillingScreen from "../../app/(settings)/billing";
-import { formRead, queryClient, rpcQuery } from "../query/query";
+import { queryClient } from "../query/query";
 import { openFromSettingsSheet } from "../settings/settings-sheet";
 import { AccessGate, AppAccess, useAppAccess } from "./access-gate";
 
@@ -244,7 +244,7 @@ it.each([
   expect(mocks.openURL.mock.calls).toEqual(opens ? [[url]] : []);
 });
 
-it("lets Android owners choose a Play plan without offering web billing or top-ups", async () => {
+it("does not offer paywall navigation for Android Play plans", async () => {
   mocks.platform.OS = "android";
   mocks.rpc.mockImplementation(async (method: string) => {
     if (method === "billing/status")
@@ -252,18 +252,16 @@ it("lets Android owners choose a Play plan without offering web billing or top-u
     throw new Error(`Unexpected ${method}`);
   });
   await render();
-  const actions = container.querySelectorAll("button");
-  expect(actions).toHaveLength(1);
-  await act(async () => actions[0]!.click());
-  expect(openFromSettingsSheet).toHaveBeenCalledWith(expect.anything(), "/paywall?dismissible=1");
+  expect(container.querySelectorAll("button")).toHaveLength(0);
+  expect(openFromSettingsSheet).not.toHaveBeenCalled();
   expect(mocks.openAuthSessionAsync).not.toHaveBeenCalled();
 });
 
 vi.mock("../../components/ui/loading-indicator", () => ({ LoadingIndicator: () => null }));
 vi.mock("../../components/ui/load-failure", () => ({
-  LoadFailure: ({ onRetry }: { onRetry: () => void }) => (
+  LoadFailure: ({ message, onRetry }: { message: string; onRetry: () => void }) => (
     <button type="button" onClick={onRetry}>
-      retry
+      {message}
     </button>
   ),
 }));
@@ -277,29 +275,31 @@ function ProtectedRoute({ route = "thread" }: { route?: string }) {
   );
 }
 
-it("keeps a direct chat closed through an unavailable billing read and checkout until access lands", async () => {
-  const pending = deferred<typeof status>();
-  mocks.rpc.mockImplementation(async (method: string) =>
-    method === "me" ? { billingEnabled: true } : pending.promise,
-  );
-  await act(async () => root.render(<ProtectedRoute />));
-  expect(container.textContent).toBe("");
-  await act(async () => pending.reject(new Error("offline")));
-  mocks.rpc.mockResolvedValue({ ...status, access: false, funding: null });
-  await act(async () => button("retry").click());
-  expect(mocks.push).toHaveBeenCalledWith("/paywall");
-  expect(container.textContent).toBe("");
-  await act(async () => {
-    mocks.rpc.mockResolvedValue(status);
-    await queryClient.refetchQueries({ queryKey: formRead(rpcQuery("billing/status")).queryKey });
-  });
-  expect(container.textContent).toBe("chat");
+it("keeps chats open without pushing paywall even when billingEnabled is true and access is false", async () => {
   mocks.rpc.mockImplementation(async (method: string) =>
     method === "me" ? { billingEnabled: true } : { ...status, access: false, funding: null },
   );
+  await act(async () => root.render(<ProtectedRoute />));
+  expect(container.textContent).toBe("chat");
+  expect(container.textContent).not.toContain("Could not load billing");
+  expect(mocks.push).not.toHaveBeenCalledWith("/paywall");
+  expect(sent("billing/status")).toHaveLength(0);
+
   mocks.selectedSpace = "other";
   await act(async () => root.render(<ProtectedRoute />));
-  expect(container.textContent).toBe("");
+  expect(container.textContent).toBe("chat");
+  expect(mocks.push).not.toHaveBeenCalledWith("/paywall");
+  expect(sent("billing/status")).toHaveLength(0);
+});
+
+it("recovers from an unreadable session without showing Could not load billing", async () => {
+  mocks.snapshot.mockResolvedValueOnce({ ok: false, value: "" });
+  await act(async () => root.render(<ProtectedRoute />));
+  expect(container.textContent).toContain("Could not load session");
+  expect(container.textContent).not.toContain("Could not load billing");
+  await act(async () => button("Could not load session").click());
+  expect(container.textContent).toBe("chat");
+  expect(mocks.push).not.toHaveBeenCalledWith("/paywall");
 });
 
 it("opens self-hosted chats without requesting billing", async () => {
