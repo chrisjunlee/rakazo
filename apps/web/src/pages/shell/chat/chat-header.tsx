@@ -75,29 +75,6 @@ export function ChatHeader({
       </div>
       {/* With no bot or group the chip has nothing to open, so it is left out. */}
       <div className="flex max-w-full min-w-0 items-center justify-self-center gap-1.5">
-        {!inGroup && active && vpn?.overview?.supported && vpn.overview.bots[active.id] ? (
-          <ComputerVpnPopover
-            botId={active.id}
-            botName={active.name}
-            vpn={vpn}
-            side="bottom"
-            align="center"
-            trigger={
-              <Button
-                variant="floating"
-                size="lg"
-                aria-label={`VPN settings for ${active.name}`}
-                className="app-no-drag rounded-full px-1.5 max-md:hidden"
-              >
-                <ComputerVpnFlagChip
-                  botVpn={vpn.overview.bots[active.id]}
-                  overview={vpn.overview}
-                  iconsOnly
-                />
-              </Button>
-            }
-          />
-        ) : null}
         {inGroup || active ? (
           <Button
             variant="floating"
@@ -131,6 +108,29 @@ export function ChatHeader({
               </span>
             </span>
           </Button>
+        ) : null}
+        {!inGroup && active && vpn?.overview?.supported && vpn.overview.bots[active.id] ? (
+          <ComputerVpnPopover
+            botId={active.id}
+            botName={active.name}
+            vpn={vpn}
+            side="bottom"
+            align="center"
+            trigger={
+              <Button
+                variant="floating"
+                size="lg"
+                aria-label={`VPN settings for ${active.name}`}
+                className="app-no-drag rounded-full px-1.5 max-md:hidden"
+              >
+                <ComputerVpnFlagChip
+                  botVpn={vpn.overview.bots[active.id]}
+                  overview={vpn.overview}
+                  iconsOnly
+                />
+              </Button>
+            }
+          />
         ) : null}
       </div>
       <div className="flex items-center justify-self-end gap-2">
