@@ -209,9 +209,8 @@ test("the chat follows your sends and a reader at the bottom, not a reader who s
   await followed(`after a drag ${stamp}`);
   await refreshed;
 
-  // Nor is a small nudge that stays near the end.
+  // An upward wheel stops following even when the reader is still near the end.
   await resetToEnd();
-  // One upward wheel step and one scroll, so only its scrollend can turn following back on.
   await transcript.evaluate((el) => {
     el.addEventListener("scrollend", () => el.setAttribute("data-scrolled", ""), { once: true });
     el.dispatchEvent(new WheelEvent("wheel", { deltaY: -20, bubbles: true }));
@@ -219,8 +218,13 @@ test("the chat follows your sends and a reader at the bottom, not a reader who s
   });
   await expect(transcript).toHaveAttribute("data-scrolled", "");
   expect(await gapToEnd()).toBeGreaterThan(0);
+  top = await scrollTop();
   await arrive(`after a nudge ${stamp}`);
-  await followed(`after a nudge ${stamp}`);
+  await replied(`after a nudge ${stamp}`);
+  expect(await scrollTop()).toBe(top);
+  await expect(jumpToLatest).toBeVisible();
+  await jumpToLatest.click();
+  await expect.poll(gapToEnd).toBeLessThan(2);
 
   // Messages you did not send leave a reader who scrolled away in place.
   await resetToEnd();

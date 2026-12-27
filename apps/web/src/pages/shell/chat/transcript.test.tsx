@@ -565,25 +565,104 @@ it("keeps following until Page preview input scrolls the transcript", () => {
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 1_800, behavior: "auto" });
 
   // At the preview's top the next wheel moves the transcript, even within its near-end band.
+  // That wheel latches following off; scrollend must not turn it back on.
   act(() => {
     transcript.scrollTop = size.content - transcript.clientHeight;
     transcript.dispatchEvent(new Event("scroll"));
     transcript.scrollTop -= 20;
     wheel();
     transcript.dispatchEvent(new Event("scroll"));
+    transcript.dispatchEvent(new Event("scrollend"));
   });
   scrollTo.mockClear();
   size.content = 1_820;
   const later = [...sent, reply, next, textMessage("last-reply", "bot", "Another update")];
   render(baseProps(later));
   expect(scrollTo).not.toHaveBeenCalled();
+  const jump = container.querySelector<HTMLButtonElement>('[aria-label="Jump to latest"]');
+  expect(jump?.tabIndex).toBe(0);
+  expect(jump?.textContent).toContain("Jump to latest");
 
-  act(() => {
-    transcript.dispatchEvent(new Event("scrollend"));
-  });
+  act(() => jump?.click());
+  expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 1_820 }));
+  scrollTo.mockClear();
   size.content = 1_860;
   render(baseProps([...later, textMessage("followed-reply", "bot", "Followed update")]));
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 1_860, behavior: "auto" });
+});
+
+it("stops following a live reply on an upward wheel and offers a jump back to the end", () => {
+  const sent = history();
+  const reply = textMessage("m5", "bot", "Here");
+  render({ ...baseProps([...sent, reply]), running: true });
+  const { transcript, size, scrollTo } = measuredTranscript({ m5: 900 });
+  transcript.scrollTop = size.content - transcript.clientHeight;
+  act(() => {
+    transcript.dispatchEvent(new Event("scroll"));
+  });
+  act(() => {
+    transcript.dispatchEvent(
+      new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -40 }),
+    );
+    transcript.scrollTop -= 24;
+    transcript.dispatchEvent(new Event("scroll"));
+    transcript.dispatchEvent(new Event("scrollend"));
+  });
+  scrollTo.mockClear();
+  size.content += 400;
+  render({
+    ...baseProps([
+      ...sent,
+      { ...reply, blocks: [{ kind: "text", text: "Here is a longer answer still arriving" }] },
+    ]),
+    running: true,
+  });
+  expect(scrollTo).not.toHaveBeenCalled();
+  const jump = container.querySelector<HTMLButtonElement>('[aria-label="Jump to latest"]');
+  expect(jump?.tabIndex).toBe(0);
+  expect(jump?.textContent).toContain("Jump to latest");
+
+  // A downward wheel that does not reach the end leaves the hold in place.
+  act(() => {
+    transcript.dispatchEvent(
+      new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 30 }),
+    );
+    transcript.scrollTop += 10;
+    transcript.dispatchEvent(new Event("scroll"));
+    transcript.dispatchEvent(new Event("scrollend"));
+  });
+  scrollTo.mockClear();
+  size.content += 80;
+  render({
+    ...baseProps([
+      ...sent,
+      { ...reply, blocks: [{ kind: "text", text: "Here is a longer answer still arriving now" }] },
+    ]),
+    running: true,
+  });
+  expect(scrollTo).not.toHaveBeenCalled();
+
+  // Wheeling back onto the true end resumes following.
+  act(() => {
+    transcript.dispatchEvent(
+      new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 400 }),
+    );
+    transcript.scrollTop = size.content - transcript.clientHeight;
+    transcript.dispatchEvent(new Event("scroll"));
+  });
+  scrollTo.mockClear();
+  size.content += 50;
+  render({
+    ...baseProps([
+      ...sent,
+      { ...reply, blocks: [{ kind: "text", text: "Here is a longer answer still arriving now." }] },
+    ]),
+    running: true,
+  });
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: size.content, behavior: "auto" });
+  expect(
+    container.querySelector<HTMLButtonElement>('[aria-label="Jump to latest"]')?.tabIndex,
+  ).toBe(-1);
 });
 
 it.each(["mouse", "touch", "fling", "carousel"])(

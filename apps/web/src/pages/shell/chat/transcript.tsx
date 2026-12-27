@@ -225,6 +225,11 @@ export const Transcript = memo(function Transcript({
   // Where the chat stood when an upward wheel started over a Page preview, until we know which
   // of the two it scrolled.
   const previewWheelTop = useRef<number | null>(null);
+  // An upward wheel latches following off so a live reply can be read. Scrollend and the
+  // near-end band must not turn it back on; a jump, a send, or a wheel onto the true end does.
+  const wheelHold = useRef(false);
+  const wheelDown = useRef(false);
+  const [wheelHeld, setWheelHeld] = useState(false);
   // The fallback that ends a smooth jump to the latest message when no scroll reaches the end.
   const [autoScrollFallback, setAutoScrollFallback] = useState<{ ms: number } | null>(null);
   const jumpButtonRef = useRef<HTMLButtonElement>(null);
@@ -475,6 +480,7 @@ export const Transcript = memo(function Transcript({
   // latest message, so new messages keep following; scrolling away beyond it does not.
   const followIfNearEnd = useCallback(() => {
     const element = scrollRef.current;
+    if (wheelHold.current) return;
     if (
       element &&
       !onLoadNewer &&
@@ -526,6 +532,11 @@ export const Transcript = memo(function Transcript({
     const element = scrollRef.current;
     if (!element) return;
     previewWheelTop.current = null;
+    wheelDown.current = false;
+    if (wheelHold.current) {
+      wheelHold.current = false;
+      setWheelHeld(false);
+    }
     following.current = true;
     autoScrolling.current = false;
     setAtEnd(true);
@@ -538,6 +549,11 @@ export const Transcript = memo(function Transcript({
     onShowLatest?.();
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     previewWheelTop.current = null;
+    wheelDown.current = false;
+    if (wheelHold.current) {
+      wheelHold.current = false;
+      setWheelHeld(false);
+    }
     following.current = true;
     messagesBeforeReply.current = null;
     heldAt.current = null;
@@ -665,16 +681,19 @@ export const Transcript = memo(function Transcript({
     }
     // Content can grow below a reader who is not following without any scroll event.
     else if (element) {
-      setAtEnd(transcriptIsNearEnd(element) && !isHeld(element, heldAt.current));
+      setAtEnd(
+        transcriptIsNearEnd(element) && !isHeld(element, heldAt.current) && !wheelHold.current,
+      );
     }
   }, [messages, running, showTail, scrollRef, snapToEnd]);
 
+  const showJump = wheelHeld || !atEnd;
   useLayoutEffect(() => {
     const button = jumpButtonRef.current;
-    if (atEnd && button && document.activeElement === button) {
+    if (!showJump && button && document.activeElement === button) {
       button.blur();
     }
-  }, [atEnd]);
+  }, [showJump]);
 
   const loadOlder = useCallback(() => {
     const wasFollowing = following.current;
@@ -700,6 +719,21 @@ export const Transcript = memo(function Transcript({
     following.current = false;
     messagesBeforeReply.current = null;
     heldAt.current = null;
+  }
+
+  function releaseWheelHold() {
+    wheelDown.current = false;
+    if (!wheelHold.current) return;
+    wheelHold.current = false;
+    setWheelHeld(false);
+  }
+
+  function holdForWheel(scrollTop: number) {
+    pauseFollowing(scrollTop);
+    wheelDown.current = false;
+    if (wheelHold.current) return;
+    wheelHold.current = true;
+    setWheelHeld(true);
   }
 
   return (
@@ -728,20 +762,33 @@ export const Transcript = memo(function Transcript({
           }}
           onScrollEnd={() => {
             previewWheelTop.current = null;
+            const element = scrollRef.current;
+            if (wheelHold.current) {
+              const gap = element
+                ? element.scrollHeight - element.scrollTop - element.clientHeight
+                : 0;
+              if (gap >= 2) wheelDown.current = false;
+              if (jumpScrolling.current) endJumpScroll();
+              return;
+            }
             followIfNearEnd();
             if (jumpScrolling.current) endJumpScroll();
           }}
           onWheel={(event) => {
             previewWheelTop.current = null;
-            if (event.deltaY >= 0) return;
+            if (event.deltaY > 0) {
+              wheelDown.current = true;
+              return;
+            }
+            if (event.deltaY === 0) return;
             const top = event.currentTarget.scrollTop;
             if (event.target instanceof Element && event.target.closest(PAGE_PREVIEW_SCROLL)) {
               // The preview may take this wheel, and a passive wheel event can arrive after the
-              // browser has moved either one. Pause only once the chat itself moves up.
+              // browser has moved either one. Hold only once the chat itself moves up.
               previewWheelTop.current = lastScrollTop.current ?? top;
               return;
             }
-            pauseFollowing(top);
+            holdForWheel(top);
           }}
           onScrollCapture={(event) => {
             touchScrollTop.current = null;
@@ -760,14 +807,26 @@ export const Transcript = memo(function Transcript({
             const top = event.currentTarget.scrollTop;
             const scrolledDown = transcriptMovedDown(lastScrollTop.current, top);
             const wheelTop = previewWheelTop.current;
-            if (wheelTop !== null && top < wheelTop) pauseFollowing(top);
+            if (wheelTop !== null && top < wheelTop) holdForWheel(top);
             else {
               lastScrollTop.current = top;
               previewWheelTop.current = null;
             }
-            const nearEnd = transcriptIsNearEnd(event.currentTarget);
-            const held = isHeld(event.currentTarget, heldAt.current);
-            setAtEnd(nearEnd && !held);
+            const element = event.currentTarget;
+            const gap = element.scrollHeight - top - element.clientHeight;
+            if (
+              wheelHold.current &&
+              wheelDown.current &&
+              scrolledDown &&
+              gap < 2 &&
+              !jumpScrolling.current &&
+              !autoScrolling.current
+            ) {
+              releaseWheelHold();
+            }
+            const nearEnd = transcriptIsNearEnd(element);
+            const held = isHeld(element, heldAt.current);
+            setAtEnd(nearEnd && !held && !wheelHold.current);
             // A jump scroll owns the viewport until its animation settles; its
             // own near-end crossings must not re-arm tail-following.
             if (jumpScrolling.current || held) return;
@@ -775,6 +834,8 @@ export const Transcript = memo(function Transcript({
               pageNearEnd();
               return;
             }
+            // A wheel hold stays off through anchoring and the near-end band.
+            if (wheelHold.current) return;
             if (nearEnd) {
               if (scrolledDown) following.current = true;
               if (autoScrolling.current) {
@@ -961,16 +1022,17 @@ export const Transcript = memo(function Transcript({
       <Button
         ref={jumpButtonRef}
         variant="floating"
-        size="icon-lg"
+        size="sm"
         aria-label={t`Jump to latest`}
-        aria-hidden={atEnd}
-        tabIndex={atEnd ? -1 : 0}
+        aria-hidden={!showJump}
+        tabIndex={showJump ? 0 : -1}
         onClick={jumpToLatest}
-        className={`absolute bottom-11 left-1/2 z-20 -translate-x-1/2 shadow-md transition-[opacity,transform,background-color] duration-200 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none ${
-          atEnd ? "pointer-events-none translate-y-2 opacity-0" : "translate-y-0 opacity-100"
+        className={`absolute bottom-11 left-1/2 z-20 -translate-x-1/2 gap-1.5 px-3 shadow-md transition-[opacity,transform,background-color] duration-200 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none ${
+          showJump ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-2 opacity-0"
         }`}
       >
-        <ArrowDown strokeWidth={1.8} className="size-[17px]" />
+        <ArrowDown strokeWidth={1.8} className="size-3.5" />
+        {t`Jump to latest`}
       </Button>
     </div>
   );
