@@ -219,11 +219,18 @@ jobs:
           AUTOFIX_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           HEAD_MSG: ${{ github.event.workflow_run.head_commit.message }}
+          BASE_BRANCH: ${{ github.event.workflow_run.head_branch }}
           GATE_REASON: ${{ steps.gate.outputs.escalate_reason }}
           VERIFY_REASON: ${{ steps.verify.outputs.reason }}
           HEAL_CODE: ${{ steps.heal.outputs.exit_code }}
         run: |
           set -euo pipefail
+          git fetch origin "$BASE_BRANCH" --depth=5
+          tip="$(git rev-parse "origin/$BASE_BRANCH")"
+          if [[ "$tip" != "$HEAD_SHA" ]]; then
+            echo "origin/$BASE_BRANCH moved to $tip while healing $HEAD_SHA; skipping escalation."
+            exit 0
+          fi
           short_sha="${HEAD_SHA:0:9}"
           head_subject="$(printf '%s\n' "$HEAD_MSG" | head -n 1)"
           reason="${GATE_REASON:-${VERIFY_REASON:-DeepSeek healer exited with code ${HEAL_CODE:-unknown} without a verified fix}}"

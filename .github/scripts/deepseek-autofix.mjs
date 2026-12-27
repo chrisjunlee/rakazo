@@ -416,6 +416,7 @@ async function runAgent({ repoRoot, logPath, runId, headSha, attempt }) {
         "- Never weaken, delete, or skip tests or repo checks to make CI pass.",
         "- Keep changes minimal (<= 8 files, <= 400 changed lines).",
         "- Never run git commit or git push.",
+        "- No live Postgres or Docker service runs in this healer runner; if a failure requires a live database to verify, do not spend turns probing env vars — reply starting with 'ESCALATE: ' and explain why.",
         "- If the failure is unrecoverable, requires secrets/infrastructure/policy changes, or requires modifying protected paths, make NO edits and reply starting with 'ESCALATE: ' followed by the exact reason.",
       ].join("\n"),
     },
