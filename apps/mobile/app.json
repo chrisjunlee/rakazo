@@ -213,9 +213,7 @@
                 {
                   "targetName": "AgentNotifications",
                   "bundleIdentifier": "com.rakazo.app.notifications",
-                  "entitlements": {
-                    "com.apple.developer.usernotifications.communication": true
-                  }
+                  "entitlements": {}
                 }
               ]
             }

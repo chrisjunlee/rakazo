@@ -5,7 +5,6 @@ const { addPbxGroupWithOwnFiles } = require("./pbx-group");
 
 const TARGET = "AgentNotifications";
 const SOURCE = path.join(__dirname, "..", "native", "notifications", "NotificationService.swift");
-const ENTITLEMENT = "com.apple.developer.usernotifications.communication";
 
 const INFO_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -25,7 +24,7 @@ const INFO_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 
 const ENTITLEMENTS = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>${ENTITLEMENT}</key><true/></dict></plist>
+<plist version="1.0"><dict></dict></plist>
 `;
 
 /**
