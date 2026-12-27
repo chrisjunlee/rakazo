@@ -136,6 +136,7 @@ vi.mock("../../lib/locale/i18n", () => ({
   setUiLocale: (locale: string) => Promise.resolve(locale),
 }));
 
+import { screenBackdropPreference } from "../../components/screen-backdrop/screen-backdrop-pref";
 import { authClient } from "../../lib/auth/auth";
 import { TOOL_ACTIVITY_STORAGE_KEY } from "../../lib/chat/tool-activity-preference";
 import {
@@ -291,6 +292,45 @@ it("turns automatic web image loading off and back on from the settings toggle",
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect(remoteImagesPreference.get()).toBe(true);
   } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("turns the animated screen bars off and back on from the settings toggle", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(<GeneralSettingsPanels name="Jamie" />);
+    });
+
+    const toggle = container.querySelector<HTMLButtonElement>(
+      '[data-testid="screen-backdrop-toggle"]',
+    );
+    if (!toggle) throw new Error("Missing screen backdrop toggle");
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(screenBackdropPreference.get()).toBe(true);
+    expect(localStorage.getItem("rakazo.screenBackdrop")).toBeNull();
+
+    await act(async () => {
+      toggle.click();
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(screenBackdropPreference.get()).toBe(false);
+    expect(localStorage.getItem("rakazo.screenBackdrop")).toBe("off");
+
+    await act(async () => {
+      toggle.click();
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(screenBackdropPreference.get()).toBe(true);
+    expect(localStorage.getItem("rakazo.screenBackdrop")).toBe("on");
+  } finally {
+    screenBackdropPreference.set(true);
     await act(async () => root.unmount());
     container.remove();
     vi.unstubAllGlobals();

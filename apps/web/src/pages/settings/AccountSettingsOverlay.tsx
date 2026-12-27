@@ -37,6 +37,7 @@ import {
   ComputersUnavailableHint,
   computersAreUnavailable,
 } from "../../components/computers/ComputersUnavailableHint";
+import { screenBackdropPreference } from "../../components/screen-backdrop/screen-backdrop-pref";
 import { AccountDataSettings } from "../../components/settings/AccountDataSettings";
 import { ApiKeysSettings } from "../../components/settings/ApiKeysSettings";
 import { McpClientsSettings } from "../../components/settings/McpClientsSettings";
@@ -151,6 +152,7 @@ export function GeneralSettingsPanels({
   const showToolActivity = toolActivityPreference.use();
   const enterToSend = composerEnterToSendPreference.use();
   const loadRemoteImages = remoteImagesPreference.use();
+  const screenBackdrop = screenBackdropPreference.use();
   const timezoneId = useId();
   const showPassword = Boolean(
     accountSecurity?.hasPassword && accountSecurity.passwordChangeEnabled !== false,
@@ -458,6 +460,13 @@ export function GeneralSettingsPanels({
           data-testid="remote-images-toggle"
           checked={loadRemoteImages}
           onCheckedChange={(checked) => remoteImagesPreference.set(checked)}
+        />
+        <SettingsSwitchRow
+          label={<Trans>Animated screen bars</Trans>}
+          description={<Trans>The moving pattern in the black bars around a bot's screen.</Trans>}
+          data-testid="screen-backdrop-toggle"
+          checked={screenBackdrop}
+          onCheckedChange={(checked) => screenBackdropPreference.set(checked)}
         />
         {me?.chatPreferences?.openLinksWithoutPrompt !== undefined ? (
           <SettingsSwitchRow
