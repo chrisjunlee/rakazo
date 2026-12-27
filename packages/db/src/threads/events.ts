@@ -60,6 +60,8 @@ import { SpaceDeletionInProgressError, spaceTakesWork } from "../spaces/spaces.j
 import type { ChatAlerts } from "./chat-alerts.js";
 import { createChatAlerts } from "./chat-alerts.js";
 import { completedRunBlocks, pinRoutineReply } from "./completed-reply.js";
+import type { DeleteThreadMessagesInput, DeleteThreadMessagesResult } from "./delete-messages.js";
+import { deleteThreadMessages } from "./delete-messages.js";
 import {
   followIncomingCallSignals,
   followThreadEvents,
@@ -150,6 +152,7 @@ export interface ThreadEvents {
   append(input: AppendEventInput): Promise<ProductEvent>;
   claimSteering(input: ClaimSteeringInput): Promise<ClaimedSteeringMessage[]>;
   clearThread(input: ClearThreadInput): Promise<ClearThreadResult>;
+  deleteMessages(input: DeleteThreadMessagesInput): Promise<DeleteThreadMessagesResult>;
   answerTakeoverRequest(input: AnswerTakeoverRequestInput): Promise<boolean>;
   draftRecordingsOfLease(input: { spaceId: string; leaseId: string }): Promise<string[]>;
   finalizeRun(input: FinalizeRunInput): Promise<FinalizeRunResult | false>;
@@ -310,6 +313,7 @@ export function createThreadEvents(
     append: (input) => appendEvent(prisma, input, realtime, options.analytics),
     claimSteering: (input) => claimSteering(prisma, input),
     clearThread: (input) => clearThread(prisma, input, realtime),
+    deleteMessages: (input) => deleteThreadMessages(prisma, input, realtime),
     answerTakeoverRequest: (input) => answerTakeoverRequest(prisma, input, realtime),
     draftRecordingsOfLease: (input) => draftRecordingsOfLease(prisma, input, realtime),
     releaseUserControl: (input) => releaseUserControl(prisma, input, realtime),
@@ -402,27 +406,20 @@ export async function clearThread(
       where: { id: { in: helperThreadIds }, historyCompactionSummary: { not: null } },
       data: { historyCompactionSummary: null, historyCompactionGeneration: { increment: 1 } },
     });
-    if (thread.nextMessageSeq > 0) {
-      // nextMessageSeq is not reset, so mark every deleted message as already compacted.
-      // Leaving the cursor behind would let compaction re-summarize deleted history (or, reset
-      // to null, immediately re-fire on the fresh conversation).
-      await tx.thread.update({
-        where: { id: input.threadId },
-        data: {
-          historyCompactedUpToSeq: thread.nextMessageSeq - 1,
-          historyCompactionSummary: null,
-          historyCompactionGeneration: { increment: 1 },
-        },
-      });
-    } else {
-      await tx.thread.update({
-        where: { id: input.threadId },
-        data: {
-          historyCompactionSummary: null,
-          historyCompactionGeneration: { increment: 1 },
-        },
-      });
-    }
+    // nextMessageSeq is not reset, so mark every deleted message as already compacted.
+    // Leaving the cursor behind would let compaction re-summarize deleted history (or, reset
+    // to null, immediately re-fire on the fresh conversation).
+    await tx.thread.update({
+      where: { id: input.threadId },
+      data: {
+        ...(thread.nextMessageSeq > 0
+          ? { historyCompactedUpToSeq: thread.nextMessageSeq - 1 }
+          : {}),
+        historyCompactionSummary: null,
+        historyCompactionGeneration: { increment: 1 },
+        deletedMessageSeqs: [],
+      },
+    });
     if (input.groupId) {
       await tx.chatGroup.update({ where: { id: input.groupId }, data: { updatedAt: now } });
     } else {

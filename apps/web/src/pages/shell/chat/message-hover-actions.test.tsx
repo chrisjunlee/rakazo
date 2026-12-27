@@ -241,3 +241,36 @@ it.each([undefined, "Ada"])("omits a missing time from the action label for %s",
     speakerName ? "Message actions, Ada" : "Message actions",
   );
 });
+
+it("offers Select messages, Delete turn, and Delete message in More when wired", async () => {
+  const onDelete = vi.fn();
+  const onDeleteTurn = vi.fn();
+  const onSelectMessages = vi.fn();
+  act(() =>
+    root.render(
+      <MessageHoverActions
+        message={message}
+        side="start"
+        onReply={vi.fn()}
+        onMarkUnread={vi.fn()}
+        onReact={vi.fn<() => Promise<void>>()}
+        onDelete={onDelete}
+        onDeleteTurn={onDeleteTurn}
+        onSelectMessages={onSelectMessages}
+      />,
+    ),
+  );
+
+  const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="More"]');
+  await click(trigger);
+  await click(menuItem("Select messages"));
+  expect(onSelectMessages).toHaveBeenCalledWith(message);
+
+  await click(trigger);
+  await click(menuItem("Delete turn"));
+  expect(onDeleteTurn).toHaveBeenCalledTimes(1);
+
+  await click(trigger);
+  await click(menuItem("Delete message"));
+  expect(onDelete).toHaveBeenCalledWith(message);
+});

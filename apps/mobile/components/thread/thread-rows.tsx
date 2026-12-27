@@ -2,8 +2,10 @@ import { useLingui } from "@lingui/react/macro";
 import type { ThreadItem } from "@rakazo/core";
 import {
   answerableAskMessageIds,
+  canDeleteMessage,
   continuedSenderMessageIds,
   dismissableAskMessageIds,
+  findTurnPairMessageIds,
   groupVoiceChats,
   memberName,
   messageAuthorName,
@@ -85,6 +87,8 @@ export function useLatestRowActions(current: MessageRowActions): MessageRowActio
       react: (message, reaction) => rowActionsRef.current.react(message, reaction),
       markUnread: (message) => rowActionsRef.current.markUnread(message),
       setPin: (pin) => rowActionsRef.current.setPin(pin),
+      deleteMessage: (message) => rowActionsRef.current.deleteMessage(message),
+      deleteTurn: (messageIds) => rowActionsRef.current.deleteTurn(messageIds),
       sharePage: (id, hasChart) => rowActionsRef.current.sharePage(id, hasChart),
       skipImage: (input) => rowActionsRef.current.skipImage(input),
       answer: (message, answer, fields, dismiss, remember) =>
@@ -115,6 +119,7 @@ export function useThreadRows({
   groupId,
   inGroup,
   readOnly,
+  canEditChat = true,
   onCall,
   displayName,
   mentionBots,
@@ -137,6 +142,7 @@ export function useThreadRows({
   groupId?: string;
   inGroup: boolean;
   readOnly: boolean;
+  canEditChat?: boolean;
   onCall: boolean;
   displayName?: string;
   mentionBots: MobileBot[];
@@ -238,6 +244,10 @@ export function useThreadRows({
         ? (snap?.activeRuns?.find((run) => run.botId === activityBotId)?.status ??
           (snap?.run?.botId === activityBotId ? snap.run.status : currentBotStatus))
         : undefined;
+      const canDelete = !readOnly && canDeleteMessage(message, { canEditChat, meId: userId });
+      const turnDeleteIds = canDelete
+        ? findTurnPairMessageIds(visibleMessages, message.id, { canEditChat, meId: userId })
+        : null;
       const row = (
         <MessageRow
           key={message.id}
@@ -254,6 +264,8 @@ export function useThreadRows({
           members={snap?.members}
           readOnly={readOnly}
           canSkipImage={Boolean(userId && message.author?.id === userId)}
+          canDelete={canDelete}
+          turnDeleteIds={turnDeleteIds}
           onCall={onCall}
           canAnswer={!readOnly && answerableAskIds.has(message.id)}
           canDismiss={dismissableAskIds.has(message.id)}
@@ -329,6 +341,8 @@ export function useThreadRows({
       userBubble,
       rowActions,
       readOnly,
+      canEditChat,
+      visibleMessages,
       onCall,
       answerableAskIds,
       dismissableAskIds,
@@ -434,6 +448,8 @@ export function useThreadRows({
       userBubble,
       rowActions,
       readOnly,
+      canEditChat,
+      visibleMessages,
       onCall,
       answerableAskIds,
       dismissableAskIds,
@@ -468,6 +484,8 @@ export function useThreadRows({
       userBubble,
       rowActions,
       readOnly,
+      canEditChat,
+      visibleMessages,
       onCall,
       answerableAskIds,
       dismissableAskIds,

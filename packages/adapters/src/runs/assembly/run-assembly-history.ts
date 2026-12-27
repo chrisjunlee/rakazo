@@ -232,6 +232,7 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
     messages: threadContext.messages,
     summary: threadContext.summary,
     historyCompactedUpToSeq: threadContext.historyCompactedUpToSeq,
+    deletedSeqs: thread.deletedMessageSeqs,
   });
   // The side thread's summary only covers its own turns, never the inherited prefix.
   if (thread.sideChatOfMessageId && compactedHistory.usedLocalSummary) {

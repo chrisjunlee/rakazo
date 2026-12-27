@@ -180,6 +180,38 @@ describe("selectCompactedHistory", () => {
     expect(selected.usedLocalSummary).toBe(false);
     expect(selected.history).toHaveLength(11);
   });
+
+  it("keeps the local summary across intentionally deleted message sequences", () => {
+    const visible = [...messages(0, 1), ...messages(3, 4), messages(7, 7)[0]!];
+    const selected = selectCompactedHistory({
+      messages: visible,
+      summary: "facts through 0",
+      historyCompactedUpToSeq: 0,
+      deletedSeqs: [2, 5, 6],
+    });
+
+    expect(selected.usedLocalSummary).toBe(true);
+    expect(selected.summary).toBe("facts through 0");
+    expect(selected.history.map((message) => message.seq)).toEqual([1, 3, 4, 7]);
+  });
+
+  it("still falls back when a gap is not covered by deletedSeqs", () => {
+    const visible = [...messages(0, 1), ...messages(3, 4), messages(7, 7)[0]!];
+    const selected = selectCompactedHistory({
+      messages: visible,
+      summary: "facts through 0",
+      historyCompactedUpToSeq: 0,
+      deletedSeqs: [2, 5],
+    });
+
+    expect(selected.usedLocalSummary).toBe(false);
+    expect(selected.summary).toBeNull();
+  });
+
+  it("accounts for deleted uncompacted messages in shouldEnqueueCompaction", () => {
+    expect(shouldEnqueueCompaction(105, null, 50, 50, 10)).toBe(false);
+    expect(shouldEnqueueCompaction(110, null, 50, 50, 10)).toBe(true);
+  });
 });
 
 describe("formatCompactedSummary", () => {
@@ -269,6 +301,7 @@ function compactionHarness(
     historyCompactionSummary?: string | null;
     historyCompactionGeneration?: number;
     historyCompactionRetryAfterSeq?: number;
+    deletedMessageSeqs?: number[];
     wasCleared?: boolean;
     threadCreatorLeft?: boolean;
     spaceMembers?: number;
@@ -307,6 +340,7 @@ function compactionHarness(
     historyCompactionGeneration: options.historyCompactionGeneration ?? 0,
     historyCompactionRetryAfterSeq:
       options.historyCompactionRetryAfterSeq ?? (null as number | null),
+    deletedMessageSeqs: options.deletedMessageSeqs ?? ([] as number[]),
   };
   const memoryConfig =
     options.memoryConfig === undefined
@@ -852,6 +886,29 @@ describe("compactHistory", () => {
     expect(secondRequest.prompt).toContain("message 50");
     expect(harness.thread.historyCompactionSummary).toBe("Summary through 99.");
     expect(harness.thread.historyCompactedUpToSeq).toBe(99);
+  });
+
+  it("advances cleanly across intentionally deleted message sequences and trims compacted deletions", async () => {
+    const harness = compactionHarness({
+      deploymentModelKey: "openrouter-key",
+      messages: [
+        { seq: 0, role: "user", blocks: [{ kind: "text", text: "message 0" }] },
+        { seq: 2, role: "bot", blocks: [{ kind: "text", text: "message 2" }] },
+        { seq: 3, role: "user", blocks: [{ kind: "text", text: "message 3" }] },
+      ],
+      nextMessageSeq: 5,
+      deletedMessageSeqs: [1, 4],
+    });
+
+    await compactHistory(harness.deps, "thread-1");
+
+    expect(harness.runtime.run).toHaveBeenCalledTimes(1);
+    const [request] = harness.runtime.run.mock.calls[0]!;
+    expect(request.prompt).toContain("message 0");
+    expect(request.prompt).toContain("message 2");
+    expect(request.prompt).toContain("message 3");
+    expect(harness.thread.historyCompactedUpToSeq).toBe(3);
+    expect(harness.thread.deletedMessageSeqs).toEqual([4]);
   });
 
   it("does not advance across a message coverage gap", async () => {

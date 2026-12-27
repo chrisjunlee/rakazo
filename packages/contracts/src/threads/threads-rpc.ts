@@ -246,6 +246,14 @@ export const threadsRpc = {
       )
       .output(z.object({ ok: z.literal(true) })),
     clear: oc.input(threadTarget).output(z.object({ ok: z.literal(true) })),
+    /** Deletes a single stored message from a chat (and cancels any queued/in-flight run it started). */
+    deleteMessage: oc
+      .input(chatTarget.safeExtend({ messageId: Id }))
+      .output(z.object({ ok: z.literal(true), deletedIds: z.array(Id) })),
+    /** Deletes one or more stored messages from a chat (and cancels any queued/in-flight runs they started). */
+    deleteMessages: oc
+      .input(chatTarget.safeExtend({ messageIds: z.array(Id).min(1).max(100) }))
+      .output(z.object({ ok: z.literal(true), deletedIds: z.array(Id) })),
     answer: oc
       .input(
         chatTarget

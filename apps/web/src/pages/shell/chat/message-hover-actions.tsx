@@ -25,6 +25,7 @@ import {
 } from "@rakazo/ui-web";
 import {
   Check,
+  CheckSquare,
   Copy,
   FilePlus2,
   Hash,
@@ -36,6 +37,7 @@ import {
   Reply,
   Smile,
   Square,
+  Trash2,
   Volume2,
 } from "lucide-react";
 import { useState } from "react";
@@ -58,6 +60,9 @@ type MessageHoverActionsProps = {
   pageTarget?: ArtifactTarget;
   skipImageTarget?: ArtifactTarget;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
+  onDelete?: (message: ThreadMessage) => void;
+  onDeleteTurn?: () => void;
+  onSelectMessages?: (message: ThreadMessage) => void;
   speech?: { speaking: boolean; disabled: boolean; onSpeak: () => void };
 };
 
@@ -143,6 +148,9 @@ function MessageActions({
   markedUnread = false,
   skipImage,
   onReact,
+  onDelete,
+  onDeleteTurn,
+  onSelectMessages,
   speech,
 }: MessageHoverActionsProps & {
   skipImage?: {
@@ -311,6 +319,41 @@ function MessageActions({
                   >
                     <Volume2 size={14} strokeWidth={1.7} />
                     <Trans>Read aloud</Trans>
+                  </DropdownMenuItem>
+                ) : null}
+                {onSelectMessages ? (
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onSelectMessages(message);
+                    }}
+                  >
+                    <CheckSquare size={14} strokeWidth={1.7} />
+                    <Trans>Select messages</Trans>
+                  </DropdownMenuItem>
+                ) : null}
+                {onDeleteTurn ? (
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onDeleteTurn();
+                    }}
+                  >
+                    <Trash2 size={14} strokeWidth={1.7} />
+                    <Trans>Delete turn</Trans>
+                  </DropdownMenuItem>
+                ) : null}
+                {onDelete ? (
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onDelete(message);
+                    }}
+                  >
+                    <Trash2 size={14} strokeWidth={1.7} />
+                    <Trans>Delete message</Trans>
                   </DropdownMenuItem>
                 ) : null}
               </>

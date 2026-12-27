@@ -56,6 +56,7 @@ import {
   clearThreadCart,
   listThreadCart,
 } from "../threads/thread-cart.js";
+import { deleteMessagesFromThread } from "../threads/thread-delete.js";
 import { skipThreadImage } from "../threads/thread-images.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {
@@ -597,6 +598,12 @@ export function threadsRoutes(ctx: RouterContext) {
           await purgeClearedThreadMemory(deps, context.actor, target, historyCompactionGeneration);
         return { ok: true as const };
       }),
+      deleteMessage: authed.threads.deleteMessage.handler(({ context, input }) =>
+        deleteMessagesFromThread(deps, context.actor, input, [input.messageId]),
+      ),
+      deleteMessages: authed.threads.deleteMessages.handler(({ context, input }) =>
+        deleteMessagesFromThread(deps, context.actor, input, input.messageIds),
+      ),
       followUp: authed.threads.followUp.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         assertShownThread(target, input.expectedThreadId);

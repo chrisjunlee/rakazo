@@ -42,8 +42,8 @@ async function pruneThreadChunk(
   return withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
       // The lock every message writer takes: a send or a compaction save waits for this commit.
-      const [thread] = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM threads WHERE id = ${threadId} FOR NO KEY UPDATE`;
+      const [thread] = await tx.$queryRaw<Array<{ id: string; deletedMessageSeqs?: number[] }>>`
+        SELECT id, "deletedMessageSeqs" FROM threads WHERE id = ${threadId} FOR NO KEY UPDATE`;
       if (!thread) return;
       // A waiting question or takeover is still answered from this chat, helpers' included.
       const active = await tx.run.findFirst({
@@ -113,6 +113,9 @@ async function pruneThreadChunk(
             historyCompactedUpToSeq: last.seq,
             historyCompactionSummary: null,
             historyCompactionGeneration: { increment: 1 },
+            ...(thread.deletedMessageSeqs?.length
+              ? { deletedMessageSeqs: thread.deletedMessageSeqs.filter((seq) => seq > last.seq) }
+              : {}),
           },
         });
       }

@@ -96,6 +96,7 @@ export function isThreadSnapshotEvent(event: { type: string }): boolean {
     event.type === "agent.tool.completed" ||
     event.type === "thread.message.created" ||
     event.type === "thread.message.updated" ||
+    event.type === "thread.message.deleted" ||
     event.type === "run.started" ||
     event.type === "run.waiting_input" ||
     event.type === "computer.takeover.requested" ||
@@ -151,6 +152,24 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
   if (event.type === "thread.cleared") {
     const { skippedImageIds: _skips, latestTerminal: _terminal, ...rest } = prev;
     return { ...rest, cursor, messages: [], olderCursor: null, run: null, activeRuns: [] };
+  }
+  if (event.type === "thread.message.deleted") {
+    const deletedIds = new Set(
+      Array.isArray(payload.messageIds)
+        ? payload.messageIds.filter((id): id is string => typeof id === "string")
+        : typeof payload.messageId === "string"
+          ? [payload.messageId]
+          : [],
+    );
+    if (deletedIds.size === 0) return advanced();
+    const messages = prev.messages
+      .filter((message) => !deletedIds.has(message.id))
+      .map((message) =>
+        message.replyToMessageId && deletedIds.has(message.replyToMessageId)
+          ? { ...message, replyToMessageId: undefined, replyPreview: null }
+          : message,
+      );
+    return { ...prev, cursor, messages };
   }
   if (event.type === "run.started") {
     // Background runs (ticket work) stay invisible in the transcript; the server

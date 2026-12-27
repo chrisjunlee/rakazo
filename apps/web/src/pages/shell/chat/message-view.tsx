@@ -133,6 +133,10 @@ export const MessageView = memo(function MessageView({
   onMarkUnread,
   markedUnread = false,
   onReact,
+  selecting = false,
+  onDelete,
+  onDeleteTurn,
+  onSelectMessages,
 }: {
   artifactTarget: ArtifactTarget;
   canAnswer: boolean;
@@ -191,6 +195,10 @@ export const MessageView = memo(function MessageView({
   onMarkUnread?: (message: ThreadMessage) => void;
   markedUnread?: boolean;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
+  selecting?: boolean;
+  onDelete?: (message: ThreadMessage) => void;
+  onDeleteTurn?: () => void;
+  onSelectMessages?: (message: ThreadMessage) => void;
 }) {
   const { t } = useLingui();
   const isNarration =
@@ -268,7 +276,7 @@ export const MessageView = memo(function MessageView({
     textAnchorIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : textAnchorIndex;
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
   const hoverActions =
-    peerReceipt || pointPanel ? null : (
+    peerReceipt || pointPanel || selecting ? null : (
       <MessageHoverActions
         message={message}
         side={message.role === "user" ? "start" : "end"}
@@ -279,6 +287,9 @@ export const MessageView = memo(function MessageView({
         pageTarget={isLive ? undefined : artifactTarget}
         skipImageTarget={meId && message.author?.id === meId ? artifactTarget : undefined}
         onReact={onReact}
+        onDelete={onDelete}
+        onDeleteTurn={onDeleteTurn}
+        onSelectMessages={onSelectMessages}
         speech={
           voiceReady && !isLive && canReadAloud && message.role !== "user"
             ? { speaking, disabled: callHoldsSpeaker && !speaking, onSpeak: () => onSpeak(message) }

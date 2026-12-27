@@ -22,6 +22,8 @@ export type ThreadHistory = {
   commitSnap: (next: MobileSnapshot | null) => void;
   /** Empties the conversation after it was cleared, dropping loaded history and pending loads. */
   clear: () => void;
+  /** Removes deleted messages from the local snapshot immediately. */
+  removeMessages: (deletedIds: readonly string[]) => void;
   snapRef: RefObject<MobileSnapshot | null>;
   /** Runs this chat saw finish, so a late send receipt cannot show one as queued again. */
   terminalRunIds: RefObject<Set<string>>;
@@ -104,6 +106,21 @@ export function useThreadSnapshot(accountStreamReplies?: boolean | null): Thread
     );
   }
 
+  function removeMessages(deletedIds: readonly string[]) {
+    if (deletedIds.length === 0 || !snapRef.current) return;
+    const removed = new Set(deletedIds);
+    commitSnap({
+      ...snapRef.current,
+      messages: snapRef.current.messages
+        .filter((message) => !removed.has(message.id))
+        .map((message) =>
+          message.replyToMessageId && removed.has(message.replyToMessageId)
+            ? { ...message, replyToMessageId: undefined, replyPreview: null }
+            : message,
+        ),
+    });
+  }
+
   return {
     snap,
     composingBots,
@@ -111,6 +128,7 @@ export function useThreadSnapshot(accountStreamReplies?: boolean | null): Thread
     setShowingSaved,
     commitSnap,
     clear,
+    removeMessages,
     snapRef,
     terminalRunIds,
     snapshotOrigin,

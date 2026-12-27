@@ -169,6 +169,21 @@ export function projectMessages(
       durableSubagents.clear();
       continue;
     }
+    if (event.type === "thread.message.deleted") {
+      const deletedIds = new Set(
+        Array.isArray(payload.messageIds)
+          ? payload.messageIds.filter((id): id is string => typeof id === "string")
+          : typeof payload.messageId === "string"
+            ? [payload.messageId]
+            : [],
+      );
+      if (deletedIds.size > 0) {
+        for (let i = messages.length - 1; i >= 0; i -= 1) {
+          if (deletedIds.has(messages[i]!.id)) messages.splice(i, 1);
+        }
+      }
+      continue;
+    }
     if (event.type === "thread.subagent") {
       const block = subagentBlockFromPayload(payload);
       if (durableSubagents.has(block.agentId)) continue;

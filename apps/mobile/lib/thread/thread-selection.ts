@@ -7,17 +7,19 @@ import { canSelectMessage, selectedMessages, toggleSelected } from "../messages/
 import { hapticSuccess } from "../native/haptics";
 
 /**
- * The chat's multi-select mode: which messages are chosen (null while not selecting) and the
- * one Copy that puts them on the clipboard together, oldest first.
+ * The chat's multi-select mode: which messages are chosen (null while not selecting) for copying
+ * or deleting together, oldest first.
  */
 export function useThreadSelection({
   threadKey,
   focused,
   messages,
+  canDeleteMessage,
 }: {
   threadKey: string | undefined;
   focused: boolean;
   messages: readonly MobileMessage[];
+  canDeleteMessage?: (message: MobileMessage) => boolean;
 }) {
   const [state, setState] = useState<{
     threadKey: string | undefined;
@@ -26,14 +28,24 @@ export function useThreadSelection({
   // A selection belongs to the chat it was made in.
   const ids = state && state.threadKey === threadKey ? state.ids : null;
   const selecting = ids !== null;
-  const chosen = selectedMessages(messages, ids);
+  const isSelectable = useCallback(
+    (message: MobileMessage) => canSelectMessage(message) || Boolean(canDeleteMessage?.(message)),
+    [canDeleteMessage],
+  );
+  const chosen = ids
+    ? messages.filter((message) => ids.has(message.id) && isSelectable(message))
+    : [];
+  const copyableChosen = selectedMessages(messages, ids);
+  const deletableIds = canDeleteMessage
+    ? chosen.filter((message) => canDeleteMessage(message)).map((message) => message.id)
+    : [];
 
   useEffect(() => setState(null), [threadKey]);
 
   const cancel = useCallback(() => setState(null), []);
   const start = useCallback(
     (message: MobileMessage) => {
-      if (!canSelectMessage(message)) return;
+      if (!isSelectable(message)) return;
       Keyboard.dismiss();
       setState((current) =>
         current && current.threadKey === threadKey
@@ -41,18 +53,18 @@ export function useThreadSelection({
           : { threadKey, ids: new Set([message.id]) },
       );
     },
-    [threadKey],
+    [threadKey, isSelectable],
   );
   const toggle = useCallback(
     (message: MobileMessage) => {
-      if (!canSelectMessage(message)) return;
+      if (!isSelectable(message)) return;
       setState((current) =>
         current && current.threadKey === threadKey
           ? { threadKey, ids: toggleSelected(current.ids, message.id) }
           : current,
       );
     },
-    [threadKey],
+    [threadKey, isSelectable],
   );
 
   // Only the focused chat answers Back, so a screen opened over it still closes first.
@@ -66,7 +78,7 @@ export function useThreadSelection({
   }, [selecting, focused, cancel]);
 
   const copy = useCallback(async () => {
-    const text = copyableMessagesText(chosen);
+    const text = copyableMessagesText(copyableChosen);
     if (!text) return;
     let written = false;
     try {
@@ -79,7 +91,16 @@ export function useThreadSelection({
     hapticSuccess();
     // Only the selection that was copied ends; one started or changed during the write stays.
     setState((current) => (current?.ids === ids ? null : current));
-  }, [chosen, ids]);
+  }, [copyableChosen, ids]);
 
-  return { ids, count: chosen.length, start, toggle, cancel, copy };
+  return {
+    ids,
+    count: chosen.length,
+    canCopy: copyableChosen.length > 0,
+    deletableIds,
+    start,
+    toggle,
+    cancel,
+    copy,
+  };
 }

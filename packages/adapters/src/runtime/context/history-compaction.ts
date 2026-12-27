@@ -37,11 +37,30 @@ export function shouldEnqueueCompaction(
   historyCompactedUpToSeq: number | null,
   windowSize: number,
   batchSize: number,
+  deletedCount = 0,
 ): boolean {
   const compactedUpTo = historyCompactedUpToSeq ?? NOTHING_COMPACTED;
   // Messages occupy seq 0..nextMessageSeq-1, and everything up to and including compactedUpTo is
-  // already compacted, so the uncompacted count is (nextMessageSeq - 1) - compactedUpTo.
-  return nextMessageSeq - compactedUpTo - 1 >= windowSize + batchSize;
+  // already compacted, so the uncompacted count is (nextMessageSeq - 1) - compactedUpTo minus
+  // any sequences intentionally deleted after compactedUpTo.
+  return nextMessageSeq - compactedUpTo - 1 - deletedCount >= windowSize + batchSize;
+}
+
+function hasUnexplainedSeqGap(
+  seqs: readonly number[],
+  fromSeqExclusive: number,
+  deletedSeqs?: readonly number[],
+): boolean {
+  const deleted = deletedSeqs?.length ? new Set(deletedSeqs) : null;
+  let expected = fromSeqExclusive + 1;
+  for (const seq of seqs) {
+    if (deleted) {
+      while (expected < seq && deleted.has(expected)) expected += 1;
+    }
+    if (seq !== expected) return true;
+    expected += 1;
+  }
+  return false;
 }
 
 export function nextCompactionBatchRange(
@@ -85,6 +104,7 @@ export function selectCompactedHistory(options: {
   messages: CompactedHistoryMessage[];
   summary: string | null;
   historyCompactedUpToSeq: number | null;
+  deletedSeqs?: readonly number[];
 }): CompactedHistorySelection {
   const loaded = [...options.messages].sort((left, right) => left.seq - right.seq);
   const messages = loaded.filter((message) => !message.waiting);
@@ -95,10 +115,14 @@ export function selectCompactedHistory(options: {
   }
 
   const uncompacted = loaded.filter((message) => message.seq > cursor);
-  for (let index = 0; index < uncompacted.length; index += 1) {
-    if (uncompacted[index]!.seq !== cursor + index + 1) {
-      return { history: messages, summary: null, usedLocalSummary: false };
-    }
+  if (
+    hasUnexplainedSeqGap(
+      uncompacted.map((message) => message.seq),
+      cursor,
+      options.deletedSeqs,
+    )
+  ) {
+    return { history: messages, summary: null, usedLocalSummary: false };
   }
 
   return {
@@ -310,6 +334,7 @@ export async function compactHistory(
     }
   }
 
+  const deletedSeqs = thread.deletedMessageSeqs ?? [];
   if (!bootstrappingLocalSummary) {
     const range = nextCompactionBatchRange(previousCursor, COMPACTION_BATCH_SIZE);
     fromSeqExclusive = range.fromSeqExclusive;
@@ -326,7 +351,13 @@ export async function compactHistory(
         blocks: true,
       },
     });
-    if (batch.some((message, index) => message.seq !== fromSeqExclusive + index + 1)) {
+    if (
+      hasUnexplainedSeqGap(
+        batch.map((message) => message.seq),
+        fromSeqExclusive,
+        deletedSeqs,
+      )
+    ) {
       logHistoryCompactPermanentFailure(threadId, "message_coverage_gap");
       return;
     }
@@ -522,6 +553,7 @@ export async function compactHistory(
   }
 
   const lastSeq = batch[batch.length - 1]!.seq;
+  const remainingDeletedSeqs = deletedSeqs.filter((seq) => seq > lastSeq);
   const advanced = await deps.prisma.thread.updateMany({
     where: {
       id: threadId,
@@ -532,6 +564,9 @@ export async function compactHistory(
       historyCompactedUpToSeq: lastSeq,
       historyCompactionSummary: summary,
       historyCompactionRetryAfterSeq: null,
+      ...(remainingDeletedSeqs.length !== deletedSeqs.length
+        ? { deletedMessageSeqs: remainingDeletedSeqs }
+        : {}),
     },
   });
   if (advanced.count === 0) return;
@@ -582,6 +617,7 @@ export async function compactHistory(
       nextMessageSeq: true,
       historyCompactedUpToSeq: true,
       historyCompactionGeneration: true,
+      deletedMessageSeqs: true,
     },
   });
 
@@ -610,12 +646,16 @@ export async function compactHistory(
   // Drain a pre-existing backlog at queue speed rather than one batch per completed run, which
   // for a thread that accumulated thousands of messages before semantic memory was enabled would
   // otherwise leave most of that history in neither the verbatim window nor the external store.
+  const uncompactedDeletedCount = (latest.deletedMessageSeqs ?? []).filter(
+    (seq) => seq > (latest.historyCompactedUpToSeq ?? NOTHING_COMPACTED),
+  ).length;
   if (
     shouldEnqueueCompaction(
       latest.nextMessageSeq,
       latest.historyCompactedUpToSeq,
       HISTORY_WINDOW_SIZE,
       COMPACTION_BATCH_SIZE,
+      uncompactedDeletedCount,
     )
   ) {
     await deps.jobs.enqueue(historyCompactJob(threadId, requesterId));

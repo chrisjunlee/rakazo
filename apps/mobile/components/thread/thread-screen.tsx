@@ -1,9 +1,10 @@
-import { ph } from "@lingui/core/macro";
+import { ph, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import {
   activeThreadRuns,
   buildComposerMentionOptions,
+  canDeleteMessage,
   chatUserBubbleColors,
   isComposingProgress,
   isRunWaitingOnUser,
@@ -37,6 +38,7 @@ import {
 import { Alert, I18nManager, Platform, View } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { MobileMessage } from "../../lib/api/mobile-types";
 import { useLiveStream } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
@@ -310,7 +312,22 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const transcript = useThreadTranscript(snap?.messages, inGroup);
   const { reactionView, peerTranscript, setExpandedPeerMarkers } = transcript;
   const visibleMessages = transcript.visibleMessages;
-  const selection = useThreadSelection({ threadKey, focused, messages: visibleMessages });
+  const canEditChat =
+    inGroup ||
+    Boolean(sideThreadId) ||
+    currentBot?.conversationMode === "private" ||
+    (currentBot?.canEdit ?? true);
+  const canDeleteRow = useCallback(
+    (message: MobileMessage) =>
+      !readOnly && canDeleteMessage(message, { canEditChat, meId: userId }),
+    [readOnly, canEditChat, userId],
+  );
+  const selection = useThreadSelection({
+    threadKey,
+    focused,
+    messages: visibleMessages,
+    canDeleteMessage: canDeleteRow,
+  });
   const newestPages = useMemo(() => newestPageCards(visibleMessages), [visibleMessages]);
   const latestMessage = latestArrivalMessage(reactionView.visibleMessages, peerTranscript.markerOf);
   // The group's members in its order, once the chat or its group list has loaded them; the
@@ -611,6 +628,52 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
       send("threads/skipImage", { ...(groupId ? { groupId } : { botId, sideThreadId }), ...input }),
     onFailed: (error) => Alert.alert(imageSkipFailedLabel(), errorText(error, t`Try again.`)),
   });
+  const deleteMessagesSave = useSave<
+    { ids: string[]; clearSelection?: boolean },
+    { ok: true; deletedIds: string[] }
+  >({
+    save: async ({ ids }, send) => {
+      const target = groupId ? { groupId } : { botId: botId!, sideThreadId };
+      if (ids.length === 1) {
+        return send("threads/deleteMessage", { ...target, messageId: ids[0]! });
+      }
+      return send("threads/deleteMessages", { ...target, messageIds: ids });
+    },
+    onSaved: (result, { ids, clearSelection }) => {
+      const removed = result.deletedIds.length > 0 ? result.deletedIds : ids;
+      history.removeMessages(removed);
+      if (replyTarget && removed.includes(replyTarget.id)) replyToMessage(null);
+      if (clearSelection) selection.cancel();
+    },
+    onFailed: (error) => Alert.alert(t`Could not delete message`, errorText(error, t`Try again.`)),
+  });
+  const confirmDeleteMessages = (ids: string[], kind: "single" | "turn" | "selected") => {
+    if (ids.length === 0) return;
+    const count = ids.length;
+    const title =
+      kind === "turn"
+        ? t`Delete turn?`
+        : kind === "selected" && count > 1
+          ? t`Delete ${plural(count, { one: "# message", other: "# messages" })}?`
+          : t`Delete message?`;
+    const description =
+      kind === "turn"
+        ? t`This permanently removes ${plural(count, {
+            one: "# message",
+            other: "# messages",
+          })} in this turn from the conversation and future context.`
+        : kind === "selected" && count > 1
+          ? t`This permanently removes the selected messages from the conversation and future context.`
+          : t`This permanently removes the message from the conversation and future context.`;
+    Alert.alert(title, description, [
+      { text: t`Cancel`, style: "cancel" },
+      {
+        text: kind === "turn" ? t`Delete turn` : t`Delete`,
+        style: "destructive",
+        onPress: () => deleteMessagesSave.run({ ids, clearSelection: kind === "selected" }),
+      },
+    ]);
+  };
   const rowActions = useLatestRowActions({
     sharePage: (id, hasChart) =>
       Alert.alert(t`Create a private page?`, replyPageDescription(hasChart), [
@@ -618,6 +681,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         { text: t`Create page`, onPress: () => replyPage.run(id) },
       ]),
     skipImage: skipImage.run,
+    deleteMessage: (message) => confirmDeleteMessages([message.id], "single"),
+    deleteTurn: (ids) => confirmDeleteMessages(ids, ids.length > 1 ? "turn" : "single"),
     helperToggle: scroll.helperToggle,
     reply: replyToMessage,
     quote: setQuoteTarget,
@@ -684,6 +749,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     groupId,
     inGroup,
     readOnly,
+    canEditChat,
     onCall,
     displayName,
     mentionBots,
@@ -842,8 +908,16 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               selection.ids ? (
                 <SelectionBar
                   count={selection.count}
+                  canCopy={selection.canCopy}
+                  canDelete={selection.deletableIds.length > 0}
+                  deleting={deleteMessagesSave.pending}
                   onCancel={selection.cancel}
                   onCopy={() => void selection.copy()}
+                  onDelete={
+                    readOnly
+                      ? undefined
+                      : () => confirmDeleteMessages(selection.deletableIds, "selected")
+                  }
                 />
               ) : undefined
             }
