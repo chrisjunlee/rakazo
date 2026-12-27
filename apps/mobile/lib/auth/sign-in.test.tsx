@@ -508,7 +508,25 @@ it("asks the signup survey before opening the app", async () => {
   await press("Continue");
   await type(input("Code")!, "123456");
   expect(rpc).toHaveBeenCalledWith("me", undefined, expect.anything());
-  expect(router.replace).toHaveBeenCalledWith("/signup-survey");
+  expect(router.replace).toHaveBeenLastCalledWith("/signup-survey");
+});
+
+it("leaves sign-in when me never returns", async () => {
+  const me = deferred<never>();
+  vi.mocked(signIn).mockResolvedValue({ verificationRequired: false });
+  vi.mocked(rpc).mockReturnValue(me.promise);
+  await render();
+  await type(input("Email")!, "ada@example.test");
+  await type(input("Password")!, "example-password");
+  await press("Sign in");
+  expect(signIn).toHaveBeenCalledOnce();
+  expect(router.replace).toHaveBeenCalledExactlyOnceWith("/");
+  expect(host.textContent).not.toContain("Working…");
+
+  await act(async () => {
+    me.reject(new Error("offline"));
+  });
+  expect(router.replace).toHaveBeenCalledExactlyOnceWith("/");
 });
 
 function buttonNamed(label: string) {
@@ -566,7 +584,7 @@ it("asks the signup survey after an external sign-in creates the account", async
   vi.mocked(rpc).mockResolvedValue({ needsSignupSurvey: true } as never);
   await render();
   await act(async () => buttonNamed("Sign in with passkey")!.click());
-  expect(router.replace).toHaveBeenCalledWith("/signup-survey");
+  expect(router.replace).toHaveBeenLastCalledWith("/signup-survey");
 });
 
 it("hides passkey sign-in where the device or server cannot use it", async () => {

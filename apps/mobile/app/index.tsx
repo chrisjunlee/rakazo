@@ -5,7 +5,7 @@ import { enabledWorkspaceApps } from "@rakazo/contracts";
 import { accountDisplay, chatSnoozed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Href } from "expo-router";
-import { Redirect, useGlobalSearchParams, useIsFocused, usePathname, useRouter } from "expo-router";
+import { useGlobalSearchParams, useIsFocused, usePathname, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ListViewToken } from "react-native";
 import {
@@ -52,14 +52,13 @@ import {
   currentReadySessionGeneration,
   currentSessionAccountGeneration,
   currentSessionGeneration,
-  settledSessionToken,
   subscribeSessionGeneration,
 } from "../lib/api/session";
 import { errorText } from "../lib/api/user-error";
 import { mobileTokens, resolveMobileAppearance } from "../lib/appearance/appearance";
 import { signOut } from "../lib/auth/api-auth";
 import { explicitSignInRoute } from "../lib/auth/auth-routing";
-import { hasSignedInBefore, rememberSignedIn } from "../lib/auth/returning-user";
+import { useInboxSession } from "../lib/auth/use-inbox-session";
 import { AvatarViewportScope, createAvatarViewport } from "../lib/bots/avatar-life";
 import { mobileLogoAvatarActivity } from "../lib/bots/logo-avatar-activity";
 import { useUiLocale } from "../lib/i18n/i18n";
@@ -211,9 +210,7 @@ function Home({
     loadBots,
     refreshBots,
   } = useInbox(spaceActionRef, paneVisible);
-  const [sessionLoaded, setSessionLoaded] = useState(false);
-  const [hasSession, setHasSession] = useState(false);
-  const [returningUser, setReturningUser] = useState(false);
+  const { sessionLoaded, hasSession, returningUser } = useInboxSession();
   const [organizeTarget, setOrganizeTarget] = useState<OrganizeTarget | null>(null);
   const organizeRequestId = useRef(0);
   const [activityMode, setActivityMode] = useState(false);
@@ -248,16 +245,6 @@ function Home({
       if (state === "active") forgetAppBadge();
     });
     return () => subscription.remove();
-  }, []);
-
-  useEffect(() => {
-    void Promise.all([settledSessionToken(), hasSignedInBefore()]).then(([token, before]) => {
-      // Sessions saved before this mark existed are recorded on their first open.
-      if (token) void rememberSignedIn();
-      setHasSession(Boolean(token));
-      setReturningUser(before);
-      setSessionLoaded(true);
-    });
   }, []);
 
   useEffect(() => {
@@ -479,6 +466,11 @@ function Home({
     restingOffset: nativeHeader ? -topBarInset : 0,
   });
   const router = useRouter();
+  // Not <Redirect>: its focus listener would send a saved session back to sign-in.
+  useEffect(() => {
+    if (!sessionLoaded || hasSession || !paneVisible) return;
+    router.replace(returningUser ? explicitSignInRoute : "/sign-in");
+  }, [sessionLoaded, hasSession, paneVisible, returningUser, router]);
   const pathname = usePathname();
   const openParams = useGlobalSearchParams<{ botId?: string; groupId?: string }>();
   const selectedChatId =
@@ -762,14 +754,13 @@ function Home({
     enabled: Boolean(ready && hasSession && !onShareSelect && !creatingFirstBot),
   });
 
-  if (!ready) {
+  if (!ready || !hasSession) {
     return (
       <View style={[styles.screen, styles.centered]}>
         <ActivityIndicator color={native.secondaryLabel} />
       </View>
     );
   }
-  if (!hasSession) return <Redirect href={returningUser ? explicitSignInRoute : "/sign-in"} />;
   // With nothing to show, the failure takes the screen; over saved chats it stays one line.
   // Headings of empty saved Spaces are not chats, so they do not hide the failure.
   const showLoadFailure = Boolean(loadFailure) && inboxHasNoChats(listData);

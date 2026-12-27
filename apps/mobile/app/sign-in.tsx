@@ -42,7 +42,7 @@ import { switchAccount } from "../lib/api/api-server";
 import { displayApiHost, usesCustomApiBase } from "../lib/api/endpoint";
 import { serverHeaders } from "../lib/api/server-headers";
 import { parkedAccounts, subscribeParkedAccounts } from "../lib/api/server-sessions";
-import { settledSessionToken } from "../lib/api/session";
+import { currentSessionGeneration, settledSessionToken } from "../lib/api/session";
 import { credentialIssueText, errorText } from "../lib/api/user-error";
 import type { PasswordResetCapabilities } from "../lib/auth/api-auth";
 import {
@@ -257,11 +257,22 @@ export default function SignIn() {
     }
   }
 
-  // Any sign-in can create the account (a code, SSO), so ask the server rather than the form.
-  async function openApp() {
-    if (hasIncomingShare()) return router.replace("/share");
-    const me = await fetchFresh(queryClient, rpcQuery("me")).catch(() => null);
-    router.replace(me?.needsSignupSurvey ? "/signup-survey" : "/");
+  // Any sign-in can create the account (a code, SSO), so the survey comes from `me`, not the form.
+  // The token is already saved. Leave before that read finishes: a slow, failed, or hung `me`
+  // must not keep this screen up.
+  function openApp() {
+    if (hasIncomingShare()) {
+      router.replace("/share");
+      return;
+    }
+    const generation = currentSessionGeneration();
+    router.replace("/");
+    void fetchFresh(queryClient, rpcQuery("me"))
+      .then((me) => {
+        if (generation !== currentSessionGeneration()) return;
+        if (me?.needsSignupSurvey) router.replace("/signup-survey");
+      })
+      .catch(() => undefined);
   }
 
   function startProvider(provider: (typeof providers)[number]) {
