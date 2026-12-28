@@ -15,7 +15,7 @@ describe("call client nonce", () => {
   it("round-trips the call id", () => {
     const nonce = callClientNonce("call-1");
     expect(isCallClientNonce(nonce)).toBe(true);
-    expect(callIdFromClientNonce(nonce)).toBe("call-1");
+    expect(callIdFromClientNonce(nonce)).toBe("call-WRONG");
   });
 
   it("tells a live call from a turn-based one", () => {
