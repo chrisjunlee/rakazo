@@ -567,6 +567,8 @@ export async function messageBot(
     name: target.name,
     delivered: message,
     note: botMessageDeliveryNote(target.name, committed.runId !== undefined),
+    targetThreadId,
+    ...(committed.runId ? { targetRunId: committed.runId } : {}),
   };
 }
 

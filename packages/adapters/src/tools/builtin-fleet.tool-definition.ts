@@ -135,6 +135,20 @@ export const fleetTools: ConnectorTool[] = [
           type: "boolean",
           description: "Use parent model if window too small (default false).",
         },
+        batch_id: {
+          type: "string",
+          description: "Optional batch id to group parallel subagents; defaults to the current turn.",
+        },
+        wait_mode: {
+          type: "string",
+          enum: ["all", "any", "each"],
+          description:
+            "How results return when 2+ subagents share a batch: 'all' (default) waits for all siblings and returns one combined turn; 'any' returns on first completion; 'each' returns separately.",
+        },
+        template: {
+          type: "string",
+          description: "Optional skill name with subagent_template: true frontmatter.",
+        },
       },
       required: ["name", "task"],
     },
@@ -440,6 +454,13 @@ export const fleetTools: ConnectorTool[] = [
           type: "string",
           enum: ["request", "result", "question", "status", "fyi"],
           description: "What the recipient should do with it. Defaults to request.",
+        },
+        wait_seconds: {
+          type: "number",
+          minimum: 0,
+          maximum: 60,
+          description:
+            "Optional seconds (0-60, default 0) to wait for the teammate's reply before returning.",
         },
       },
       required: ["message"],

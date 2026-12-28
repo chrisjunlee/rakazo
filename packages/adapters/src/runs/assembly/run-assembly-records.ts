@@ -615,7 +615,10 @@ export type ConnectedRun = Awaited<ReturnType<typeof connectRun>>;
 
 async function loadRunSourceMessage({ deps, run }: RunHold) {
   const sourceMessage =
-    (run.trigger === "user" || run.trigger === "follow_up") && run.sourceMessageId
+    (run.trigger === "user" ||
+      run.trigger === "follow_up" ||
+      run.trigger === BACKGROUND_HELPER_TRIGGER) &&
+    run.sourceMessageId
       ? await deps.prisma.message.findUnique({
           where: { id: run.sourceMessageId },
           select: {

@@ -191,6 +191,51 @@ const BACKGROUND_DROPPED_TOOL_NAMES: ReadonlySet<string> = new Set([
 
 const PERSON_TRIGGERS: ReadonlySet<string> = new Set(PERSON_RUN_TRIGGERS);
 
+export const SUBAGENT_READ_ONLY_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
+  "skill_create",
+  "skill_update",
+  "skill_delete",
+  "send_email",
+  "delete_email",
+  "save_memory",
+  "reflect_memory",
+  "forget_memory",
+  "remember",
+  "delete_shared_memory",
+  "save_collection",
+  "save_page",
+  "generate_secret",
+  "forget_secret",
+  "add_mcp_server",
+  "remove_mcp_server",
+  "create_space",
+  "create_group",
+  "update_group",
+  "organize_bot",
+  "set_child_instructions",
+  "set_child_bot_model",
+  "create_child_routine",
+  "archive_bot",
+  "message_bot",
+  "handoff_to_bot",
+  "post_to_group",
+  "cloud_agent_launch",
+  "cloud_agent_reply",
+  "cloud_agent_cancel",
+  "request_purchase",
+  "paid_request",
+  "service_call",
+  "generate_image",
+  "generate_video",
+  "destination_write",
+  "shell",
+  "write_file",
+  "edit_file",
+  "computer_act",
+  "browser_act",
+  "user_computer_shell",
+]);
+
 /** Delegation stays one level deep; account settings and direct replies remain the parent's. */
 export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "run_subagent",
@@ -313,6 +358,7 @@ export function selectBuiltinToolsForRun(options: {
   emailClaimable?: boolean;
   /** The inbox may be read and this server can send email. */
   emailSend?: boolean;
+  helperReadOnly?: boolean;
 }) {
   const disabled = disabledBuiltinToolSet(options.disabledBuiltinTools);
   const ownerStartedRun = isOwnerStartedRun(
@@ -378,6 +424,7 @@ export function selectBuiltinToolsForRun(options: {
         tool.name !== DEV_SANDBOX_TOOL) &&
       (options.trigger !== "created" || CREATED_RUN_TOOL_NAMES.has(tool.name)) &&
       (options.trigger !== BACKGROUND_HELPER_TRIGGER || !SUBAGENT_HIDDEN_TOOLS.has(tool.name)) &&
+      (!options.helperReadOnly || !SUBAGENT_READ_ONLY_HIDDEN_TOOLS.has(tool.name)) &&
       (!FLEET_TOOL_NAMES_SET.has(tool.name) || fleetToolsOffered) &&
       (ownerStartedRun || (tool.name !== "update_preferences" && tool.name !== "feedback")) &&
       // Its card waits for the person talking to the bot; a routine or webhook has nobody to answer.

@@ -19,6 +19,7 @@ import {
   mayCreateBots,
   PrivateChatComputerOffError,
   parseComputerMode,
+  storedMessageBlocks,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
@@ -809,8 +810,15 @@ export async function selectRunTools(
   const sandbox = computerAvailable
     ? await devSandboxAvailability(deps.sandbox, run.userId, parts.capabilities.computerKind)
     : undefined;
+  const helperReadOnly =
+    run.trigger === BACKGROUND_HELPER_TRIGGER &&
+    sourceMessage !== null &&
+    storedMessageBlocks(sourceMessage).some(
+      (block) => block.kind === "subagent" && block.readOnly === true,
+    );
   const builtins = [
     ...selectBuiltinToolsForRun({
+      helperReadOnly,
       ticketBoardEnabled,
       macApps: await macAppsAvailable(deps.prisma, run, sourceMessage?.nativeCalendarDeviceDigest),
       calendarEnabled,

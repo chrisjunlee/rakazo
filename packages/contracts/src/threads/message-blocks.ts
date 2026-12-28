@@ -388,6 +388,11 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     startedAt: z.string().optional(),
     finishedAt: z.string().optional(),
     durationMs: z.number().int().nonnegative().optional(),
+    batchId: z.string().optional(),
+    waitMode: z.enum(["all", "any", "each"]).optional(),
+    template: z.string().optional(),
+    readOnly: z.boolean().optional(),
+    maxToolCalls: z.number().int().positive().optional(),
     usage: z
       .object({
         inputTokens: z.number().int().nonnegative().optional(),
