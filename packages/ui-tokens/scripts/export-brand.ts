@@ -105,7 +105,7 @@ const hyraxSilhouetteSvg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" 
       <circle cx="240" cy="280" r="118" fill="white"/>
       <circle cx="784" cy="280" r="118" fill="white"/>
       <ellipse cx="512" cy="548" rx="356" ry="310" fill="white"/>
-      <path d="M188 730 C160 880, 185 960, 210 990 L814 990 C839 960, 864 880, 836 730 Z" fill="white"/>
+      <path d="M206 640 C166 790, 178 920, 214 988 L810 988 C846 920, 858 790, 818 640 Z" fill="white"/>
       <circle cx="244" cy="284" r="56" fill="black"/>
       <circle cx="780" cy="284" r="56" fill="black"/>
       <circle cx="386" cy="492" r="58" fill="black"/>
@@ -128,3 +128,15 @@ await sharp({ create: { width: 72, height: 72, channels: 3, background: "white" 
   .joinChannel(silhouette)
   .png()
   .toFile(path("apps/mobile/assets/notification-icon.png"));
+
+// macOS menu-bar template icons must be pure black + alpha so the OS tints them automatically.
+for (const [size, name] of [
+  [18, "apps/desktop/assets/app-icons/QuickAskTemplate.png"],
+  [36, "apps/desktop/assets/app-icons/QuickAskTemplate@2x.png"],
+] as const) {
+  const alpha = await sharp(monochrome).resize(size, size).extractChannel("alpha").toBuffer();
+  await sharp({ create: { width: size, height: size, channels: 3, background: "black" } })
+    .joinChannel(alpha)
+    .png()
+    .toFile(path(name));
+}

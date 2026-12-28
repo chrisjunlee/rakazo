@@ -102,11 +102,11 @@ function ClassicSignupSurvey() {
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
       >
-        <Text style={styles.questionTitle}>{t`Welcome to Rakazo`}</Text>
+        <Text style={styles.questionTitle}>{t`Welcome to RockHyraxo`}</Text>
         <SettingsGroup>
           <ClassicChoiceRow
             choices={uses}
-            label={t`How will you use Rakazo?`}
+            label={t`How will you use RockHyraxo?`}
             onChange={setUse}
             value={use}
           />
@@ -128,9 +128,9 @@ function ClassicSignupSurvey() {
             value={source}
           />
         </SettingsGroup>
-        <SettingsGroup label={t`What do you most want Rakazo to help with?`}>
+        <SettingsGroup label={t`What do you most want RockHyraxo to help with?`}>
           <TextInput
-            accessibilityLabel={t`What do you most want Rakazo to help with?`}
+            accessibilityLabel={t`What do you most want RockHyraxo to help with?`}
             maxLength={2000}
             multiline
             onChangeText={setReason}
@@ -389,7 +389,7 @@ function WalkthroughSignupSurvey() {
 
           {currentStep === "use" ? (
             <View style={styles.questionBlock}>
-              <Text style={styles.questionTitle}>{t`How will you use Rakazo?`}</Text>
+              <Text style={styles.questionTitle}>{t`How will you use RockHyraxo?`}</Text>
               <View style={styles.optionsList}>
                 {uses.map((choice) => (
                   <OptionCard
@@ -447,10 +447,10 @@ function WalkthroughSignupSurvey() {
           {currentStep === "reason" ? (
             <View style={styles.questionBlock}>
               <Text style={styles.questionTitle}>
-                {t`What do you most want Rakazo to help with?`}
+                {t`What do you most want RockHyraxo to help with?`}
               </Text>
               <TextInput
-                accessibilityLabel={t`What do you most want Rakazo to help with?`}
+                accessibilityLabel={t`What do you most want RockHyraxo to help with?`}
                 autoFocus
                 maxLength={2000}
                 multiline

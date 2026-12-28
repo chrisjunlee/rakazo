@@ -320,7 +320,7 @@ function CalendarAccountForm({
     >
       <p className="text-body text-muted-foreground">
         <Trans>
-          Connect {calendarLabel} with an app password made for Rakazo. Rakazo reads your upcoming
+          Connect {calendarLabel} with an app password made for RockHyraxo. RockHyraxo reads your upcoming
           meetings, and you choose which ones your bot joins.
         </Trans>
       </p>

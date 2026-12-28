@@ -706,7 +706,7 @@ export default function Account() {
             <SettingsRow
               accessibilityRole="button"
               leading={icon({ ios: "star", android: "star-outline" })}
-              title={t`Rate Rakazo`}
+              title={t`Rate RockHyraxo`}
               onPress={openWriteReview}
             />
           ) : null}

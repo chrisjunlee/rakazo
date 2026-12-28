@@ -45,7 +45,7 @@ export default function MeetingTranscriptScreen() {
   const turns = transcript.error ? undefined : transcript.data?.turns;
   const attendees = turns && transcript.data ? meetingAttendeesLabel(transcript.data) : undefined;
   const confirmDelete = () =>
-    Alert.alert(t`Delete this transcript?`, t`The transcript will be removed from Rakazo.`, [
+    Alert.alert(t`Delete this transcript?`, t`The transcript will be removed from RockHyraxo.`, [
       { text: t`Cancel`, style: "cancel" },
       { text: t`Delete transcript`, style: "destructive", onPress: () => removal.run() },
     ]);

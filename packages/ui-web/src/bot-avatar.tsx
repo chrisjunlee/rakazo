@@ -481,9 +481,16 @@ export function eyeFill(bodyHex: string): string {
 export function Wordmark({ className }: { className?: string }) {
   return (
     <div className={cn("flex items-center gap-3", className)}>
-      <div className="flex h-11 w-11 items-center justify-center gap-1.5 rounded-full bg-card">
-        <span className="h-4 w-[7px] rounded-full bg-primary" />
-        <span className="h-4 w-[7px] rounded-full bg-primary" />
+      <div className="flex h-11 w-11 items-center justify-center rounded-full bg-card">
+        <svg
+          viewBox="0 0 64 64"
+          aria-hidden="true"
+          className="h-7 w-7 text-primary"
+          fill="currentColor"
+          fillRule="evenodd"
+        >
+          <path d="M15 24.5a7.4 7.4 0 1 1 5.6-12.2A24 24 0 0 1 32 9.5a24 24 0 0 1 11.4 2.8A7.4 7.4 0 1 1 49 24.5a22.5 22.5 0 0 1 5.2 14.5c0 8.5-3.4 16.5-8.2 21H18c-4.8-4.5-8.2-12.5-8.2-21A22.5 22.5 0 0 1 15 24.5Zm1.1-7a3.4 3.4 0 1 0 6.8 0 3.4 3.4 0 0 0-6.8 0Zm25 0a3.4 3.4 0 1 0 6.8 0 3.4 3.4 0 0 0-6.8 0ZM20.5 31a3.6 3.6 0 1 0 7.2 0 3.6 3.6 0 0 0-7.2 0Zm15.8 0a3.6 3.6 0 1 0 7.2 0 3.6 3.6 0 0 0-7.2 0ZM28 38c0-1.5 1.8-2.6 4-2.6s4 1.1 4 2.6-1.8 2.6-4 2.6-4-1.1-4-2.6Z" />
+        </svg>
       </div>
       {/* off-scale: wordmark sized to the 44px logo mark */}
       <span className="font-[Aeonik,ui-sans-serif] text-[28px] tracking-tight text-foreground">

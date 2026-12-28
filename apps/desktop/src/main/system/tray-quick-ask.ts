@@ -304,7 +304,7 @@ export function registerDesktopTrayQuickAsk(
           tray?.destroy();
           tray = undefined;
         });
-        tray.setToolTip("Rakazo");
+        tray.setToolTip("RockHyraxo");
         if (isMac) updateUnreadTitle();
         refreshMenu();
       })(),
