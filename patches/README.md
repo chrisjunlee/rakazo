@@ -103,3 +103,12 @@ for object-storage uploads. Drop when the SDK version supports tar 8.
 Tar 8 extracts from an input or a file. Save the downloaded headers to a temporary
 file while calculating their checksum, extract the file, and remove it before
 installing the headers. Drop when node-gyp supports tar 8.
+
+## `domutils@4.1.2.patch`
+
+`domutils` 4 dropped the `domhandler` node-type guard re-exports (`isTag`,
+`isText`, `isComment`, `isCDATA`, `isDirective`, `isDocument`, `hasChildren`).
+Transitive consumers still on `css-select` 5 / `cheerio-select` 2 pass the
+`domutils` namespace as a `css-select` adapter and call `adapter.isTag`. The
+patch restores those re-exports from `domhandler`. Drop once all consumers
+upgrade to `css-select` 6+ / `domutils` 4.
