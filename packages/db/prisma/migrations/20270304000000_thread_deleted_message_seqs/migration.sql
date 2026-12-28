@@ -1,0 +1,1 @@
+ALTER TABLE "threads" ADD COLUMN "deletedMessageSeqs" INTEGER[] NOT NULL DEFAULT ARRAY[]::INTEGER[];

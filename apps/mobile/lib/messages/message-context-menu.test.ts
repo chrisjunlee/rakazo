@@ -127,4 +127,25 @@ describe("message context menu", () => {
     expect(messageMenuReaction("reaction:🎉")).toBe("🎉");
     expect(messageMenuReaction("reply")).toBeNull();
   });
+
+  it("places destructive delete actions in a separate inline section when enabled", () => {
+    const menu = buildMessageContextMenu({
+      labels: { ...labels, delete: "Delete message", deleteTurn: "Delete turn" },
+      reactions,
+      include: {
+        quote: false,
+        react: false,
+        speak: false,
+        select: false,
+        delete: true,
+        deleteTurn: true,
+      },
+    });
+    const destructive = menu.find((entry) => entry.id === "destructive");
+    expect(destructive).toMatchObject({ title: "", displayInline: true });
+    expect(destructive?.subactions).toEqual([
+      { id: "deleteTurn", title: "Delete turn", symbol: "deleteTurn", destructive: true },
+      { id: "delete", title: "Delete message", symbol: "delete", destructive: true },
+    ]);
+  });
 });

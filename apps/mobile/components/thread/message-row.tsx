@@ -77,6 +77,8 @@ export type MessageRowActions = {
   sharePage: (messageId: string, hasChart: boolean) => void;
   skipImage: (input: { messageId: string; artifactId: string }) => void;
   setPin: (input: { messageId: string; pinned: boolean }) => void;
+  deleteMessage: (message: MobileMessage) => void;
+  deleteTurn: (messageIds: string[]) => void;
   answer: (
     message: MobileMessage,
     answer: string,
@@ -112,6 +114,8 @@ type MessageRowProps = {
   members?: MobileSnapshot["members"];
   readOnly: boolean;
   canSkipImage?: boolean;
+  canDelete?: boolean;
+  turnDeleteIds?: string[] | null;
   onCall: boolean;
   canAnswer: boolean;
   separateAnswers?: ReadonlySet<MessageBlock>;
@@ -158,6 +162,8 @@ export const MessageRow = memo(function MessageRow({
   members,
   readOnly,
   canSkipImage,
+  canDelete = false,
+  turnDeleteIds = null,
   onCall,
   canAnswer,
   separateAnswers,
@@ -236,7 +242,9 @@ export const MessageRow = memo(function MessageRow({
     const includeSpeak =
       message.role === "bot" && !onCall && Boolean(speechFromBlocks(message.blocks));
     const includeSelect = messageText.trim().length > 0;
-    const includeSelectMessages = canSelectMessage(message);
+    const includeDelete = !readOnly && canDelete;
+    const includeDeleteTurn = includeDelete && Boolean(turnDeleteIds && turnDeleteIds.length >= 2);
+    const includeSelectMessages = canSelectMessage(message) || includeDelete;
     const includeCopyId = canMarkMessageUnread(message);
     // Any sent message can be marked unread; the next open starts New at the first reply from it.
     const includeUnread = !readOnly && !markedUnread && canMarkMessageUnread(message);
@@ -257,6 +265,10 @@ export const MessageRow = memo(function MessageRow({
     const copyId = () => void bestEffort("copy message id", Clipboard.setStringAsync(message.id));
     const react = (reaction: MessageReaction) => actions.react(message, reaction);
     const markUnread = () => actions.markUnread(message);
+    const deleteMessage = () => actions.deleteMessage(message);
+    const deleteTurn = () => {
+      if (turnDeleteIds && turnDeleteIds.length >= 2) actions.deleteTurn(turnDeleteIds);
+    };
     // VoiceOver reads the bubble as one element and can't reach a code block's copy button.
     // Skip JS markdown parsing on streaming progress messages to keep token updates off the JS thread.
     const codeBlocks =
@@ -330,6 +342,12 @@ export const MessageRow = memo(function MessageRow({
         ? [{ name: "copyCode", text: t`Copy code`, onPress: copyCode }]
         : []),
       ...imageActions,
+      ...(includeDeleteTurn
+        ? [{ name: "deleteTurn", text: t`Delete turn`, onPress: deleteTurn }]
+        : []),
+      ...(includeDelete
+        ? [{ name: "delete", text: t`Delete message`, onPress: deleteMessage }]
+        : []),
     ];
     const menu = buildMessageContextMenu({
       labels: {
@@ -342,6 +360,8 @@ export const MessageRow = memo(function MessageRow({
         selectMessages: t`Select messages`,
         unread: t`Mark as unread`,
         copyId: t`Copy id`,
+        delete: t`Delete message`,
+        deleteTurn: t`Delete turn`,
       },
       pin: pinAction,
       reactions: MESSAGE_REACTIONS,
@@ -354,6 +374,8 @@ export const MessageRow = memo(function MessageRow({
         selectMessages: includeSelectMessages,
         unread: includeUnread,
         copyId: includeCopyId,
+        delete: includeDelete,
+        deleteTurn: includeDeleteTurn,
       },
     });
     if (sharePage) menu.push({ id: sharePage.name, title: sharePage.text });
@@ -443,6 +465,30 @@ export const MessageRow = memo(function MessageRow({
                 ]
               : []),
           ],
+          [
+            ...(includeDeleteTurn
+              ? [
+                  {
+                    name: "deleteTurn",
+                    text: t`Delete turn`,
+                    icon: "trash-outline" as const,
+                    destructive: true,
+                    onPress: deleteTurn,
+                  },
+                ]
+              : []),
+            ...(includeDelete
+              ? [
+                  {
+                    name: "delete",
+                    text: t`Delete message`,
+                    icon: "trash-outline" as const,
+                    destructive: true,
+                    onPress: deleteMessage,
+                  },
+                ]
+              : []),
+          ],
         ],
       });
     return {
@@ -478,6 +524,8 @@ export const MessageRow = memo(function MessageRow({
         if (id === "selectMessages") selectMessages();
         if (id === "unread") markUnread();
         if (id === pinAction?.name) pinAction.onPress();
+        if (id === "deleteTurn") deleteTurn();
+        if (id === "delete") deleteMessage();
       },
       actionProps: {
         onLongPress: Platform.OS === "ios" ? undefined : openSheet,
@@ -497,6 +545,8 @@ export const MessageRow = memo(function MessageRow({
     pinned,
     readOnly,
     canSkipImage,
+    canDelete,
+    turnDeleteIds,
     onCall,
     colorScheme,
     t,
@@ -515,7 +565,7 @@ export const MessageRow = memo(function MessageRow({
   );
 
   const layout = messageRowLayout(message.blocks, { activityBotId, inGroup, columnWidth });
-  const choosable = selecting && canSelectMessage(message);
+  const choosable = selecting && (canSelectMessage(message) || (!readOnly && canDelete));
   const inlineControls = messageHasInlineControls(message.blocks);
   const swipe = useReplySwipe(
     !readOnly && !selecting && !inlineControls && canSwipeToReply(message),

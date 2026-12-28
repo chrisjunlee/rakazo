@@ -247,6 +247,79 @@ export function canPinMessage(
   );
 }
 
+/** Whether a stored chat message can be deleted by the viewer. */
+export function canDeleteMessage(
+  message: {
+    id: string;
+    role: string;
+    author?: { id?: string | null } | null;
+  },
+  options?: { canEditChat?: boolean; meId?: string },
+): boolean {
+  if (
+    message.id.startsWith("progress:") ||
+    message.id.startsWith("subagent:") ||
+    message.id.startsWith("pending:")
+  ) {
+    return false;
+  }
+  if (options?.canEditChat === false) {
+    return message.role === "user" && Boolean(options.meId) && message.author?.id === options.meId;
+  }
+  return true;
+}
+
+/**
+ * Finds the message IDs of the conversational turn (prompt + adjacent bot reply messages) that
+ * contains `targetMessageId`, when at least two deletable messages form that turn.
+ */
+export function findTurnPairMessageIds<
+  T extends {
+    id: string;
+    role: string;
+    runId?: string;
+    author?: { id?: string | null } | null;
+  },
+>(
+  messages: readonly T[],
+  targetMessageId: string,
+  options?: { canEditChat?: boolean; meId?: string },
+): string[] | null {
+  const index = messages.findIndex((message) => message.id === targetMessageId);
+  if (index < 0) return null;
+  const target = messages[index]!;
+  if (!canDeleteMessage(target, options)) return null;
+
+  let start = index;
+  let end = index;
+
+  if (target.role === "user") {
+    while (end + 1 < messages.length && messages[end + 1]!.role === "bot") {
+      end += 1;
+    }
+  } else if (target.role === "bot") {
+    while (start > 0 && messages[start - 1]!.role === "bot") {
+      start -= 1;
+    }
+    if (start > 0 && messages[start - 1]!.role === "user") {
+      start -= 1;
+    }
+    while (end + 1 < messages.length && messages[end + 1]!.role === "bot") {
+      end += 1;
+    }
+  } else {
+    return null;
+  }
+
+  const ids: string[] = [];
+  for (let i = start; i <= end; i += 1) {
+    const candidate = messages[i]!;
+    if (!canDeleteMessage(candidate, options)) return null;
+    ids.push(candidate.id);
+  }
+  return ids.length >= 2 ? ids : null;
+}
+
 /** A reply snapshot contains only what can be read without the original chat. */
 export function replyPageBlocks(message: { id: string; role: string; blocks: MessageBlock[] }) {
   if (

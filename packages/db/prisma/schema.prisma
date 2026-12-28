@@ -1625,6 +1625,8 @@ model Thread {
   historyCompactionGeneration Int        @default(0)
   /// After a summary came back over the size limit, compaction waits until nextMessageSeq reaches this.
   historyCompactionRetryAfterSeq Int?
+  /// Message sequences intentionally deleted after `historyCompactedUpToSeq` so compaction stays contiguous.
+  deletedMessageSeqs          Int[]      @default([])
   reads                       ThreadRead[]
   messages                    Message[]
   prunedMessageNonces         PrunedMessageNonce[]

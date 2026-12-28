@@ -1,6 +1,8 @@
-import type { Bot, Me } from "@rakazo/contracts";
+import type { Bot, Me, ThreadSnapshot } from "@rakazo/contracts";
 import { shownBotThreadId } from "@rakazo/core";
 import type { ComponentProps, Dispatch, SetStateAction } from "react";
+import { useMemo } from "react";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { CallCard } from "../../components/call/CallCard";
 import { LazyIncomingCall } from "../../components/call/LazyIncomingCall";
 import { ComputerUpdateProgress } from "../../components/computers/ComputerUpdateProgress";
@@ -8,6 +10,8 @@ import { PageViewHost } from "../../components/pages/PageViewHost";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { multiviewOpenPreference } from "../../lib/preferences/multiview-pref";
 import { screenDockPreference } from "../../lib/screen-dock";
+import { MessageSelectionBar } from "./chat/message-selection-bar";
+import { useMessageDelete } from "./chat/use-message-delete";
 import { HostComputerPrompt } from "./host-computer-prompt";
 import { ShellOverlaysHost } from "./ShellOverlaysHost";
 import { ShellSidebarHost } from "./ShellSidebarHost";
@@ -380,6 +384,7 @@ export function ShellBody({
   thread: {
     messageScroll: ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]["scrollRef"];
     clearOpenThread: () => void;
+    updateSnapshot: (update: (prev: ThreadSnapshot | null) => ThreadSnapshot | null) => void;
   };
   scrollRequest: ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"]["scrollRequest"];
   clearScrollRequest: () => void;
@@ -482,6 +487,23 @@ export function ShellBody({
     setModelFocusRequest,
     vpn,
   };
+  const deleteTarget = useMemo(
+    () => (groupId ? { groupId } : active ? { botId: active.id } : undefined),
+    [groupId, active?.id],
+  );
+  const canEditChat =
+    inGroup || active?.conversationMode === "private" || (active?.canEdit ?? true);
+  const messageDelete = useMessageDelete({
+    rpc,
+    target: deleteTarget,
+    threadKey: activeSnapshot?.threadId,
+    messages: activeSnapshot?.messages ?? [],
+    canEditChat,
+    meId: userId,
+    updateSnapshot: thread.updateSnapshot,
+    replyTargetId: composer.replyTarget?.id,
+    clearReplyTarget: composer.clearReply,
+  });
   const transcriptProps = {
     sideChats: sideChats.receipts,
     scrollRef: thread.messageScroll,
@@ -518,6 +540,12 @@ export function ShellBody({
     onOpenImportSetup: openImportSetup,
     onOpenAgentImport: openAgentImport,
     onOpenApprovalSettings: openApprovalSettings,
+    canEditChat,
+    onDeleteMessage: messageDelete.requestDeleteSingle,
+    onDeleteTurn: messageDelete.requestDeleteTurn,
+    selectedMessageIds: messageDelete.selectedIds,
+    onStartMessageSelection: messageDelete.startSelection,
+    onToggleMessageSelection: messageDelete.toggleSelection,
     rpc,
   } as ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"];
 
@@ -692,6 +720,16 @@ export function ShellBody({
             : null
         }
         composerProps={composerProps}
+        selectionBar={
+          messageDelete.selectedIds ? (
+            <MessageSelectionBar
+              count={messageDelete.selectedCount}
+              busy={messageDelete.deleting}
+              onCancel={messageDelete.cancelSelection}
+              onDelete={messageDelete.requestDeleteSelected}
+            />
+          ) : undefined
+        }
         showNewBotPrompt={showNewBotPrompt}
         onNewBot={() => dialogs.setCreateBotOpen(true)}
         screenDockActive={screenDockActive}
@@ -701,6 +739,17 @@ export function ShellBody({
       />
 
       <PageViewHost />
+      {messageDelete.dialogCopy ? (
+        <ConfirmDialog
+          title={messageDelete.dialogCopy.title}
+          description={messageDelete.dialogCopy.description}
+          confirmLabel={messageDelete.dialogCopy.confirmLabel}
+          variant="destructive"
+          busy={messageDelete.deleting}
+          onCancel={messageDelete.cancelDelete}
+          onConfirm={() => void messageDelete.confirmDelete()}
+        />
+      ) : null}
       <CallCard onSettings={() => openSettings("voice")} />
       <LazyIncomingCall
         {...voice}

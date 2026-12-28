@@ -10,9 +10,12 @@ import {
 import { Spinner, toast } from "@rakazo/ui-web";
 import type { ComponentProps } from "react";
 import { useEffect, useRef, useState } from "react";
+import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { prependThreadMessagePage } from "../../../lib/query/thread-events";
 import { errorText } from "../../../lib/query/user-error";
+import { MessageSelectionBar } from "../chat/message-selection-bar";
 import { Transcript } from "../chat/transcript";
+import { useMessageDelete } from "../chat/use-message-delete";
 import { useThreadState } from "../chat/use-thread-state";
 import { useTranscriptView } from "../chat/use-transcript-view";
 import { ChatComposerArea } from "../composer/chat-composer-area";
@@ -96,6 +99,17 @@ export function SideChatPanel({
     updateSnapshot: thread.updateSnapshot,
     clearReadBoundary: () => {},
   });
+  const messageDelete = useMessageDelete({
+    rpc,
+    target,
+    threadKey: sideThreadId,
+    messages: snapshot?.messages ?? [],
+    canEditChat: true,
+    meId: transcriptProps.meId,
+    updateSnapshot: thread.updateSnapshot,
+    replyTargetId: composer.replyTarget?.id,
+    clearReplyTarget: composer.clearReply,
+  });
 
   async function older(until?: string) {
     if (loadingOlder || snapshot?.olderCursor == null) return;
@@ -141,6 +155,12 @@ export function SideChatPanel({
             onReply={composer.replyToMessage}
             onQuote={composer.addQuote}
             onQuoteShortcutChange={undefined}
+            canEditChat
+            onDeleteMessage={messageDelete.requestDeleteSingle}
+            onDeleteTurn={messageDelete.requestDeleteTurn}
+            selectedMessageIds={messageDelete.selectedIds}
+            onStartMessageSelection={messageDelete.startSelection}
+            onToggleMessageSelection={messageDelete.toggleSelection}
             onJumpToMessage={async (messageId) => {
               if (!snapshot.messages.some((message) => message.id === messageId))
                 await older(messageId);
@@ -150,23 +170,43 @@ export function SideChatPanel({
               await refresh();
             }}
           />
-          <ChatComposerArea
-            {...composerProps}
-            startSideChat={undefined}
-            composer={{
-              ...composer,
-              sendMessage: async (...args) => {
-                const sent = await composer.sendMessage(...args);
-                if (sent && !snapshot.messages.length) onSaved();
-                return sent;
-              },
-            }}
-            activeSnapshot={snapshot}
-            running={view.composerRunning}
-            phoneCallsEnabled={false}
-            voiceCall={undefined}
-            modelPicker={null}
-          />
+          {messageDelete.selectedIds ? (
+            <MessageSelectionBar
+              count={messageDelete.selectedCount}
+              busy={messageDelete.deleting}
+              onCancel={messageDelete.cancelSelection}
+              onDelete={messageDelete.requestDeleteSelected}
+            />
+          ) : (
+            <ChatComposerArea
+              {...composerProps}
+              startSideChat={undefined}
+              composer={{
+                ...composer,
+                sendMessage: async (...args) => {
+                  const sent = await composer.sendMessage(...args);
+                  if (sent && !snapshot.messages.length) onSaved();
+                  return sent;
+                },
+              }}
+              activeSnapshot={snapshot}
+              running={view.composerRunning}
+              phoneCallsEnabled={false}
+              voiceCall={undefined}
+              modelPicker={null}
+            />
+          )}
+          {messageDelete.dialogCopy ? (
+            <ConfirmDialog
+              title={messageDelete.dialogCopy.title}
+              description={messageDelete.dialogCopy.description}
+              confirmLabel={messageDelete.dialogCopy.confirmLabel}
+              variant="destructive"
+              busy={messageDelete.deleting}
+              onCancel={messageDelete.cancelDelete}
+              onConfirm={() => void messageDelete.confirmDelete()}
+            />
+          ) : null}
         </>
       ) : (
         <Spinner />

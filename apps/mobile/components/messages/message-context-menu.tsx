@@ -19,6 +19,8 @@ const symbols = {
   unread: "message.badge",
   pin: "pin",
   unpin: "pin.slash",
+  delete: "trash",
+  deleteTurn: "trash",
 } as const satisfies Record<MessageMenuSymbol, Extract<NonNullable<MenuAction["image"]>, string>>;
 
 const tapPoint = (event: GestureResponderEvent) => ({
@@ -111,6 +113,7 @@ function toMenuAction(entry: MessageMenuEntry): MenuAction {
     title: entry.title,
     image: entry.symbol ? symbols[entry.symbol] : undefined,
     displayInline: entry.displayInline,
+    ...(entry.destructive ? { attributes: { destructive: true } } : {}),
     subactions: entry.subactions?.map(toMenuAction),
   };
 }

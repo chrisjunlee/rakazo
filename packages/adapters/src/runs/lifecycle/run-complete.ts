@@ -486,8 +486,13 @@ async function enqueueHistoryCompaction(ctx: RunContext) {
       select: {
         nextMessageSeq: true,
         historyCompactedUpToSeq: true,
+        deletedMessageSeqs: true,
       },
     });
+    const compactedUpTo = updatedThread.historyCompactedUpToSeq ?? -1;
+    const deletedCount = (updatedThread.deletedMessageSeqs ?? []).filter(
+      (seq) => seq > compactedUpTo,
+    ).length;
     if (
       (deps.contextStrategy ?? DEFAULT_CONTEXT_STRATEGY) === "current" &&
       shouldEnqueueCompaction(
@@ -495,6 +500,7 @@ async function enqueueHistoryCompaction(ctx: RunContext) {
         updatedThread.historyCompactedUpToSeq,
         HISTORY_WINDOW_SIZE,
         COMPACTION_BATCH_SIZE,
+        deletedCount,
       )
     ) {
       await deps.jobs.enqueue(historyCompactJob(thread.id, run.userId));

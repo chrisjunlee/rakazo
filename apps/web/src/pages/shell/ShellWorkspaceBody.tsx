@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { Suspense } from "react";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { NewBotPrompt } from "./bots/new-bot-prompt";
@@ -24,6 +24,7 @@ export function ShellWorkspaceBody({
   chatHeaderProps,
   dockedScreenProps,
   composerProps,
+  selectionBar,
   showNewBotPrompt,
   onNewBot,
   screenDockActive,
@@ -37,6 +38,7 @@ export function ShellWorkspaceBody({
   chatHeaderProps: ComponentProps<typeof ChatHeader>;
   dockedScreenProps: ComponentProps<typeof DockedScreenComponent> | null;
   composerProps: ComponentProps<typeof ChatComposerArea>;
+  selectionBar?: ReactNode;
   showNewBotPrompt: boolean;
   onNewBot: () => void;
   screenDockActive: boolean;
@@ -65,7 +67,7 @@ export function ShellWorkspaceBody({
           ) : null}
         </>
       }
-      composer={<ChatComposerArea {...composerProps} />}
+      composer={selectionBar ?? <ChatComposerArea {...composerProps} />}
     >
       {showNewBotPrompt ? (
         <NewBotPrompt onCreate={onNewBot} />

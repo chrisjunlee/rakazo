@@ -10,6 +10,8 @@ export const messageMenuSymbols = [
   "unread",
   "pin",
   "unpin",
+  "delete",
+  "deleteTurn",
 ] as const;
 
 export type MessageMenuSymbol = (typeof messageMenuSymbols)[number];
@@ -19,6 +21,7 @@ export type MessageMenuEntry = {
   title: string;
   symbol?: MessageMenuSymbol;
   displayInline?: boolean;
+  destructive?: boolean;
   subactions?: MessageMenuEntry[];
 };
 
@@ -38,7 +41,10 @@ export function buildMessageContextMenu({
   include,
   pin,
 }: {
-  labels: Record<Exclude<MessageMenuSymbol, "pin" | "unpin">, string>;
+  labels: Record<Exclude<MessageMenuSymbol, "pin" | "unpin" | "delete" | "deleteTurn">, string> & {
+    delete?: string;
+    deleteTurn?: string;
+  };
   pin?: { name: "pin" | "unpin"; text: string };
   reactions: readonly string[];
   include: {
@@ -50,6 +56,8 @@ export function buildMessageContextMenu({
     selectMessages?: boolean;
     unread?: boolean;
     copyId?: boolean;
+    delete?: boolean;
+    deleteTurn?: boolean;
   };
 }): MessageMenuEntry[] {
   const secondary: MessageMenuEntry[] = [
@@ -58,6 +66,14 @@ export function buildMessageContextMenu({
     ...(include.select ? [entry("select", labels.select)] : []),
     ...(include.selectMessages ? [entry("selectMessages", labels.selectMessages)] : []),
     ...(include.copyId ? [entry("copyId", labels.copyId)] : []),
+  ];
+  const destructive: MessageMenuEntry[] = [
+    ...(include.deleteTurn && labels.deleteTurn
+      ? [{ ...entry("deleteTurn", labels.deleteTurn), destructive: true }]
+      : []),
+    ...(include.delete && labels.delete
+      ? [{ ...entry("delete", labels.delete), destructive: true }]
+      : []),
   ];
   return [
     ...(include.reply !== false ? [entry("reply", labels.reply)] : []),
@@ -82,6 +98,16 @@ export function buildMessageContextMenu({
             title: "",
             displayInline: true,
             subactions: secondary,
+          },
+        ]
+      : []),
+    ...(destructive.length > 0
+      ? [
+          {
+            id: "destructive",
+            title: "",
+            displayInline: true,
+            subactions: destructive,
           },
         ]
       : []),
