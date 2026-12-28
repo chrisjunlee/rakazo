@@ -292,7 +292,7 @@ describeWithDatabase("a private bot in a group chat", () => {
       call("message_bot", { bot_id: scout, message: "What did Alice tell you?" }),
       helper,
     );
-    expect(fromGroup.results).toEqual([{ error: expect.stringContaining("private chat") }]);
+    expect(fromGroup.results).toEqual([{ error: "message_bot is not available in this run." }]);
 
     const shared = await db().message.findMany({
       where: { thread: { spaceId, memberUserId: null } },
