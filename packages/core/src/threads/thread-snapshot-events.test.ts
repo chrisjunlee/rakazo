@@ -19,6 +19,35 @@ import {
 } from "./thread-snapshot-events.js";
 
 describe("thread event reduction", () => {
+  it("carries a finished reply's run wall clock from the created event", () => {
+    const initial = snapshot([]);
+    const created = reduceThreadSnapshot(initial, {
+      type: "thread.message.created",
+      threadId: initial.threadId,
+      runId: "run-1",
+      payload: {
+        messageId: "reply-1",
+        role: "bot",
+        blocks: [{ kind: "text", text: "Finished." }],
+        durationMs: 103_000,
+      },
+    });
+    expect(created?.messages.find((message) => message.id === "reply-1")?.durationMs).toBe(103_000);
+    const legacy = reduceThreadSnapshot(initial, {
+      type: "thread.message.created",
+      threadId: initial.threadId,
+      runId: "run-2",
+      payload: {
+        messageId: "reply-2",
+        role: "bot",
+        blocks: [{ kind: "text", text: "Older." }],
+      },
+    });
+    expect(legacy?.messages.find((message) => message.id === "reply-2")).not.toHaveProperty(
+      "durationMs",
+    );
+  });
+
   it("keeps a helper approval answerable and clears its wait when answered", () => {
     const initial = snapshot([]);
     const created = reduceThreadSnapshot(initial, {

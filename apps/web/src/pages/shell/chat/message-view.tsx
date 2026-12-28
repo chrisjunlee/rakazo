@@ -260,6 +260,10 @@ export const MessageView = memo(function MessageView({
     <QuoteWells quotes={message.replyQuotes} onJump={onJumpToMessage} />
   ) : null;
   const firstTextIndex = blocks.findIndex((block) => block.kind === "text");
+  // The wall clock captions the reply's last text bubble, once the run has finished.
+  const lastTextIndex = blocks.findLastIndex((block) => block.kind === "text");
+  const bubbleDurationMs =
+    message.role === "bot" && !isLive && !isNarration ? message.durationMs : undefined;
   const pointMark = pointPanel ? <pointPanel.Mark blocks={blocks} /> : null;
   const quotesOnly = Boolean(quoteWells) && firstTextIndex === -1;
   const speakerColorDef = useMemo(
@@ -375,7 +379,11 @@ export const MessageView = memo(function MessageView({
         {messageContext}
         <div className="relative w-fit max-w-full [@media(hover:none)]:w-full">
           <div className="flex w-fit max-w-full justify-start [@media(hover:none)]:w-full">
-            <ChatBubble speaker="bot" className="space-y-2.5">
+            <ChatBubble
+              speaker="bot"
+              className="space-y-2.5"
+              durationMs={isLive ? undefined : message.durationMs}
+            >
               {isLive ? (
                 <LiveNarration
                   blocks={visibleNarrationBlocks}
@@ -813,7 +821,10 @@ export const MessageView = memo(function MessageView({
                 key={i}
                 className="relative flex w-fit max-w-full justify-start [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
               >
-                <ChatBubble speaker="bot">
+                <ChatBubble
+                  speaker="bot"
+                  durationMs={i === lastTextIndex ? bubbleDurationMs : undefined}
+                >
                   <div data-quote-message-id={quoteMessageId}>
                     <ChatMarkdown renderMention={renderMention} onOpenPage={openPage}>
                       {block.text}

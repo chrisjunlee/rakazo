@@ -1,5 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { formatRunDuration } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { useContext } from "react";
@@ -23,6 +24,7 @@ const OPEN_BOT_ACTION = "open-bot:";
 export function MessageTextCard({
   quoteLines,
   message,
+  durationMs,
   outgoing,
   speaker,
   speakerColor,
@@ -32,6 +34,8 @@ export function MessageTextCard({
 }: {
   quoteLines?: ReactNode;
   message: MobileMessage;
+  /** The run's wall clock, captioned faintly at the bubble's lower right once it finished. */
+  durationMs?: number;
   outgoing: boolean;
   speaker?: string;
   speakerColor?: string;
@@ -68,6 +72,7 @@ export function MessageTextCard({
       else actionProps.onAccessibilityAction?.(event);
     },
   };
+  const duration = outgoing ? null : formatRunDuration(durationMs);
   const caption = contentText ? (
     <MessageCaption
       role={message.role}
@@ -114,6 +119,20 @@ export function MessageTextCard({
       ) : (
         caption
       )}
+      {duration ? (
+        <Text
+          testID="message-duration"
+          style={{
+            color: tokens.mutedForeground,
+            ...typeScale.footnote,
+            textAlign: "right",
+            marginTop: 2,
+            opacity: 0.7,
+          }}
+        >
+          {duration}
+        </Text>
+      ) : null}
     </Surface>
   );
 }

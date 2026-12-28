@@ -334,6 +334,17 @@ describe("thread cards", () => {
     );
   }
 
+  it("captions a finished bot bubble with the run's wall clock and hides it without one", () => {
+    const blocks = [text("No tools this time.")];
+    renderBlocks(blocks, {
+      message: { id: "message-1", role: "bot", blocks, durationMs: 4_140_000 } as MobileMessage,
+    });
+    expect(container.textContent).toContain("1h 9m");
+
+    renderBlocks(blocks);
+    expect(container.textContent).not.toContain("1h 9m");
+  });
+
   it.each(["user", "bot"] as const)(
     "keeps %s image attachments outside the caption and file bubbles",
     (role) => {

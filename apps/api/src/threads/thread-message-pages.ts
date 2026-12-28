@@ -205,6 +205,7 @@ export async function* exportMessagePages(
                 botId: true,
                 authorUserId: true,
                 runId: true,
+                durationMs: true,
                 createdAt: true,
               },
             }
@@ -323,6 +324,7 @@ type MessageRow = {
     blocks: Prisma.JsonValue;
   } | null;
   runId: string | null;
+  durationMs?: number | null;
   clientNonce?: string | null;
   createdAt: Date;
 };
@@ -400,6 +402,7 @@ function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): 
     replyPreview,
     runId: row.runId ?? undefined,
     callId: callIdFromClientNonce(row.clientNonce),
+    ...(row.durationMs != null ? { durationMs: row.durationMs } : {}),
     createdAt: row.createdAt.toISOString(),
   };
 }

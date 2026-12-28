@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatCompactDuration,
   formatRoutineRunAt,
+  formatRunDuration,
   mergeRoutineRunPages,
   routineHistoryPage,
   routineRunAt,
@@ -22,6 +23,24 @@ const run: RoutineRun = {
   messageId: null,
 };
 
+describe("formatRunDuration", () => {
+  it.each([
+    [12300, "12s"],
+    [240000, "4m"],
+    [4140000, "1h 9m"],
+    [3600000, "1h"],
+  ])("captions %ims as %s", (ms, expected) => {
+    expect(formatRunDuration(ms)).toBe(expected);
+  });
+
+  it.each([null, undefined, -1, Number.NaN, Number.POSITIVE_INFINITY])(
+    "omits a caption for %s",
+    (ms) => {
+      expect(formatRunDuration(ms)).toBeNull();
+    },
+  );
+});
+
 describe("formatCompactDuration", () => {
   it.each([
     [0, "0ms"],
@@ -34,6 +53,8 @@ describe("formatCompactDuration", () => {
     [60000, "1m 00s"],
     [65000, "1m 05s"],
     [103000, "1m 43s"],
+    [3600000, "1h 00m"],
+    [4140000, "1h 09m"],
   ])("formats %ims as %s", (ms, expected) => {
     expect(formatCompactDuration(ms)).toBe(expected);
   });

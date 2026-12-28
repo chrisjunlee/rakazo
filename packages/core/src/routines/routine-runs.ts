@@ -15,9 +15,29 @@ export function formatCompactDuration(durationMs: number | null | undefined): st
   }
   if (durationMs < 60_000) return `${Math.round(durationMs / 1000)}s`;
   const totalSeconds = Math.round(durationMs / 1000);
+  if (totalSeconds >= 3600) {
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    return `${hours}h ${String(minutes).padStart(2, "0")}m`;
+  }
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
   return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
+}
+
+/**
+ * The caption on a finished bot bubble, in its largest whole unit: "12s", "4m", "1h 9m".
+ * Null when there is no usable duration, so the caller omits the caption.
+ */
+export function formatRunDuration(durationMs: number | null | undefined): string | null {
+  if (durationMs == null || !Number.isFinite(durationMs) || durationMs < 0) return null;
+  const totalSeconds = Math.max(1, Math.round(durationMs / 1000));
+  if (totalSeconds < 60) return `${totalSeconds}s`;
+  const totalMinutes = Math.round(totalSeconds / 60);
+  if (totalMinutes < 60) return `${totalMinutes}m`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
 }
 
 /** When a run is shown as having happened: when it started, else when it was queued. */

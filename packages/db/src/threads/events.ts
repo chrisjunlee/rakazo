@@ -53,7 +53,7 @@ import { followSpaceChanges, publishSpaceChange } from "../spaces/space-changes.
 import { SpaceDeletionInProgressError, spaceTakesWork } from "../spaces/spaces.js";
 import type { ChatAlerts } from "./chat-alerts.js";
 import { createChatAlerts } from "./chat-alerts.js";
-import { completedRunBlocks, pinRoutineReply } from "./completed-reply.js";
+import { completedRunBlocks, completedRunDuration, pinRoutineReply } from "./completed-reply.js";
 import type { DeleteThreadMessagesInput, DeleteThreadMessagesResult } from "./delete-messages.js";
 import { deleteThreadMessages } from "./delete-messages.js";
 import type { AppendEventInput } from "./event-append.js";
@@ -897,11 +897,15 @@ async function finalizeRunOnce(
       input.outcome === "failed" && (await settleFailedRunSteering(tx, input, writableRun?.userId));
     let firstResponse = false;
     // Clients get the blocks without the kept calls, in the message and in its event alike.
+    const runStartedAt = writableRun?.startedAt ?? null;
     const { blocks: replyBlocks, toolHistory: steps } = splitToolHistory(
       input.outcome === "completed"
-        ? completedRunBlocks(input.blocks, writableRun?.startedAt ?? null, now)
+        ? completedRunBlocks(input.blocks, runStartedAt, now)
         : (input.partialReply ?? []),
     );
+    // The reply's own wall clock, stamped even when the turn had no tool steps.
+    const durationMs =
+      input.outcome === "completed" ? completedRunDuration(runStartedAt, now) : null;
     const toolHistory =
       input.outcome === "completed" && input.transcript
         ? { steps: steps?.steps ?? [], transcript: input.transcript }
@@ -915,6 +919,7 @@ async function finalizeRunOnce(
         toolHistory,
         botId: input.botId,
         runId: input.runId,
+        ...(durationMs === null ? {} : { durationMs }),
         ...(input.outcome === "completed"
           ? { markUnread: input.markUnread }
           : { clientNonce: partialReplyClientNonce(input.runId) }),
@@ -933,7 +938,12 @@ async function finalizeRunOnce(
         botId: input.botId,
         type: "thread.message.created",
         runId: input.runId,
-        payload: { messageId: message.id, role: "bot", blocks: replyBlocks },
+        payload: {
+          messageId: message.id,
+          role: "bot",
+          blocks: replyBlocks,
+          ...(durationMs === null ? {} : { durationMs }),
+        },
       });
       firstResponse = response.firstResponse;
     }

@@ -1,21 +1,25 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import type { Prisma } from "../database/client.js";
 
+/** The run's wall clock, rounded; null when the run has no usable start or a negative span. */
+export function completedRunDuration(startedAt: Date | null, completedAt: Date): number | null {
+  if (!startedAt) return null;
+  const durationMs = completedAt.getTime() - startedAt.getTime();
+  return Number.isFinite(durationMs) && durationMs >= 0 ? Math.round(durationMs) : null;
+}
+
 /** Stamps one turn-level wall-clock duration on the final tool block. */
 export function completedRunBlocks(
   blocks: MessageBlock[],
   startedAt: Date | null,
   completedAt: Date,
 ): MessageBlock[] {
-  if (!startedAt) return blocks;
-  const durationMs = completedAt.getTime() - startedAt.getTime();
-  if (!Number.isFinite(durationMs) || durationMs < 0) return blocks;
+  const durationMs = completedRunDuration(startedAt, completedAt);
+  if (durationMs === null) return blocks;
   const index = blocks.findLastIndex((block) => block.kind === "steps");
   if (index < 0) return blocks;
   return blocks.map((block, blockIndex) =>
-    blockIndex === index && block.kind === "steps"
-      ? { ...block, durationMs: Math.round(durationMs) }
-      : block,
+    blockIndex === index && block.kind === "steps" ? { ...block, durationMs } : block,
   );
 }
 

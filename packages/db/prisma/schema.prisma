@@ -1721,6 +1721,8 @@ model Message {
   replyTo          Message?  @relation("MessageReplies", fields: [replyToMessageId], references: [id], onDelete: SetNull)
   replies          Message[] @relation("MessageReplies")
   runId            String?
+  /// Wall clock the bot's run worked, completedAt - startedAt; null on replies stored before it.
+  durationMs       Int?
   clientNonce      String?
   nativeCalendarSessionId String?
   nativeCalendarDeviceDigest String?

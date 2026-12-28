@@ -53,6 +53,36 @@ describe("thread message pages", () => {
     expect(byId.get("gone")).not.toHaveProperty("author");
   });
 
+  it("carries a reply's stored run wall clock and omits it on older replies", async () => {
+    const row = (id: string, seq: number, durationMs: number | null) => ({
+      id,
+      threadId: "thread-1",
+      seq,
+      role: "bot",
+      blocks: [{ kind: "text", text: id }],
+      botId: "bot-1",
+      authorUserId: null,
+      replyToMessageId: null,
+      replyQuote: null,
+      replyTo: null,
+      runId: null,
+      durationMs,
+      createdAt: new Date("2026-10-22T00:00:00.000Z"),
+    });
+    const prisma = {
+      message: {
+        findMany: vi.fn(async () => [row("timed", 2, 103_000), row("older", 1, null)]),
+      },
+      user: { findMany: vi.fn(async () => []) },
+    } as unknown as PrismaClient;
+
+    const page = await loadMessagePage(prisma, "thread-1", undefined, 4);
+
+    const byId = new Map(page.messages.map((message) => [message.id, message]));
+    expect(byId.get("timed")?.durationMs).toBe(103_000);
+    expect(byId.get("older")).not.toHaveProperty("durationMs");
+  });
+
   it("loads a page whose row holds no block list as a message without blocks", async () => {
     const row = (id: string, seq: number, blocks: unknown) => ({
       id,

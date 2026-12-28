@@ -16,7 +16,7 @@ import { commitBotUpdate } from "../bots/bot-update.js";
 import type { PrismaClient } from "../database/client.js";
 import { endTakeoverWaits } from "../runs/expire-stuck-run.js";
 import { CrossSpaceCommunicationBlockedError } from "../spaces/cross-space-communication.js";
-import { completedRunBlocks } from "./completed-reply.js";
+import { completedRunBlocks, completedRunDuration } from "./completed-reply.js";
 import { followThreadEvents } from "./event-stream.js";
 import { appendEvent, clearThread, finalizeRun, sendUserMessage } from "./events.js";
 import { partialReplyClientNonce, RunHistoryWriteError } from "./messages.js";
@@ -99,6 +99,16 @@ describe("finalizeRun", () => {
       ),
     ).toEqual([blocks[0], blocks[1], { ...blocks[2], durationMs: 103_000 }]);
     expect(completedRunBlocks(blocks, null, new Date())).toBe(blocks);
+  });
+
+  it("stamps the run's wall clock without a steps block and rejects an unusable span", () => {
+    const startedAt = new Date("2026-09-01T12:00:00.000Z");
+    const completedAt = new Date("2026-09-01T12:01:43.000Z");
+    expect(completedRunDuration(startedAt, completedAt)).toBe(103_000);
+    const textOnly = [{ kind: "text" as const, text: "No tools this time." }];
+    expect(completedRunBlocks(textOnly, startedAt, completedAt)).toBe(textOnly);
+    expect(completedRunDuration(null, completedAt)).toBeNull();
+    expect(completedRunDuration(completedAt, startedAt)).toBeNull();
   });
 
   it.each(["completed", "failed"] as const)(

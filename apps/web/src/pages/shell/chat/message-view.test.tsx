@@ -63,6 +63,7 @@ function renderView(
   blocks: ThreadMessage["blocks"],
   props: Partial<ComponentProps<typeof MessageView>> = {},
   panel = false,
+  durationMs?: number,
 ) {
   const message: ThreadMessage = {
     id: "message",
@@ -71,6 +72,7 @@ function renderView(
     role,
     createdAt: new Date().toISOString(),
     blocks,
+    ...(durationMs === undefined ? {} : { durationMs }),
   };
   const view = (
     <MessageView
@@ -535,4 +537,16 @@ it("shows a point capture only as the app icon in the point panel, without hover
   expect(container.textContent).toContain("mine.png");
   expect(container.querySelector('[aria-label="Files"]')).not.toBeNull();
   expect(actions()).toBeNull();
+});
+
+it("captions a finished bot reply with the run's wall clock and hides it without one", () => {
+  renderView("bot", [{ kind: "text", text: "Done." }], {}, false, 4_140_000);
+  const caption = container.querySelector<HTMLElement>('[data-testid="message-duration"]');
+  expect(caption?.textContent).toBe("1h 9m");
+  expect(container.querySelector('[data-testid="message-bot-bubble"]')?.textContent).toContain(
+    "1h 9m",
+  );
+
+  renderView("bot", [{ kind: "text", text: "Done." }]);
+  expect(container.querySelector('[data-testid="message-duration"]')).toBeNull();
 });

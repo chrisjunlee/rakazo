@@ -376,6 +376,8 @@ export interface CreateThreadMessageInput {
   replyQuote?: string;
   replyQuotes?: ReplyQuote[];
   runId?: string;
+  /** The run's wall clock, on the reply's own row so a reply without tool steps still has it. */
+  durationMs?: number;
   clientNonce?: string;
   nativeCalendarSessionId?: string;
   nativeCalendarDeviceDigest?: string;
@@ -442,6 +444,7 @@ export async function createThreadMessageInTransaction(
         replyQuote: input.replyQuote,
         ...(input.replyQuotes ? { replyQuotes: input.replyQuotes } : {}),
         runId: input.runId,
+        durationMs: input.durationMs,
         clientNonce: input.clientNonce,
         nativeCalendarSessionId: input.nativeCalendarSessionId,
         nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,

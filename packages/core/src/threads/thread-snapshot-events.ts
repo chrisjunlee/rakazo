@@ -455,6 +455,11 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       // An update can leave the call id out — the `end_call` marker does — so keep the one
       // the message already carries instead of dropping it out of its call.
       callId: typeof payload.callId === "string" ? payload.callId : known?.callId,
+      ...(typeof payload.durationMs === "number"
+        ? { durationMs: payload.durationMs }
+        : known?.durationMs === undefined
+          ? {}
+          : { durationMs: known.durationMs }),
       ...payloadAuthor(payload, known),
       ...replyMetadata(payload, known),
       createdAt: known?.createdAt ?? event.createdAt,

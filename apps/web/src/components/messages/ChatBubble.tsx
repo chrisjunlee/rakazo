@@ -1,3 +1,4 @@
+import { formatRunDuration } from "@rakazo/core";
 import { cn } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 
@@ -7,13 +8,17 @@ export function ChatBubble({
   className,
   quoteMessageId,
   otherAuthor,
+  durationMs,
 }: {
   speaker: "user" | "bot";
   children: ReactNode;
   className?: string;
   quoteMessageId?: string;
   otherAuthor?: boolean;
+  /** The run's wall clock, captioned faintly at the bubble's lower right once it finished. */
+  durationMs?: number;
 }) {
+  const duration = speaker === "bot" ? formatRunDuration(durationMs) : null;
   return (
     <div
       data-testid={speaker === "user" ? "message-user-bubble" : "message-bot-bubble"}
@@ -31,6 +36,14 @@ export function ChatBubble({
       )}
     >
       {children}
+      {duration ? (
+        <div
+          data-testid="message-duration"
+          className="mt-1 text-end text-label leading-4 text-muted-foreground/70"
+        >
+          {duration}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -801,6 +801,10 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   const speakerColor =
     message.role === "bot" ? speakerColorFor(bots, members, message.botId) : undefined;
   const firstContent = segments.findIndex((segment) => segment.kind === "content");
+  const lastContent = segments.findLastIndex((segment) => segment.kind === "content");
+  // The run's wall clock captions the reply's last bubble, once it is no longer streaming.
+  const bubbleDurationMs =
+    message.role === "bot" && !message.id.startsWith("progress:") ? message.durationMs : undefined;
   const choiceBlocks = message.blocks.filter(
     (block): block is Extract<MessageBlock, { kind: "choice" }> => block.kind === "choice",
   );
@@ -818,6 +822,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
           key={`${message.id}-content-${index}`}
           quoteLines={index === firstContent ? quoteLines : undefined}
           message={{ ...message, blocks: segment.blocks }}
+          durationMs={index === lastContent ? bubbleDurationMs : undefined}
           outgoing={outgoing}
           speaker={showSpeaker && index === firstContent ? speaker : undefined}
           speakerColor={showSpeaker && index === firstContent ? speakerColor : undefined}

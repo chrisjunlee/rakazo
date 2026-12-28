@@ -57,6 +57,8 @@ export const ThreadMessageSchema = z.object({
   runId: Id.optional(),
   /** Set when the message was sent from a live voice call; groups one call's transcript. */
   callId: z.string().optional(),
+  /** How long the run worked, completedAt - startedAt; older bot replies leave it out. */
+  durationMs: z.number().int().nonnegative().optional(),
   createdAt: z.string(),
 });
 export type ThreadMessage = z.infer<typeof ThreadMessageSchema>;
