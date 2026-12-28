@@ -9,6 +9,17 @@ on:
       runner:
         type: string
         required: true
+      allow_self_heal:
+        type: boolean
+        required: false
+        default: false
+    outputs:
+      checks_failed:
+        description: "true when static checks or unit tests soft-failed for inline self-healing"
+        value: ${{ jobs.checks.outputs.failed }}
+      postgres_failed:
+        description: "true when Postgres integration journeys soft-failed for inline self-healing"
+        value: ${{ jobs.test-integration.outputs.failed }}
 
 permissions:
   contents: read
@@ -104,6 +115,9 @@ jobs:
     name: Lint and typecheck
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 25
+    env:
+      ALLOW_SELF_HEAL: ${{ inputs.allow_self_heal }}
+      CI_FAILURE_DIR: ${{ runner.temp }}/ci-failures
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -155,7 +169,7 @@ jobs:
           DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
       - name: Typecheck
         if: steps.areas.outputs.all_packages != 'false'
-        run: pnpm check
+        run: bash .github/scripts/run-soft-check.sh typecheck pnpm check
       - name: Typecheck affected packages
         if: steps.areas.outputs.all_packages == 'false'
         run: pnpm check --affected
@@ -169,39 +183,56 @@ jobs:
           key: turbo-check-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
       - name: Host operations safety tests
         if: steps.areas.outputs.all_packages != 'false'
-        run: python3 infra/compose/host-safeguards.test.py
+        run: bash .github/scripts/run-soft-check.sh host-safeguards python3 infra/compose/host-safeguards.test.py
       - name: Preview startup tests
         if: steps.areas.outputs.all_packages != 'false'
-        run: python3 infra/preview/start.test.py
+        run: bash .github/scripts/run-soft-check.sh preview-start python3 infra/preview/start.test.py
       - name: Codex subscription auth safety tests
         if: steps.areas.outputs.all_packages != 'false'
-        run: python3 .github/scripts/codex-subscription-auth.test.py && python3 .github/scripts/codex-credential-proxy.test.py
+        run: bash .github/scripts/run-soft-check.sh codex-auth bash -lc 'python3 .github/scripts/codex-subscription-auth.test.py && python3 .github/scripts/codex-credential-proxy.test.py'
       - name: Dependency update patch safety tests
         if: steps.areas.outputs.all_packages != 'false'
-        run: python3 .github/scripts/dependency-update-patch.test.py
+        run: bash .github/scripts/run-soft-check.sh dependency-update-patch python3 .github/scripts/dependency-update-patch.test.py
       - name: Issue triage labeling tests
         if: steps.areas.outputs.all_packages != 'false'
-        run: python3 .github/scripts/apply-issue-triage.test.py
+        run: bash .github/scripts/run-soft-check.sh issue-triage python3 .github/scripts/apply-issue-triage.test.py
       - name: PR screenshot section tests
         if: steps.areas.outputs.all_packages != 'false'
-        run: python3 .github/scripts/pr-screenshots.test.py
+        run: bash .github/scripts/run-soft-check.sh pr-screenshots python3 .github/scripts/pr-screenshots.test.py
       - name: PR preview cleanup tests
         if: steps.areas.outputs.all_packages != 'false'
-        run: python3 infra/preview/reclaim-capacity.test.py
+        run: bash .github/scripts/run-soft-check.sh preview-cleanup python3 infra/preview/reclaim-capacity.test.py
       - name: Changed-area classification tests
         if: steps.areas.outputs.all_packages != 'false'
-        run: python3 .github/scripts/changed-areas.test.py
+        run: bash .github/scripts/run-soft-check.sh changed-areas python3 .github/scripts/changed-areas.test.py
       - name: Mobile OTA base selection tests
         if: steps.areas.outputs.all_packages != 'false'
-        run: python3 .github/scripts/ota-base.test.py
+        run: bash .github/scripts/run-soft-check.sh ota-base python3 .github/scripts/ota-base.test.py
       - name: Desktop Point and Ask Linux helper tests
         if: steps.areas.outputs.all_packages != 'false'
-        run: python3 apps/desktop/native/point/point-linux.test.py
+        run: bash .github/scripts/run-soft-check.sh point-linux python3 apps/desktop/native/point/point-linux.test.py
       - name: App Store review submission tests
         if: steps.areas.outputs.all_packages != 'false'
-        run: node --test .github/scripts/app-store-review.test.mjs
+        run: bash .github/scripts/run-soft-check.sh app-store-review node --test .github/scripts/app-store-review.test.mjs
       - name: Script tests
-        run: node --test scripts/lazy-vendors.test.mjs scripts/checks/*.test.mjs scripts/release/*.test.mjs scripts/exploratory-qa/*.test.mjs
+        run: bash .github/scripts/run-soft-check.sh script-tests node --test scripts/lazy-vendors.test.mjs scripts/checks/*.test.mjs scripts/release/*.test.mjs scripts/exploratory-qa/*.test.mjs .github/scripts/deepseek-autofix.test.mjs .github/scripts/run-soft-check.test.mjs
+      - name: Check soft failures
+        id: soft_failures
+        if: inputs.allow_self_heal
+        run: |
+          if compgen -G "$CI_FAILURE_DIR/*.failed" >/dev/null; then
+            echo "has_failures=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_failures=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload static-checks failure logs
+        if: inputs.allow_self_heal && steps.soft_failures.outputs.has_failures == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ci-failure-checks-static
+          path: ${{ runner.temp }}/ci-failures
+          retention-days: 1
+          if-no-files-found: ignore
 
   # Four runners finish the unit suite before the Web E2E shards, which set the pull request's
   # finish time; more runners only add per-job setup and queue for the account's runner limit. A
@@ -215,6 +246,9 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     timeout-minutes: 20
+    env:
+      ALLOW_SELF_HEAL: ${{ inputs.allow_self_heal }}
+      CI_FAILURE_DIR: ${{ runner.temp }}/ci-failures
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -240,11 +274,31 @@ jobs:
       - name: Unit tests
         if: steps.unit.outputs.run == 'true' && steps.areas.outputs.all_packages != 'false'
         env:
-          PROJECTS: --project isolated --project shared
           WHOLE: ${{ steps.unit.outputs.whole }}
           SHARD: ${{ matrix.shard }}
         run: |
-          if [[ "$WHOLE" == true ]]; then pnpm run test $PROJECTS; else pnpm run test $PROJECTS --shard="$SHARD/4"; fi
+          if [[ "$WHOLE" == true ]]; then
+            bash .github/scripts/run-soft-check.sh "unit-shard-${SHARD}" pnpm run test --project isolated --project shared
+          else
+            bash .github/scripts/run-soft-check.sh "unit-shard-${SHARD}" pnpm run test --project isolated --project shared --shard="${SHARD}/4"
+          fi
+      - name: Check soft failures
+        id: soft_failures
+        if: inputs.allow_self_heal && steps.unit.outputs.run == 'true' && steps.areas.outputs.all_packages != 'false'
+        run: |
+          if compgen -G "$CI_FAILURE_DIR/*.failed" >/dev/null; then
+            echo "has_failures=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_failures=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload unit-shard failure logs
+        if: inputs.allow_self_heal && steps.soft_failures.outputs.has_failures == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ci-failure-checks-unit-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/ci-failures
+          retention-days: 1
+          if-no-files-found: ignore
       - name: Unit tests for affected packages
         if: steps.unit.outputs.run == 'true' && steps.areas.outputs.all_packages == 'false'
         env:
@@ -278,6 +332,9 @@ jobs:
     name: Unit tests (processes)
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 20
+    env:
+      ALLOW_SELF_HEAL: ${{ inputs.allow_self_heal }}
+      CI_FAILURE_DIR: ${{ runner.temp }}/ci-failures
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -306,7 +363,24 @@ jobs:
           sudo install -m 755 "$RUNNER_TEMP/age/age" "$RUNNER_TEMP/age/age-keygen" /usr/local/bin/
       - name: Unit tests that start processes
         if: steps.unit.outputs.run == 'true' && steps.areas.outputs.all_packages != 'false'
-        run: pnpm exec vitest run --project processes
+        run: bash .github/scripts/run-soft-check.sh unit-processes pnpm exec vitest run --project processes
+      - name: Check soft failures
+        id: soft_failures
+        if: inputs.allow_self_heal && steps.unit.outputs.run == 'true' && steps.areas.outputs.all_packages != 'false'
+        run: |
+          if compgen -G "$CI_FAILURE_DIR/*.failed" >/dev/null; then
+            echo "has_failures=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_failures=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload unit-processes failure logs
+        if: inputs.allow_self_heal && steps.soft_failures.outputs.has_failures == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ci-failure-checks-unit-processes
+          path: ${{ runner.temp }}/ci-failures
+          retention-days: 1
+          if-no-files-found: ignore
       - name: Unit tests that start processes, for affected packages
         if: steps.unit.outputs.run == 'true' && steps.areas.outputs.all_packages == 'false'
         env:
@@ -324,11 +398,31 @@ jobs:
     needs: [static-checks, unit-tests-shard, unit-tests-processes]
     if: always()
     runs-on: ${{ inputs.runner }}
+    outputs:
+      failed: ${{ steps.verdict.outputs.failed }}
     steps:
-      - run: >-
+      - name: Require upstream jobs not to hard-fail
+        run: >-
           test "${{ needs.static-checks.result }}" = success &&
           test "${{ needs.unit-tests-shard.result }}" = success &&
           test "${{ needs.unit-tests-processes.result }}" = success
+      - name: Collect soft-failure artifacts
+        if: inputs.allow_self_heal
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: ci-failure-checks-*
+          path: ${{ runner.temp }}/ci-failures-checks
+          merge-multiple: true
+      - name: Record checks verdict
+        id: verdict
+        run: |
+          if [[ "${{ inputs.allow_self_heal }}" == "true" ]] && compgen -G "${{ runner.temp }}/ci-failures-checks/*.failed" >/dev/null; then
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+            echo "Soft failures detected in checks; deferring to inline auto-heal:"
+            ls -1 "${{ runner.temp }}/ci-failures-checks"/*.failed
+          else
+            echo "failed=false" >> "$GITHUB_OUTPUT"
+          fi
 
   # Main runs Postgres journeys before deployment.
   test-integration-shard:
@@ -340,6 +434,9 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     timeout-minutes: 15
+    env:
+      ALLOW_SELF_HEAL: ${{ inputs.allow_self_heal }}
+      CI_FAILURE_DIR: ${{ runner.temp }}/ci-failures
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -349,7 +446,25 @@ jobs:
       - uses: ./.github/actions/setup-workspace
       - name: Wait for Postgres
         run: bash .github/actions/start-postgres/wait.sh
-      - run: pnpm test:integration --shard=${{ matrix.shard }}/4
+      - name: Run Postgres journeys
+        run: bash .github/scripts/run-soft-check.sh "postgres-shard-${{ matrix.shard }}" pnpm test:integration --shard=${{ matrix.shard }}/4
+      - name: Check soft failures
+        id: soft_failures
+        if: inputs.allow_self_heal
+        run: |
+          if compgen -G "$CI_FAILURE_DIR/*.failed" >/dev/null; then
+            echo "has_failures=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_failures=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload Postgres failure logs
+        if: inputs.allow_self_heal && steps.soft_failures.outputs.has_failures == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ci-failure-postgres-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/ci-failures
+          retention-days: 1
+          if-no-files-found: ignore
 
   # The required check and the deploy gate, under one stable name.
   test-integration:
@@ -358,14 +473,34 @@ jobs:
     if: always()
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
+    outputs:
+      failed: ${{ steps.verdict.outputs.failed }}
     env:
       # Main already ran the full suite. On a PR, fail open to running the focused
       # suite if classifying the diff failed.
       CHECK_COMPUTER: ${{ github.event_name == 'pull_request' && needs.changes.outputs.computer_lifecycle != 'false' }}
     steps:
-      - run: >-
+      - name: Require upstream shards not to hard-fail
+        run: >-
           test "${{ needs.test-integration-shard.result }}" = success ||
           test "${{ github.event_name }}/${{ needs.test-integration-shard.result }}" = pull_request/skipped
+      - name: Collect Postgres soft-failure artifacts
+        if: inputs.allow_self_heal
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: ci-failure-postgres-*
+          path: ${{ runner.temp }}/ci-failures-postgres
+          merge-multiple: true
+      - name: Record Postgres verdict
+        id: verdict
+        run: |
+          if [[ "${{ inputs.allow_self_heal }}" == "true" ]] && compgen -G "${{ runner.temp }}/ci-failures-postgres/*.failed" >/dev/null; then
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+            echo "Soft failures detected in Postgres journeys; deferring to inline auto-heal:"
+            ls -1 "${{ runner.temp }}/ci-failures-postgres"/*.failed
+          else
+            echo "failed=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         if: env.CHECK_COMPUTER == 'true'

@@ -7,7 +7,9 @@ import {
   buildAssistantTurnMessage,
   checkBlastRadius,
   countConsecutiveAutofixCommits,
+  extractIntegrationPathsFromLog,
   extractVitestPathsFromLog,
+  isIntegrationTestPath,
   isSensitivePath,
 } from "./deepseek-autofix.mjs";
 
@@ -80,21 +82,35 @@ test("buildAssistantTurnMessage preserves reasoning_content alongside tool_calls
   assert.equal(turn.tool_calls.length, 1);
 });
 
-test("extractVitestPathsFromLog finds existing vitest files and excludes scripts/checks", () => {
+test("extractVitestPathsFromLog and extractIntegrationPathsFromLog split unit vs postgres/product suites", () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "autofix-test-"));
   try {
     mkdirSync(path.join(dir, "apps/web/src"), { recursive: true });
+    mkdirSync(path.join(dir, "apps/api/src/cli/admin"), { recursive: true });
+    mkdirSync(path.join(dir, "packages/testkit/src/product"), { recursive: true });
     mkdirSync(path.join(dir, "scripts/checks"), { recursive: true });
     writeFileSync(path.join(dir, "apps/web/src/type-scale.test.ts"), "");
+    writeFileSync(path.join(dir, "apps/api/src/cli/admin/model-settings.postgres.test.ts"), "");
+    writeFileSync(path.join(dir, "packages/testkit/src/product/journeys.test.ts"), "");
     writeFileSync(path.join(dir, "scripts/checks/ratchets.test.mjs"), "");
 
     const log = [
       "FAIL apps/web/src/type-scale.test.ts > web type scale",
+      "FAIL apps/api/src/cli/admin/model-settings.postgres.test.ts > resets settings",
+      "FAIL packages/testkit/src/product/journeys.test.ts > smoke",
       "FAIL apps/web/src/missing.test.ts",
       "FAIL scripts/checks/ratchets.test.mjs",
     ].join("\n");
 
+    assert.equal(isIntegrationTestPath("apps/api/src/cli/admin/model-settings.postgres.test.ts"), true);
+    assert.equal(isIntegrationTestPath("packages/testkit/src/product/journeys.test.ts"), true);
+    assert.equal(isIntegrationTestPath("apps/web/src/type-scale.test.ts"), false);
+
     assert.deepEqual(extractVitestPathsFromLog(log, dir), ["apps/web/src/type-scale.test.ts"]);
+    assert.deepEqual(extractIntegrationPathsFromLog(log, dir), [
+      "apps/api/src/cli/admin/model-settings.postgres.test.ts",
+      "packages/testkit/src/product/journeys.test.ts",
+    ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

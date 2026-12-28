@@ -103,15 +103,42 @@ export function buildAssistantTurnMessage(msg) {
   return out;
 }
 
+export function isIntegrationTestPath(relPath) {
+  const norm = normalizeRepoPath(relPath);
+  return (
+    /\.postgres\.test\.[jt]sx?$/.test(norm) ||
+    /^packages\/testkit\/src\/product\/.+\.test\.[jt]sx?$/.test(norm)
+  );
+}
+
 export function extractVitestPathsFromLog(logText, repoRoot) {
   const matches = logText.match(/[A-Za-z0-9_./-]+\.test\.[jt]sx?/g) ?? [];
   const seen = new Set();
   for (const raw of matches) {
     const clean = normalizeRepoPath(raw);
-    if (clean.startsWith("scripts/checks/") || clean.endsWith(".mjs")) {
+    if (clean.startsWith("scripts/checks/") || clean.endsWith(".mjs") || isIntegrationTestPath(clean)) {
       continue;
     }
     if (seen.has(clean)) {
+      continue;
+    }
+    const abs = path.resolve(repoRoot, clean);
+    if (abs.startsWith(repoRoot + path.sep) && existsSync(abs)) {
+      seen.add(clean);
+      if (seen.size >= 10) {
+        break;
+      }
+    }
+  }
+  return [...seen];
+}
+
+export function extractIntegrationPathsFromLog(logText, repoRoot) {
+  const matches = logText.match(/[A-Za-z0-9_./-]+\.test\.[jt]sx?/g) ?? [];
+  const seen = new Set();
+  for (const raw of matches) {
+    const clean = normalizeRepoPath(raw);
+    if (!isIntegrationTestPath(clean) || seen.has(clean)) {
       continue;
     }
     const abs = path.resolve(repoRoot, clean);
@@ -348,7 +375,7 @@ function executeTool(repoRoot, name, args) {
         cwd: repoRoot,
         env: cleanEnv,
         encoding: "utf8",
-        timeout: 120_000,
+        timeout: 240_000,
         maxBuffer: 4 * 1024 * 1024,
       });
       const combined = `${res.stdout || ""}${res.stderr || ""}`;
@@ -404,6 +431,11 @@ async function runAgent({ repoRoot, logPath, runId, headSha, attempt }) {
       ? `...<truncated ${rawLog.length - MAX_LOG_CHARS} leading chars>...\n${rawLog.slice(-MAX_LOG_CHARS)}`
       : rawLog;
 
+  const hasLivePostgres = process.env.HAS_LIVE_POSTGRES === "true";
+  const postgresRule = hasLivePostgres
+    ? "- A live Postgres instance IS running (CI_POSTGRES_URL is set). Verify *.postgres.test.ts or packages/testkit/src/product/*.test.ts failures via `pnpm test:integration --spec=<repo-relative-path>`."
+    : "- No live Postgres or Docker service runs in this healer runner; if a failure requires a live database to verify, do not spend turns probing env vars — reply starting with 'ESCALATE: ' and explain why.";
+
   const tools = createTools();
   const messages = [
     {
@@ -416,7 +448,7 @@ async function runAgent({ repoRoot, logPath, runId, headSha, attempt }) {
         "- Never weaken, delete, or skip tests or repo checks to make CI pass.",
         "- Keep changes minimal (<= 8 files, <= 400 changed lines).",
         "- Never run git commit or git push.",
-        "- No live Postgres or Docker service runs in this healer runner; if a failure requires a live database to verify, do not spend turns probing env vars — reply starting with 'ESCALATE: ' and explain why.",
+        postgresRule,
         "- If the failure is unrecoverable, requires secrets/infrastructure/policy changes, or requires modifying protected paths, make NO edits and reply starting with 'ESCALATE: ' followed by the exact reason.",
       ].join("\n"),
     },
@@ -524,9 +556,24 @@ async function main() {
     return;
   }
 
+  const extractIntegrationIdx = args.indexOf("--extract-integration-tests");
+  if (extractIntegrationIdx !== -1) {
+    const logPath = args[extractIntegrationIdx + 1];
+    if (!logPath || !existsSync(logPath)) {
+      throw new Error("--extract-integration-tests requires an existing log file path");
+    }
+    const paths = extractIntegrationPathsFromLog(readFileSync(logPath, "utf8"), repoRoot);
+    for (const p of paths) {
+      console.log(p);
+    }
+    return;
+  }
+
   const logIdx = args.indexOf("--log");
   if (logIdx === -1 || !args[logIdx + 1]) {
-    throw new Error("Usage: deepseek-autofix.mjs --log <file> | --check-guards | --count-retries | --extract-tests <file>");
+    throw new Error(
+      "Usage: deepseek-autofix.mjs --log <file> | --check-guards | --count-retries | --extract-tests <file> | --extract-integration-tests <file>",
+    );
   }
   const runId = process.env.RUN_ID || "local";
   const headSha = process.env.HEAD_SHA || "HEAD";
