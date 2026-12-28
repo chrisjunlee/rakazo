@@ -358,18 +358,6 @@ async function dispatchTool(
       refusal("routine_items_unavailable", "Item tracking is unavailable in this run."),
     );
   }
-  if (Object.hasOwn(memoryTools, name) && !ctx.tools.offered.some((tool) => tool.name === name)) {
-    return refuse(
-      refusal("memory_tool_unavailable", "This memory tool is unavailable in this run."),
-    );
-  }
-  // Calls belong to the owner's own chat; a run not offered them never places or reads one.
-  if (
-    Object.hasOwn(phoneCallTools, name) &&
-    !ctx.tools.offered.some((tool) => tool.name === name)
-  ) {
-    return refuse(refusal("phone_calls_unavailable", `${name} is not available in this run.`));
-  }
   if (COMPUTER_TOOL_NAMES.has(name) && ctx.computer?.available === false) {
     return refuse(refusal("computer_unavailable", computerUnavailableToolReason(name)));
   }
@@ -405,7 +393,11 @@ async function dispatchTool(
   ) {
     return { sent: false, next: EMAIL_ADDRESS_SETUP };
   }
-  const refused = await prepareToolRequest(ctx, request);
+  const refused = await prepareToolRequest(
+    ctx,
+    request,
+    toolHandler(request.name) !== connectorTool,
+  );
   if (refused) return refuse(refused, request.name);
   if (await credentialProxySignUpHeld(ctx, request)) {
     request.heldForApproval = true;

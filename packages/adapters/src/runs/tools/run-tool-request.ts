@@ -1,11 +1,6 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
-import { BOT_INSTRUCTIONS_MAX_LENGTH, BotSecretAuth, OneTimeCodeTarget } from "@rakazo/contracts";
-import {
-  approvalCardExpires,
-  extractForcedSkillName,
-  redactSecrets,
-  textEditsGiven,
-} from "@rakazo/core";
+import { BotSecretAuth, OneTimeCodeTarget } from "@rakazo/contracts";
+import { approvalCardExpires, extractForcedSkillName, textEditsGiven } from "@rakazo/core";
 import { runLoginKind } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import type { TerminatingToolResult } from "../../approvals/approval-effect.js";
@@ -25,11 +20,7 @@ import {
 import { prepareAgentConnectionResponse } from "../../bots/agent-connections.js";
 import { childSettingsGiven, prepareChildBotUpdate } from "../../bots/child-bot-settings.js";
 import { listDefaultVoices } from "../../bots/own-bot-settings.js";
-import {
-  argumentGiven,
-  BOT_SETTING_ARGS,
-  dropUnchangedOwnBotArgs,
-} from "../../bots/update-bot-patch.js";
+import { argumentGiven } from "../../bots/update-bot-patch.js";
 import { validCloudAgentArgs } from "../../cloud-agents/cloud-agent-tools.js";
 import { externalLoginUseRefusal } from "../../credential-providers/external-login-use.js";
 import { resolvePhoneTarget } from "../../devices/tools/phone-app-usage.js";
@@ -68,12 +59,7 @@ import { assertConnectorToolArgs, CATALOG_EXECUTE } from "../../tools/lazy-tool-
 import { SCHEDULE_TOOL_NAMES } from "../../tools/schedule-tools.js";
 import { listAgentSkillRecords, SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
-import {
-  isRunTainted,
-  markReadOutsideContent,
-  neverAsks,
-  OWN_INSTRUCTIONS_BASELINE_UNKNOWN_ERROR,
-} from "../assembly/run-context.js";
+import { isRunTainted, markReadOutsideContent } from "../assembly/run-context.js";
 import {
   approvalReplayEffectToolName,
   CATALOG_APPROVAL_TOOL,
@@ -81,12 +67,12 @@ import {
 } from "../lifecycle/run-effects.js";
 import { fleetPrepareDeps } from "../turn/run-model.js";
 import { refusal } from "../turn/tool-refusal.js";
+import { prepareOwnBotUpdate } from "./run-tool-own-bot.js";
 import { dispatchToolName, FLEET_WRITE_TOOL_NAMES_SET } from "./run-tool-selection.js";
 import {
   prepareApprovalRuleSuggestion,
   SUGGEST_APPROVAL_RULE,
 } from "./run-tools-approval-rules.js";
-import { currentModelNames } from "./run-tools-fleet.js";
 import { holdSharedPageSave } from "./run-tools-pages.js";
 import { preparePlaceCall } from "./run-tools-phone-calls.js";
 import { scheduleCreateRefusal, scheduleUpdatePreview } from "./run-tools-tasks.js";
@@ -156,7 +142,7 @@ async function ownerDeviceRefusal(
 }
 
 /** A prepare-step refusal: a plain error, or a result that ends the turn on a repeat. */
-type PrepareRefusal = ToolError | TerminatingToolResult;
+export type PrepareRefusal = ToolError | TerminatingToolResult;
 
 /**
  * Resolve catalog and bound connector routes, and line the call up with the next approved
@@ -459,6 +445,7 @@ function archivesItself(
 export async function prepareToolRequest(
   ctx: RunContext,
   request: ToolRequest,
+  localTool = false,
 ): Promise<PrepareRefusal | undefined> {
   const { deps, run, bot } = ctx;
   const { name, executionId, nextApprovedTool } = request;
@@ -524,18 +511,6 @@ export async function prepareToolRequest(
     args = { ...input.data, phone: target.deviceId };
     request.effectRequest = args;
   }
-  // The card shows and the effect stores the events in their short form, so padding can't hide one.
-  if ((name === "schedule_create" || name === "schedule_update") && "on" in args) {
-    const events = canonicalToolEvents(args.on);
-    if ("error" in events) return refusal("schedule_events_invalid", events.error);
-    if (events.on) args = { ...args, on: events.on };
-  }
-  // Before the gate, so a routine that cannot be saved shows no approval card. An approved
-  // replay goes on to the handler, which checks again.
-  if (name === "schedule_create" && nextApprovedTool !== name) {
-    const refused = await scheduleCreateRefusal(ctx, args);
-    if (refused) return refusal("schedule_create_refused", refused.error);
-  }
   // A bot passing its own id is working on its own routines, which need no bot management. A
   // name may be shared, so it goes through the lookup below.
   if (reachesManagedRoutines(name, args) && String(args.bot_id ?? "").trim() === bot.id) {
@@ -548,6 +523,9 @@ export async function prepareToolRequest(
     (managedRoutines || (name === "update_bot" && argumentGiven(args.bot_id)))
   )
     return refusal("private_chat_other_bot", "A private chat reaches only this bot.");
+  const offeredLocalTool = localTool
+    ? ctx.tools.offered.find((tool) => tool.name === name)
+    : undefined;
   const fleetWrite =
     FLEET_WRITE_TOOL_NAMES_SET.has(name) ||
     name === "archive_bot" ||
@@ -571,6 +549,18 @@ export async function prepareToolRequest(
     const unattended = !ctx.source.ownerStartedRun && approvalCardExpires(run.trigger);
     if (!ctx.source.ownerStartedRun && !unattended)
       return refusal("run_not_owner_started", "Bot management tools need a run you started.");
+    if (localTool && !offeredLocalTool) {
+      return refusal("tool_unavailable", `${name} is not available in this run.`);
+    }
+    if (localTool && offeredLocalTool) {
+      const normalized = normalizeLocalToolArgs(name, offeredLocalTool.inputSchema, args);
+      if ("error" in normalized) return refusal("invalid_tool_arguments", normalized.error);
+      if (normalized.args !== args) {
+        args = normalized.args;
+        request.args = args;
+        request.effectRequest = args;
+      }
+    }
     // Text from a channel or webhook, or whatever started a run nobody is watching, may have asked
     // for it, so it goes through the approval mode, and an Always allow rule saved for calls the
     // owner asked for does not skip it.
@@ -601,6 +591,32 @@ export async function prepareToolRequest(
       const { bot_id: _id, bot_name: _name, ...rest } = args;
       args = target.id === bot.id ? rest : { ...rest, bot_id: target.id, bot_name: target.name };
     }
+  } else if (localTool) {
+    // Every local handler must be explicitly offered to this run by selectRunTools; a runtime
+    // emitting an unoffered local tool name cannot reach tool-specific lookups, approval cards,
+    // or handlers.
+    if (!offeredLocalTool) {
+      return refusal("tool_unavailable", `${name} is not available in this run.`);
+    }
+    const normalized = normalizeLocalToolArgs(name, offeredLocalTool.inputSchema, args);
+    if ("error" in normalized) return refusal("invalid_tool_arguments", normalized.error);
+    if (normalized.args !== args) {
+      args = normalized.args;
+      request.args = args;
+      request.effectRequest = args;
+    }
+  }
+  // The card shows and the effect stores the events in their short form, so padding can't hide one.
+  if ((name === "schedule_create" || name === "schedule_update") && "on" in args) {
+    const events = canonicalToolEvents(args.on);
+    if ("error" in events) return refusal("schedule_events_invalid", events.error);
+    if (events.on) args = { ...args, on: events.on };
+  }
+  // Before the gate, so a routine that cannot be saved shows no approval card. An approved
+  // replay goes on to the handler, which checks again.
+  if (name === "schedule_create" && nextApprovedTool !== name) {
+    const refused = await scheduleCreateRefusal(ctx, args);
+    if (refused) return refusal("schedule_create_refused", refused.error);
   }
   // Only a persisted approval may supply the before-values the save checks against.
   if (name === "schedule_update" && nextApprovedTool !== name) {
@@ -817,6 +833,73 @@ export async function prepareScheduleUpdateApproval(ctx: RunContext, request: To
   if (prepared.pinned) request.effectRequest = { ...request.args, expected: prepared.pinned };
 }
 
+function matchesJsonType(value: unknown, expected: string): boolean {
+  switch (expected) {
+    case "string":
+      return typeof value === "string";
+    case "number":
+    case "integer":
+      return typeof value === "number" && Number.isFinite(value);
+    case "boolean":
+      return typeof value === "boolean";
+    case "array":
+      return Array.isArray(value);
+    case "object":
+      return typeof value === "object" && value !== null && !Array.isArray(value);
+    case "null":
+      return value === null;
+    default:
+      return true;
+  }
+}
+
+function declaredTypes(schema: unknown): readonly string[] | undefined {
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) return undefined;
+  const raw = (schema as { type?: unknown }).type;
+  if (typeof raw === "string") return [raw];
+  if (Array.isArray(raw) && raw.every((entry): entry is string => typeof entry === "string")) {
+    return raw;
+  }
+  return undefined;
+}
+
+/**
+ * Normalize shell aliases and enforce declared JSON types for every present property of a local
+ * tool call once before preparation, gating, or execution.
+ */
+function normalizeLocalToolArgs(
+  name: string,
+  inputSchema: Record<string, unknown> | undefined,
+  args: Record<string, unknown>,
+): { args: Record<string, unknown> } | { error: string } {
+  let normalized = args;
+  if (
+    (name === "shell" || name === "user_computer_shell") &&
+    normalized.command === undefined &&
+    normalized.cmd !== undefined
+  ) {
+    const { cmd, ...rest } = normalized;
+    normalized = { ...rest, command: cmd };
+  }
+  const properties = inputSchema?.properties;
+  if (!properties || typeof properties !== "object" || Array.isArray(properties)) {
+    return { args: normalized };
+  }
+
+  for (const [key, propSchema] of Object.entries(properties as Record<string, unknown>)) {
+    const value = normalized[key];
+    if (value === undefined || value === null) continue;
+    const types = declaredTypes(propSchema);
+    if (!types?.length) continue;
+    if (!types.some((expected) => matchesJsonType(value, expected))) {
+      return {
+        error: `Invalid argument "${key}" for ${name}: expected ${types.join(" or ")}.`,
+      };
+    }
+  }
+  return { args: normalized };
+}
+
 /** What the model is told when a press could not be checked for a payment, so nothing was pressed. */
 function uncheckedPress(why: UncheckedPress): { error: string } {
   switch (why) {
@@ -841,160 +924,4 @@ function uncheckedPress(why: UncheckedPress): { error: string } {
         "The page couldn't be read, so nothing was pressed. Reload the page or take a screenshot and try once more; if it still can't be read, stop and tell the user.",
       );
   }
-}
-
-/**
- * Settings that change what this bot runs on, how it speaks or how it works; only the owner's chat
- * sets them, and Auto Review checks them after outside content.
- */
-const OWNER_SETTINGS = ["model", "thinkingLevel", "voice", "readAloud", ...BOT_SETTING_ARGS];
-
-/**
- * Everything a bot may change on itself. Credentials, access, approvals and turning tools back
- * on stay in Settings.
- */
-const OWN_FIELDS = new Set([
-  ...OWNER_SETTINGS,
-  "name",
-  "description",
-  "instructions",
-  "instructions_offset",
-  "instructionsOffset",
-  "color",
-  "artifact_id",
-  "use_attached_image",
-  "notifyOnFinish",
-  "dailyCheckIns",
-  "notify_on_finish",
-  "bot_id",
-]);
-
-/**
- * `update_bot` on this bot itself. Under Never ask instructions are written at once; otherwise
- * they go through approval like any other action, and runs someone else started cannot change
- * them, except a run nobody is watching, whose owner answers its card.
- */
-async function prepareOwnBotUpdate(
-  ctx: RunContext,
-  request: ToolRequest,
-): Promise<PrepareRefusal | undefined> {
-  const { run } = ctx;
-  const { executionId, nextApprovedTool } = request;
-  if (nextApprovedTool === "update_bot") {
-    // The approved replay runs the stored request.
-    request.heldForApproval = typeof request.args.previousInstructions === "string";
-    return undefined;
-  }
-  const { previousInstructions: _previous, reason: _reason, ...given } = request.args;
-  const current = await ctx.deps.prisma.bot.findUnique({
-    where: { id: run.botId },
-    select: {
-      name: true,
-      description: true,
-      instructions: true,
-      color: true,
-      notifyOnFinish: true,
-      dailyCheckIns: true,
-      modelProvider: true,
-      modelId: true,
-      thinkingLevel: true,
-      autoSpeak: true,
-      voiceId: true,
-      replyMode: true,
-      teamChatAmbientEnabled: true,
-      teamChatRules: true,
-      memoryScope: true,
-      disabledBuiltinTools: true,
-    },
-  });
-  const args = current
-    ? dropUnchangedOwnBotArgs(
-        given,
-        current,
-        argumentGiven(given.model) ? await currentModelNames(ctx, current) : [],
-        current.thinkingLevel ? undefined : run.thinkingLevel,
-      )
-    : given;
-  request.args = args;
-  // A paged read never writes: the handler answers with the settings and names every other field
-  // it left out, so the write checks below do not apply to those fields.
-  if (argumentGiven(args.instructions_offset ?? args.instructionsOffset)) return undefined;
-  const settingsOnly = Object.keys(args).filter(
-    (key) => !OWN_FIELDS.has(key) && argumentGiven(args[key]),
-  );
-  if (settingsOnly.length)
-    return refusal(
-      "owner_only_settings",
-      `Only the owner can change ${settingsOnly.join(", ")}, in Settings.`,
-    );
-  if (
-    typeof args.teamChatRules === "string" &&
-    redactSecrets(args.teamChatRules, ctx.secrets) !== args.teamChatRules
-  )
-    return refusal(
-      "team_chat_rules_contain_credentials",
-      "teamChatRules cannot contain credentials.",
-    );
-  // Shared memory widens what this bot reads, so only the owner grants it.
-  if (args.memoryScope === "shared")
-    return refusal("owner_only_settings", "Only the owner can share your memory, in Settings.");
-  const unguarded = await neverAsks(ctx);
-  // A run nobody is watching asks its owner on a card that expires unanswered.
-  const unattended = !ctx.source.ownerStartedRun && approvalCardExpires(run.trigger);
-  if (OWNER_SETTINGS.some((key) => argumentGiven(args[key]))) {
-    if (
-      isSubagentToolExecution(executionId) ||
-      (!unguarded && !ctx.source.ownerStartedRun && !unattended)
-    )
-      return refusal(
-        "owner_only_model_settings",
-        "Only the owner can change your settings, from their own chat.",
-      );
-    request.settingsChange = true;
-    if (unattended) {
-      request.heldForApproval = true;
-      request.ignoresAllowRules = true;
-    }
-  }
-  if (!argumentGiven(args.instructions)) return undefined;
-  if (isSubagentToolExecution(executionId))
-    return refusal("helper_instructions", "Helpers cannot set instructions.");
-  const instructions = String(args.instructions).trim();
-  if (instructions.length > BOT_INSTRUCTIONS_MAX_LENGTH)
-    return refusal(
-      "instructions_too_long",
-      `instructions must be at most ${BOT_INSTRUCTIONS_MAX_LENGTH} characters.`,
-    );
-  if (redactSecrets(instructions, ctx.secrets) !== instructions)
-    return refusal("instructions_contain_credentials", "Instructions cannot contain credentials.");
-  request.args = { ...args, instructions };
-  if (unguarded) return undefined;
-  // A run someone else started acts with their authority, and its card is theirs to answer. A new
-  // bot's first run sets the instructions its creator asked for, and the owner answers the card of
-  // a run nobody is watching.
-  if (run.trigger !== "created" && !ctx.source.ownerStartedRun && !unattended)
-    return refusal(
-      "instructions_run_not_owner_started",
-      "Instruction changes are blocked for runs someone else started.",
-    );
-  if (Object.keys(args).some((key) => key !== "instructions"))
-    return refusal(
-      "instructions_need_own_call",
-      "Change your instructions in their own update_bot call.",
-    );
-  // An older checkpoint predates the baseline; this attempt must not guess.
-  if (ctx.state.ownInstructionsBaseline === undefined)
-    return refusal("instructions_baseline_unknown", OWN_INSTRUCTIONS_BASELINE_UNKNOWN_ERROR);
-  request.args = {
-    instructions,
-    reason: "Set in chat",
-    // The text the model worked from, not a fresh read: a change that landed since the
-    // attempt started conflicts at approval instead of being overwritten.
-    previousInstructions: ctx.state.ownInstructionsBaseline,
-    // Provenance the approved replay checks; requests stored before the baseline lack it.
-    previousInstructionsFromBaseline: true,
-  };
-  request.heldForApproval = true;
-  if (unattended) request.ignoresAllowRules = true;
-  return undefined;
 }
