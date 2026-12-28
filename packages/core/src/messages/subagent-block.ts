@@ -40,6 +40,16 @@ export function subagentBlockFromPayload(
   const finishedAt =
     typeof payload.finishedAt === "string" && payload.finishedAt ? payload.finishedAt : undefined;
   const durationMs = nonNegativeInt(payload.durationMs);
+  const batchId =
+    typeof payload.batchId === "string" && payload.batchId ? payload.batchId : undefined;
+  const waitMode =
+    payload.waitMode === "all" || payload.waitMode === "any" || payload.waitMode === "each"
+      ? payload.waitMode
+      : undefined;
+  const template =
+    typeof payload.template === "string" && payload.template ? payload.template : undefined;
+  const readOnly = typeof payload.readOnly === "boolean" ? payload.readOnly : undefined;
+  const maxToolCalls = nonNegativeInt(payload.maxToolCalls);
   const usage = subagentUsageFromPayload(payload.usage);
   return preserveIdentitySource(
     payload,
@@ -56,6 +66,11 @@ export function subagentBlockFromPayload(
       ...(startedAt ? { startedAt } : {}),
       ...(finishedAt ? { finishedAt } : {}),
       ...(durationMs !== undefined ? { durationMs } : {}),
+      ...(batchId ? { batchId } : {}),
+      ...(waitMode ? { waitMode } : {}),
+      ...(template ? { template } : {}),
+      ...(readOnly !== undefined ? { readOnly } : {}),
+      ...(maxToolCalls !== undefined && maxToolCalls > 0 ? { maxToolCalls } : {}),
       ...(usage ? { usage } : {}),
     },
     ["name"],

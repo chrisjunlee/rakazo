@@ -11,6 +11,7 @@ import {
   loadRunTurnCheckpoint,
   recordUsage,
   saveRunTurnCheckpoint,
+  storedMessageBlocks,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
@@ -216,6 +217,16 @@ function modelTurnRequest(
   const turnData = currentTurnDataInPrompt
     ? currentTurnDataPrompt(redactedMemoryContext, redactedScratchpadContext, redactedTicketContext)
     : undefined;
+  const helperCard =
+    run.trigger === BACKGROUND_HELPER_TRIGGER && sourceMessage
+      ? storedMessageBlocks(sourceMessage).find((block) => block.kind === "subagent")
+      : undefined;
+  const helperLimits =
+    run.trigger === BACKGROUND_HELPER_TRIGGER
+      ? helperCard?.maxToolCalls
+        ? { ...HELPER_RUN_LIMITS, wrapUpAfterToolCalls: helperCard.maxToolCalls }
+        : HELPER_RUN_LIMITS
+      : undefined;
   return {
     botId: bot.id,
     verbatimMcpServers,
@@ -250,7 +261,7 @@ function modelTurnRequest(
     // Keep an explicit executor override, but let the runtime select
     // cache-aware context for connections declaring a cache window.
     contextStrategy: deps.contextStrategy,
-    ...(run.trigger === BACKGROUND_HELPER_TRIGGER ? HELPER_RUN_LIMITS : {}),
+    ...(helperLimits ?? {}),
     recentRoutineHistory: turn.records.historyReach === "recent",
     instructions: userTurnInstructions({
       botInstructions: [

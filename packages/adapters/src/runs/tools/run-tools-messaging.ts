@@ -293,6 +293,13 @@ export const messagingTools: ToolHandlers = {
   },
   async run_subagent(ctx, call) {
     const { args } = call;
+    const waitMode =
+      args.wait_mode === "all" || args.wait_mode === "any" || args.wait_mode === "each"
+        ? args.wait_mode
+        : undefined;
+    if (args.wait_mode !== undefined && !waitMode) {
+      return call.finish({ error: "wait_mode must be 'all', 'any', or 'each'" });
+    }
     return call.finish(
       await startBackgroundHelper(ctx, {
         name:
@@ -308,6 +315,13 @@ export const messagingTools: ToolHandlers = {
           : {}),
         ...(typeof args.fallback_to_parent === "boolean"
           ? { fallbackToParent: args.fallback_to_parent }
+          : {}),
+        ...(typeof args.batch_id === "string" && args.batch_id.trim()
+          ? { batchId: args.batch_id.trim() }
+          : {}),
+        ...(waitMode ? { waitMode } : {}),
+        ...(typeof args.template === "string" && args.template.trim()
+          ? { template: args.template.trim() }
           : {}),
         executionId: call.executionId,
         effectKey: call.effectKey,
@@ -371,6 +385,14 @@ export const messagingTools: ToolHandlers = {
     const { args, effectKey } = call;
     const invalid = messageError(ctx, args.message);
     if (invalid) return call.finish({ error: invalid });
+    let waitSeconds = 0;
+    if (args.wait_seconds !== undefined && args.wait_seconds !== null) {
+      const parsedWait = Number(args.wait_seconds);
+      if (!Number.isFinite(parsedWait) || parsedWait < 0 || parsedWait > 60) {
+        return call.finish({ error: "wait_seconds must be a number between 0 and 60" });
+      }
+      waitSeconds = parsedWait;
+    }
     const stored = await prepareSentFiles(ctx, call, {
       botId: args.bot_id ? String(args.bot_id) : undefined,
       name: args.confirm_name ? String(args.confirm_name) : undefined,
@@ -397,6 +419,78 @@ export const messagingTools: ToolHandlers = {
       },
     );
     if (!sent.ok) return call.finish({ error: sent.error });
+    if (waitSeconds > 0 && sent.targetRunId) {
+      const deadline = Date.now() + waitSeconds * 1000;
+      while (Date.now() < deadline) {
+        if (ctx.context?.signal?.aborted) {
+          return call.finish({
+            ok: true,
+            botId: sent.botId,
+            name: sent.name,
+            waited: true,
+            timedOut: true,
+            note: sent.note,
+          });
+        }
+        const remaining = deadline - Date.now();
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, Math.min(500, Math.max(10, remaining)));
+          const onAbort = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          ctx.context?.signal?.addEventListener("abort", onAbort, { once: true });
+        });
+        const targetRun = await deps.prisma.run.findUnique({
+          where: { id: sent.targetRunId },
+          select: { status: true },
+        });
+        if (
+          targetRun &&
+          (targetRun.status === "completed" ||
+            targetRun.status === "failed" ||
+            targetRun.status === "cancelled")
+        ) {
+          const replyRows = await deps.prisma.message.findMany({
+            where: { threadId: sent.targetThreadId, runId: sent.targetRunId, role: "bot" },
+            orderBy: { seq: "desc" },
+            select: { id: true, blocks: true },
+          });
+          const reply = replyRows
+            .flatMap((row) =>
+              Array.isArray(row.blocks)
+                ? row.blocks.flatMap((block) =>
+                    block &&
+                    typeof block === "object" &&
+                    (block as { kind?: unknown }).kind === "text" &&
+                    typeof (block as { text?: unknown }).text === "string"
+                      ? [(block as { text: string }).text]
+                      : [],
+                  )
+                : [],
+            )
+            .join("\n")
+            .trim();
+          return call.finish({
+            ok: true,
+            botId: sent.botId,
+            name: sent.name,
+            waited: true,
+            status: targetRun.status,
+            ...(reply ? { reply } : {}),
+            note: sent.note,
+          });
+        }
+      }
+      return call.finish({
+        ok: true,
+        botId: sent.botId,
+        name: sent.name,
+        waited: true,
+        timedOut: true,
+        note: sent.note,
+      });
+    }
     return call.finish({
       ok: true,
       botId: sent.botId,

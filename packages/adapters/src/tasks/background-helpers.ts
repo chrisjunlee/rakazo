@@ -1,11 +1,12 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { canonicalPiProviderId, MCP_APP_MIME_TYPE } from "@rakazo/contracts";
+import { canonicalPiProviderId, MCP_APP_MIME_TYPE, ThinkingLevelSchema } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   HELPER_RESULT_TRIGGER,
   isApprovalAskBlock,
   isConversationalRun,
   MODEL_CONTEXT_TOO_SMALL_ERROR,
+  parseSkillMd,
   QUEUE_HOLDING_RUN_STATUSES,
   STOPPED_HELPER_RESULT,
 } from "@rakazo/core";
@@ -43,8 +44,10 @@ import {
 } from "../runtime/pi/pi-runtime-limits.js";
 import { resolveRuntimeModel } from "../runtime/pi/pi-runtime-models.js";
 import { helperResultText, maxParallelSubagents } from "../runtime/pi/tools/pi-runtime-subagent.js";
+import { skillReadFromTool } from "../tools/skill-tools.js";
 import {
   backgroundHelperLimitNote,
+  batchResultPrompt,
   HELPER_MODEL_DECLINED,
   helperPrompt,
   resultPrompt,
@@ -252,6 +255,9 @@ export async function startBackgroundHelper(
     modelId: string;
     includeAttachments?: boolean;
     fallbackToParent?: boolean;
+    batchId?: string;
+    waitMode?: "all" | "any" | "each";
+    template?: string;
     executionId: string;
     effectKey: string;
   },
@@ -262,22 +268,96 @@ export async function startBackgroundHelper(
       error: SUBAGENT_DELEGATION_UNAVAILABLE,
     };
   }
-  if (Boolean(input.modelProvider) !== Boolean(input.modelId)) {
+  if (
+    input.waitMode !== undefined &&
+    input.waitMode !== "all" &&
+    input.waitMode !== "any" &&
+    input.waitMode !== "each"
+  ) {
+    return { error: "wait_mode must be 'all', 'any', or 'each'" };
+  }
+  let templateName: string | undefined;
+  let templateProvider = "";
+  let templateModelId = "";
+  let templateThinkingLevel: string | undefined;
+  let templateReadOnly: boolean | undefined;
+  let templateMaxToolCalls: number | undefined;
+  let effectiveInstructions = input.instructions;
+  if (input.template?.trim()) {
+    const requested = input.template.trim();
+    const skill = await skillReadFromTool(
+      deps.prisma,
+      { spaceId: run.spaceId, userId: run.userId },
+      { name: requested },
+    );
+    if (typeof skill.error === "string") {
+      return { error: `Subagent template "${requested}" not found.` };
+    }
+    if (typeof skill.content !== "string") {
+      return { error: `Subagent template "${requested}" has no SKILL.md content.` };
+    }
+    const parsed = parseSkillMd(skill.content);
+    if ("error" in parsed) {
+      return { error: `Subagent template "${requested}" is invalid: ${parsed.error}` };
+    }
+    if (parsed.frontmatter.subagent_template !== true) {
+      return {
+        error: `Skill "${requested}" is not a subagent template (missing subagent_template: true in frontmatter).`,
+      };
+    }
+    templateName = parsed.name;
+    if (typeof parsed.frontmatter.model_provider === "string") {
+      templateProvider = parsed.frontmatter.model_provider.trim();
+    }
+    if (typeof parsed.frontmatter.model_id === "string") {
+      templateModelId = parsed.frontmatter.model_id.trim();
+    }
+    if (typeof parsed.frontmatter.thinking_level === "string") {
+      const checked = ThinkingLevelSchema.safeParse(parsed.frontmatter.thinking_level.trim());
+      if (checked.success) templateThinkingLevel = checked.data;
+    }
+    if (typeof parsed.frontmatter.read_only === "boolean") {
+      templateReadOnly = parsed.frontmatter.read_only;
+    }
+    if (
+      typeof parsed.frontmatter.max_tool_calls === "number" &&
+      Number.isFinite(parsed.frontmatter.max_tool_calls)
+    ) {
+      templateMaxToolCalls = Math.min(120, Math.max(1, Math.round(parsed.frontmatter.max_tool_calls)));
+    }
+    const parts = [parsed.body.trim()];
+    if (templateReadOnly) {
+      parts.push(
+        "Read-only subagent: inspect, search, and analyze only. Do not modify files, send messages, or make state changes.",
+      );
+    }
+    if (input.instructions.trim()) parts.push(input.instructions.trim());
+    effectiveInstructions = parts.filter(Boolean).join("\n\n");
+  }
+  const requestedProvider = input.modelProvider || (input.modelId ? "" : templateProvider);
+  const requestedModelId = input.modelId || (input.modelProvider ? "" : templateModelId);
+  if (Boolean(requestedProvider) !== Boolean(requestedModelId)) {
     return { error: "model_provider and model_id must both be set" };
   }
-  const explicitPin = Boolean(input.modelProvider && input.modelId);
+  const explicitPin = Boolean(requestedProvider && requestedModelId);
   const parentProvider = (run.modelPinned ? run.modelProvider : "") ?? "";
   const parentModelId = (run.modelPinned ? run.modelId : "") ?? "";
   // An inherited parent pin is already stored and is not checked again.
-  let modelProvider = input.modelProvider || parentProvider;
-  let modelId = input.modelId || parentModelId;
+  let modelProvider = requestedProvider || parentProvider;
+  let modelId = requestedModelId || parentModelId;
   if (explicitPin) {
-    const resolved = await resolveHelperModelPin(ctx, input.modelProvider, input.modelId);
+    const resolved = await resolveHelperModelPin(ctx, requestedProvider, requestedModelId);
     if ("error" in resolved) return resolved;
     modelProvider = resolved.provider;
     modelId = resolved.model;
   }
-  const promptText = helperPrompt(input);
+  const promptText = helperPrompt({
+    name: input.name,
+    task: input.task,
+    instructions: effectiveInstructions,
+  });
+  const batchId = input.batchId?.trim() || `run:${runId}`;
+  const waitMode = input.waitMode ?? "all";
   const includeAttachments = input.includeAttachments !== false;
   let fellBackFrom: { provider: string; id: string } | undefined;
   const canFallbackToParent = () =>
@@ -413,6 +493,11 @@ export async function startBackgroundHelper(
         task: input.task,
         status: "running",
         startedAt: new Date().toISOString(),
+        batchId,
+        waitMode,
+        ...(templateName ? { template: templateName } : {}),
+        ...(templateReadOnly !== undefined ? { readOnly: templateReadOnly } : {}),
+        ...(templateMaxToolCalls !== undefined ? { maxToolCalls: templateMaxToolCalls } : {}),
         ...(modelProvider && modelId ? { modelProvider, modelId } : {}),
       };
       const message = await createThreadMessageInTransaction(tx, {
@@ -464,6 +549,7 @@ export async function startBackgroundHelper(
           delegatedFromRunId: runId,
           clientNonce,
           ...(modelProvider && modelId ? { modelProvider, modelId, modelPinned: true } : {}),
+          ...(templateThinkingLevel ? { thinkingLevel: templateThinkingLevel } : {}),
         },
         select: { id: true },
       });
@@ -691,40 +777,6 @@ export async function returnHelperOutcome(
       }),
     ]);
     if (!member || !bot) return settle();
-    const task = await tx.task.create({
-      data: {
-        spaceId: run.spaceId,
-        botId: run.botId,
-        threadId: card.threadId,
-        userId: run.userId,
-        prompt: resultPrompt(helper.name, outcome.status, result),
-        status: "queued",
-      },
-    });
-    const wake = await tx.run.create({
-      data: {
-        spaceId: run.spaceId,
-        botId: run.botId,
-        threadId: card.threadId,
-        taskId: task.id,
-        userId: run.userId,
-        status: "queued",
-        trigger: HELPER_RESULT_TRIGGER,
-        delegatedFromRunId: run.id,
-        clientNonce: `helper-result:${run.id}`,
-      },
-      select: { id: true },
-    });
-    // The last model turn may already have started when the user replied.
-    // Let this helper's result turn take any reply the helper missed.
-    await tx.steeringMessage.updateMany({
-      where: {
-        runId: run.id,
-        message: { threadId: card.threadId, replyToMessageId: card.id },
-        ...(outcome.status === "completed" ? { claimedAt: null } : {}),
-      },
-      data: { runId: wake.id, claimedAt: null },
-    });
     // Only the helper's own thread: whatever it already posted to this chat (an ask) is there.
     const replies = await tx.message.findMany({
       where: { runId: run.id, role: "bot", threadId: { not: card.threadId } },
@@ -745,6 +797,162 @@ export async function returnHelperOutcome(
       },
       output,
     );
+    let wakePrompt = resultPrompt(helper.name, outcome.status, result);
+    let wakeClientNonce = `helper-result:${run.id}`;
+    let shouldWake = true;
+    const waitMode = helper.waitMode ?? "each";
+    const batchId = helper.batchId;
+    if (batchId && waitMode !== "each") {
+      const currentMeta = await tx.run.findUnique({
+        where: { id: run.id },
+        select: { delegatedFromRunId: true },
+      });
+      const delegatedFromRunId = currentMeta?.delegatedFromRunId;
+      if (delegatedFromRunId) {
+        const siblingRuns = await tx.run.findMany({
+          where: {
+            spaceId: run.spaceId,
+            delegatedFromRunId,
+            trigger: BACKGROUND_HELPER_TRIGGER,
+          },
+          orderBy: { createdAt: "asc" },
+          select: { id: true, status: true, sourceMessageId: true, botOutcomeReturnedAt: true },
+        });
+        const siblingCardIds = siblingRuns
+          .map((row) => row.sourceMessageId)
+          .filter((id): id is string => Boolean(id));
+        const siblingCards = siblingCardIds.length
+          ? await tx.message.findMany({
+              where: { id: { in: siblingCardIds }, threadId: card.threadId },
+              select: { id: true, blocks: true },
+            })
+          : [];
+        const cardById = new Map(
+          siblingCards.map((row) => [
+            row.id,
+            storedMessageBlocks(row).find((block): block is HelperBlock => block.kind === "subagent"),
+          ]),
+        );
+        const batchSiblings = siblingRuns
+          .map((row) => ({
+            row,
+            block: row.sourceMessageId ? cardById.get(row.sourceMessageId) : undefined,
+          }))
+          .filter((entry) => entry.block && entry.block.batchId === batchId);
+        if (batchSiblings.length >= 2) {
+          if (waitMode === "any") {
+            wakeClientNonce = `helper-batch-any:${delegatedFromRunId}:${batchId}`;
+            const existingWake = await tx.run.findFirst({
+              where: { spaceId: run.spaceId, clientNonce: wakeClientNonce },
+              select: { id: true },
+            });
+            if (existingWake) {
+              shouldWake = false;
+            } else {
+              wakePrompt = batchResultPrompt(batchId, [
+                { name: helper.name, status: outcome.status, result },
+              ]);
+            }
+          } else {
+            const allSettled = batchSiblings.every(
+              ({ row }) =>
+                row.id === run.id ||
+                ((row.status === "completed" ||
+                  row.status === "failed" ||
+                  row.status === "cancelled") &&
+                  row.botOutcomeReturnedAt != null),
+            );
+            if (!allSettled) {
+              shouldWake = false;
+            } else {
+              wakeClientNonce = `helper-batch:${delegatedFromRunId}:${batchId}`;
+              const existingWake = await tx.run.findFirst({
+                where: { spaceId: run.spaceId, clientNonce: wakeClientNonce },
+                select: { id: true },
+              });
+              if (existingWake) {
+                shouldWake = false;
+              } else {
+                const items = batchSiblings.flatMap(({ row, block }) => {
+                  if (!block) return [];
+                  if (row.id === run.id) {
+                    return [{ name: helper.name, status: outcome.status, result }];
+                  }
+                  if (block.result === STOPPED_HELPER_RESULT) return [];
+                  return [
+                    {
+                      name: block.name,
+                      status:
+                        block.status === "failed" ? ("failed" as const) : ("completed" as const),
+                      result: block.result ?? "done.",
+                    },
+                  ];
+                });
+                wakePrompt = batchResultPrompt(batchId, items);
+              }
+            }
+          }
+        }
+      }
+    }
+    if (!shouldWake) {
+      let filesMessageId: string | undefined;
+      if (attachments.length) {
+        const attached = await createThreadMessageInTransaction(tx, {
+          threadId: card.threadId,
+          botId: run.botId,
+          role: "bot",
+          blocks: attachments,
+        });
+        if (attachments.some((block) => block.kind === "file" || block.kind === "image"))
+          filesMessageId = attached.id;
+        await appendEventInTransaction(tx, {
+          spaceId: run.spaceId,
+          threadId: card.threadId,
+          botId: run.botId,
+          type: "thread.message.created",
+          payload: { messageId: attached.id, role: "bot", blocks: attachments },
+        });
+      }
+      return settle({
+        ...(activity.length ? { activity } : {}),
+        ...(filesMessageId ? { filesMessageId } : {}),
+      });
+    }
+    const task = await tx.task.create({
+      data: {
+        spaceId: run.spaceId,
+        botId: run.botId,
+        threadId: card.threadId,
+        userId: run.userId,
+        prompt: wakePrompt,
+        status: "queued",
+      },
+    });
+    const wake = await tx.run.create({
+      data: {
+        spaceId: run.spaceId,
+        botId: run.botId,
+        threadId: card.threadId,
+        taskId: task.id,
+        userId: run.userId,
+        status: "queued",
+        trigger: HELPER_RESULT_TRIGGER,
+        delegatedFromRunId: run.id,
+        clientNonce: wakeClientNonce,
+      },
+      select: { id: true },
+    });
+    // The last model turn may already have started when the user replied.
+    // Let this helper's result turn take any reply the helper missed.
+    await tx.steeringMessage.updateMany({
+      where: {
+        runId: run.id,
+        message: { threadId: card.threadId, replyToMessageId: card.id },
+        ...(outcome.status === "completed" ? { claimedAt: null } : {}),
+      },
+      data: { runId: wake.id, claimedAt: null },
+    });
     let filesMessageId: string | undefined;
     if (attachments.length) {
       const attached = await createThreadMessageInTransaction(tx, {
