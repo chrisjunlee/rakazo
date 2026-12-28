@@ -113,7 +113,7 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
         userId: id,
         botId: bot.id,
         threadId: thread.id,
-        prompt: "Enter the provided code on the fixture page.",
+        prompt: "Enter the provided code on https://fixture.test.",
         status: "running",
       },
     });
