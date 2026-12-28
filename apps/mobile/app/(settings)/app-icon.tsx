@@ -5,7 +5,7 @@ import { appIconLabel } from "@rakazo/i18n/app-icon";
 import { Image, ScrollView, StyleSheet, Text } from "react-native";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { Checkmark } from "../../components/ui/row-accessories";
-import { APP_ICON_IMAGES, appIconRead, setAppIcon } from "../../lib/appearance/app-icon";
+import { APP_ICON_IMAGES, appIconRead, chooseAppIcon } from "../../lib/appearance/app-icon";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
@@ -19,7 +19,7 @@ export default function AppIconSettings() {
   const { data } = useScreenQuery(appIconRead);
   const change = useSave({
     save: async (icon: AppIcon) => {
-      await setAppIcon(icon);
+      await chooseAppIcon(icon);
       queryClient.setQueryData(appIconRead.queryKey, { supported: true, icon });
     },
     stale: [appIconRead.queryKey],

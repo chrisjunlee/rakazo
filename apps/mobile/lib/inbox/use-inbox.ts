@@ -18,6 +18,7 @@ import type {
 import { currentSessionGeneration } from "../api/session";
 import type { LoadFailureKind } from "../api/user-error";
 import { errorText, loadFailureKind } from "../api/user-error";
+import { applyDeploymentAppIcon } from "../appearance/app-icon-device";
 import { offerPasskeyOnce } from "../auth/passkey";
 import { isPaywallShown } from "../billing/billing";
 import { offerSelfHostedSupportOnce } from "../billing/self-hosted-support";
@@ -132,6 +133,7 @@ export function useInbox(
       setSpaces((current) => retainInboxValue(current, navigation.spaces));
       setMe((current) => retainInboxValue(current, nextMe));
       rememberAlertSounds(alertSoundsFromPreferences(nextMe.chatPreferences));
+      void bestEffort("apply the deployment app icon", applyDeploymentAppIcon(apiBase));
       // Seed shared React Query caches so opening chats or settings avoids redundant fetches.
       queryClient.setQueryData(rpcQuery("me").queryKey, nextMe);
       queryClient.setQueryData(accountRpcQuery("me").queryKey, nextMe);
