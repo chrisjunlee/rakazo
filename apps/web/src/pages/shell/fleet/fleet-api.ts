@@ -62,6 +62,8 @@ export type FleetInboxItem = {
   risk: FleetInboxRisk;
   createdAt: string;
   actionHint?: string;
+  isApproval?: boolean;
+  isSecret?: boolean;
 };
 
 type FleetResolveRequestItem = {
@@ -305,6 +307,7 @@ export async function fetchFleetInbox(signal?: AbortSignal): Promise<FleetInboxI
     const kind = normalizeInboxKind(asString(item.kind || item.type));
     const botId = asString(item.botId);
     if (!botId && kind !== "vpn_switch") continue;
+    const metadata = asRecord(item.metadata);
     items.push({
       id,
       kind,
@@ -322,6 +325,8 @@ export async function fetchFleetInbox(signal?: AbortSignal): Promise<FleetInboxI
       risk: normalizeRisk(asString(item.risk || item.riskLevel, "medium")),
       createdAt: asString(item.createdAt, new Date().toISOString()),
       actionHint: asString(item.actionHint) || undefined,
+      isApproval: typeof metadata?.isApproval === "boolean" ? metadata.isApproval : undefined,
+      isSecret: metadata?.isSecret === true ? true : undefined,
     });
   }
   return items;
@@ -345,7 +350,7 @@ function wireActionForResolve(
 
 export async function resolveFleetInboxItems(
   items: FleetResolveRequestItem[],
-): Promise<{ resolvedIds: string[]; failedIds: string[] }> {
+): Promise<{ resolvedIds: string[]; failedIds: string[]; failedErrors: string[] }> {
   const wireItems = items.map((item) => ({
     id: item.id,
     kind: wireKindForResolve(item.kind),
@@ -368,18 +373,25 @@ export async function resolveFleetInboxItems(
     throw new Error(text || `Failed to resolve inbox items (${response.status})`);
   }
   const payload = asRecord(await response.json().catch(() => ({})));
-  const failedFromWire = Array.isArray(payload?.failed)
+  const failedEntries = Array.isArray(payload?.failed)
     ? payload.failed
-        .map((entry) => asString(asRecord(entry)?.id))
-        .filter((id): id is string => Boolean(id))
-    : Array.isArray(payload?.failedIds)
-      ? payload.failedIds.filter((id): id is string => typeof id === "string")
-      : [];
+        .map((entry) => asRecord(entry))
+        .filter((entry): entry is Record<string, unknown> => entry !== null)
+    : [];
+  const failedFromWire =
+    failedEntries.length > 0
+      ? failedEntries.map((entry) => asString(entry.id)).filter((id): id is string => Boolean(id))
+      : Array.isArray(payload?.failedIds)
+        ? payload.failedIds.filter((id): id is string => typeof id === "string")
+        : [];
+  const failedErrors = failedEntries
+    .map((entry) => asString(entry.error))
+    .filter((message): message is string => Boolean(message));
   const failedSet = new Set(failedFromWire);
   const resolvedIds = Array.isArray(payload?.resolvedIds)
     ? payload.resolvedIds.filter((id): id is string => typeof id === "string")
     : items.map((item) => item.id).filter((id) => !failedSet.has(id));
-  return { resolvedIds, failedIds: failedFromWire };
+  return { resolvedIds, failedIds: failedFromWire, failedErrors };
 }
 
 export function formatUsd(amount: number): string {

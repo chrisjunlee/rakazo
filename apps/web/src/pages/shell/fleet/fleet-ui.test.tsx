@@ -448,6 +448,74 @@ describe("Fleet UI components", () => {
     expect(onJumpToChat).toHaveBeenCalledWith("bot-working", "space-2", "group-7", "msg-2");
   });
 
+  it("renders secret requests with Dismiss only and excludes them from Approve All Low-Risk", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ resolved: 1, failed: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const onItemsResolved = vi.fn();
+    const onRefresh = vi.fn().mockResolvedValue(undefined);
+    const secretItem: FleetInboxItem = {
+      id: "ask:msg-secret",
+      kind: "approval",
+      botId: "bot-secret",
+      botName: "SPAM KILLER",
+      spaceId: "space-1",
+      threadId: "thread-secret",
+      runId: "run-secret",
+      messageId: "msg-secret",
+      title: "Enter your login",
+      detail: "",
+      risk: "low",
+      createdAt: "2026-12-28T13:00:00.000Z",
+      isApproval: false,
+      isSecret: true,
+    };
+
+    await act(async () => {
+      root.render(
+        <ApprovalsInboxDrawer
+          open={true}
+          onOpenChange={vi.fn()}
+          items={[secretItem]}
+          loading={false}
+          onRefresh={onRefresh}
+          onItemsResolved={onItemsResolved}
+          onJumpToChat={vi.fn()}
+          onTakeoverBot={vi.fn()}
+        />,
+      );
+    });
+
+    expect(byTestId("approve-all-low-risk-btn")).toBeNull();
+    const card = byTestId("inbox-item-ask:msg-secret");
+    expect(card?.textContent).toContain("Secret Request");
+    expect(card?.textContent).toContain("Dismiss");
+    expect(card?.textContent).not.toContain("Approve");
+
+    const dismissBtn = [...(card?.querySelectorAll("button") ?? [])].find((btn) =>
+      btn.textContent?.includes("Dismiss"),
+    );
+    expect(dismissBtn).toBeTruthy();
+
+    await act(async () => {
+      dismissBtn?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(onItemsResolved).toHaveBeenCalledWith(["ask:msg-secret"]);
+    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(body.items[0]).toMatchObject({
+      id: "ask:msg-secret",
+      kind: "approval",
+      action: "deny",
+    });
+  });
+
   it("renders + suffix and timezone label in MissionControlModal when todayCostComplete is false", async () => {
     const partialOverview: FleetOverview = {
       ...SAMPLE_OVERVIEW,

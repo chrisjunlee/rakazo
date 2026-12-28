@@ -14,6 +14,7 @@ import {
   fallbackProfilesAfterSwitch,
   hasUnseenCompletedRun,
   isApprovalAskBlock,
+  isSecretAskBlock,
   UNSEEN_COMPLETED_RUN_EXCLUDED_TRIGGERS,
   validTimezoneOrUtc,
   wallClock,
@@ -22,6 +23,7 @@ import {
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   answerToolQuestion,
+  contentEncryptionOf,
   readVpnFallbackProfiles,
   resolveVpnSwitchPromptAtomic,
   runAsSystem,
@@ -514,6 +516,7 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
           if (seenApprovalMsgIds.has(message.id)) continue;
           seenApprovalMsgIds.add(message.id);
           const isApproval = isApprovalAskBlock(block);
+          const isSecret = isSecretAskBlock(block);
           items.push({
             id: `ask:${message.id}`,
             kind: "approval",
@@ -534,14 +537,17 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
                   { id: "approve", label: "Approve", variant: "primary" },
                   { id: "deny", label: "Deny", variant: "danger" },
                 ]
-              : (block.actions ?? []).map((a, idx) => ({
-                  id: a.id,
-                  label: a.label,
-                  variant: idx === 0 ? "primary" : "default",
-                })),
+              : isSecret
+                ? [{ id: "deny", label: "Dismiss", variant: "danger" }]
+                : (block.actions ?? []).map((a, idx) => ({
+                    id: a.id,
+                    label: a.label,
+                    variant: idx === 0 ? "primary" : "default",
+                  })),
             metadata: {
               approvalEffectId: block.approvalEffectId ?? null,
               isApproval,
+              isSecret,
             },
           });
         } else if (block.kind === "tool_question" && block.status === "pending") {
@@ -668,6 +674,11 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
           if (!item.threadId || !item.runId || !item.messageId) {
             throw new Error("threadId, runId, and messageId are required");
           }
+          const isDismissAction =
+            item.action === "deny" ||
+            item.action === "cancel" ||
+            item.action === "decline" ||
+            item.action === "skip";
           const answer =
             item.answer ??
             (item.action === "approve"
@@ -675,16 +686,45 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
               : item.action === "deny" || item.action === "cancel"
                 ? "deny"
                 : item.action);
-          const ok = await runAsSystem("fleet.inbox.resolve_approval", () =>
-            deps.events.answerRunInput({
+          const ok = await runAsSystem("fleet.inbox.resolve_approval", async () => {
+            await contentEncryptionOf(deps.prisma)?.ring.all(spaceActor.spaceId);
+            const message = await deps.prisma.message.findFirst({
+              where: {
+                id: item.messageId!,
+                threadId: item.threadId!,
+                runId: item.runId!,
+                role: "bot",
+              },
+              select: { id: true, blocks: true },
+            });
+            const pendingAsk = message
+              ? storedMessageBlocks(message).find(
+                  (block) => block.kind === "ask" && block.status !== "answered",
+                )
+              : undefined;
+            if (pendingAsk?.kind === "ask" && isSecretAskBlock(pendingAsk)) {
+              if (!isDismissAction) {
+                throw new Error("Open chat to enter the requested secret or dismiss it.");
+              }
+              return deps.events.answerRunInput({
+                spaceId: spaceActor.spaceId,
+                threadId: item.threadId!,
+                runId: item.runId!,
+                messageId: item.messageId!,
+                answeredByUserId: spaceActor.userId,
+                answer: "",
+                dismiss: true,
+              });
+            }
+            return deps.events.answerRunInput({
               spaceId: spaceActor.spaceId,
               threadId: item.threadId!,
               runId: item.runId!,
               messageId: item.messageId!,
               answeredByUserId: spaceActor.userId,
               answer,
-            }),
-          );
+            });
+          });
           if (!ok) throw new Error("Prompt is no longer awaiting an answer");
           await wakeRun(deps.jobs, item.runId);
           resolved += 1;

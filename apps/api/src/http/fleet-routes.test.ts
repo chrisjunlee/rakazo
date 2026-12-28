@@ -72,6 +72,7 @@ function createTestApp(overrides?: {
     },
     message: {
       findMany: vi.fn().mockResolvedValue([]),
+      findFirst: vi.fn().mockResolvedValue(null),
     },
     vpnSwitchPrompt: {
       findMany: vi.fn().mockResolvedValue([]),
@@ -505,6 +506,122 @@ describe("mountFleetRoutes", () => {
       expect(events.answerRunInput).toHaveBeenCalledTimes(1);
       expect(wakeRunMock).toHaveBeenCalledTimes(1);
       expect(answerComputerRequestMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("dismisses secret ask blocks on deny and refuses approve without a secret", async () => {
+      const secretMessage = {
+        id: "msg-secret",
+        runId: "run-secret",
+        threadId: "thread-secret",
+        createdAt: new Date("2026-12-28T13:00:00.000Z"),
+        blocks: [
+          {
+            kind: "ask",
+            input: "secret",
+            text: "Enter your IBKR login",
+            status: "pending",
+          },
+        ],
+      };
+      const { app, events } = createTestApp({
+        prisma: {
+          run: {
+            findMany: vi.fn().mockResolvedValue([
+              {
+                id: "run-secret",
+                spaceId: "space-1",
+                botId: "bot-1",
+                threadId: "thread-secret",
+                status: "waiting_input",
+                createdAt: new Date("2026-12-28T13:00:00.000Z"),
+                bot: { name: "SPAM KILLER" },
+                thread: { groupId: null },
+              },
+            ]),
+          },
+          message: {
+            findMany: vi.fn().mockResolvedValue([secretMessage]),
+            findFirst: vi.fn().mockResolvedValue(secretMessage),
+          },
+        },
+      });
+
+      const inboxRes = await app.request("/api/fleet/inbox");
+      expect(inboxRes.status).toBe(200);
+      const inboxBody = (await inboxRes.json()) as {
+        items: Array<{
+          id: string;
+          kind: string;
+          actions: Array<{ id: string; label: string; variant: string }>;
+          metadata?: { isApproval?: boolean; isSecret?: boolean };
+        }>;
+      };
+      expect(inboxBody.items).toHaveLength(1);
+      expect(inboxBody.items[0]).toMatchObject({
+        id: "ask:msg-secret",
+        kind: "approval",
+        actions: [{ id: "deny", label: "Dismiss", variant: "danger" }],
+        metadata: { approvalEffectId: null, isApproval: false, isSecret: true },
+      });
+
+      const approveRes = await app.request("/api/fleet/inbox/resolve", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          items: [
+            {
+              id: "ask:msg-secret",
+              kind: "approval",
+              spaceId: "space-1",
+              threadId: "thread-secret",
+              runId: "run-secret",
+              messageId: "msg-secret",
+              action: "approve",
+            },
+          ],
+        }),
+      });
+      expect(approveRes.status).toBe(200);
+      expect(await approveRes.json()).toEqual({
+        resolved: 0,
+        failed: [
+          {
+            id: "ask:msg-secret",
+            error: "Open chat to enter the requested secret or dismiss it.",
+          },
+        ],
+      });
+      expect(events.answerRunInput).not.toHaveBeenCalled();
+
+      const denyRes = await app.request("/api/fleet/inbox/resolve", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          items: [
+            {
+              id: "ask:msg-secret",
+              kind: "approval",
+              spaceId: "space-1",
+              threadId: "thread-secret",
+              runId: "run-secret",
+              messageId: "msg-secret",
+              action: "deny",
+            },
+          ],
+        }),
+      });
+      expect(denyRes.status).toBe(200);
+      expect(await denyRes.json()).toEqual({ resolved: 1, failed: [] });
+      expect(events.answerRunInput).toHaveBeenCalledWith({
+        spaceId: "space-1",
+        threadId: "thread-secret",
+        runId: "run-secret",
+        messageId: "msg-secret",
+        answeredByUserId: "user-1",
+        answer: "",
+        dismiss: true,
+      });
+      expect(wakeRunMock).toHaveBeenCalledTimes(1);
     });
   });
 

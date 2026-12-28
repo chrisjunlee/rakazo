@@ -14,6 +14,7 @@ import {
   Globe,
   Hand,
   HelpCircle,
+  Lock,
   MessageSquare,
   RefreshCw,
   ShieldCheck,
@@ -27,11 +28,19 @@ import { resolveFleetInboxItems } from "./fleet-api";
 
 export { useFleetInbox } from "./use-fleet-inbox";
 
-function kindBadge(kind: FleetInboxKind): {
+function kindBadge(item: FleetInboxItem): {
   label: string;
   icon: typeof ShieldCheck;
   tone: string;
 } {
+  if (item.isSecret) {
+    return {
+      label: "Secret Request",
+      icon: Lock,
+      tone: "bg-amber-500/15 text-amber-500 ring-1 ring-amber-500/30",
+    };
+  }
+  const kind: FleetInboxKind = item.kind;
   switch (kind) {
     case "captcha_takeover":
       return {
@@ -96,7 +105,10 @@ export function ApprovalsInboxDrawer({
   const selectedItem = items[clampedIndex] ?? null;
 
   const lowRiskItems = useMemo(
-    () => items.filter((item) => item.risk === "low" && item.kind !== "captcha_takeover"),
+    () =>
+      items.filter(
+        (item) => item.risk === "low" && item.kind !== "captcha_takeover" && !item.isSecret,
+      ),
     [items],
   );
 
@@ -129,14 +141,22 @@ export function ApprovalsInboxDrawer({
         );
         if (result.resolvedIds.length > 0) {
           onItemsResolved(result.resolvedIds);
+          const dismissed = decision === "deny" && targets.every((item) => item.isSecret);
           toast.success(
             decision === "approve"
               ? `Approved ${result.resolvedIds.length} item${result.resolvedIds.length === 1 ? "" : "s"}.`
-              : `Denied ${result.resolvedIds.length} item${result.resolvedIds.length === 1 ? "" : "s"}.`,
+              : dismissed
+                ? `Dismissed ${result.resolvedIds.length} item${result.resolvedIds.length === 1 ? "" : "s"}.`
+                : `Denied ${result.resolvedIds.length} item${result.resolvedIds.length === 1 ? "" : "s"}.`,
           );
         }
         if (result.failedIds.length > 0) {
-          toast.error(`Failed to resolve ${result.failedIds.length} item(s).`);
+          const detail = result.failedErrors[0];
+          toast.error(
+            detail
+              ? `Failed to resolve ${result.failedIds.length} item(s): ${detail}`
+              : `Failed to resolve ${result.failedIds.length} item(s).`,
+          );
         }
         await onRefresh();
       } catch (error) {
@@ -160,7 +180,7 @@ export function ApprovalsInboxDrawer({
       if (items.length === 0) return;
       event.preventDefault();
       setSelectedIndex((prev) => Math.max(0, prev - 1));
-    } else if (key === "a" && selectedItem) {
+    } else if (key === "a" && selectedItem && !selectedItem.isSecret) {
       event.preventDefault();
       void resolveBatch([selectedItem], "approve");
     } else if (key === "d" && selectedItem) {
@@ -272,7 +292,7 @@ export function ApprovalsInboxDrawer({
           ) : (
             items.map((item, index) => {
               const selected = index === clampedIndex;
-              const badge = kindBadge(item.kind);
+              const badge = kindBadge(item);
               const Icon = badge.icon;
               const canOpenChat = Boolean(item.botId || item.groupId);
               return (
@@ -372,20 +392,22 @@ export function ApprovalsInboxDrawer({
                         className="text-rose-500 hover:text-rose-500"
                       >
                         <X size={12} aria-hidden="true" />
-                        <span>Deny</span>
+                        <span>{item.isSecret ? "Dismiss" : "Deny"}</span>
                       </Button>
-                      <Button
-                        type="button"
-                        size="xs"
-                        disabled={resolving}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          void resolveBatch([item], "approve");
-                        }}
-                      >
-                        <Check size={12} aria-hidden="true" />
-                        <span>Approve</span>
-                      </Button>
+                      {!item.isSecret ? (
+                        <Button
+                          type="button"
+                          size="xs"
+                          disabled={resolving}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void resolveBatch([item], "approve");
+                          }}
+                        >
+                          <Check size={12} aria-hidden="true" />
+                          <span>Approve</span>
+                        </Button>
+                      ) : null}
                     </div>
                   </div>
                 </div>
