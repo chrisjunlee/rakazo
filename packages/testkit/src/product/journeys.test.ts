@@ -158,6 +158,7 @@ describeJourneys("required product journeys", () => {
       dataDir,
       sandboxProvider: "fake",
       agentRuntime: "scripted",
+      paymentWalletProvider: "emulator",
       composio: new ComposioConnector({ client: new FakeComposioClient() }),
       connectors: [connector],
     });
@@ -2608,7 +2609,9 @@ describeJourneys("required product journeys", () => {
     expect(await prisma.thread.count({ where: { helperBotId: bot.id } })).toBe(1);
 
     const results = await Promise.all(
-      [1, 2, 3, 4, 5, 6, 7, 8].map(() => startHelper(cookie, bot.id, "keep working on the venue list")),
+      [1, 2, 3, 4, 5, 6, 7, 8].map(() =>
+        startHelper(cookie, bot.id, "keep working on the venue list"),
+      ),
     );
     expect(results.filter((result) => "ok" in result)).toHaveLength(7);
     expect(results.filter((result) => "error" in result)).toHaveLength(1);
@@ -4032,6 +4035,11 @@ describeJourneys("required product journeys", () => {
 
   it("20e: always allowing a paid request's site stops asking for that site, and only that site", async () => {
     const cookie = await signup(app, `always-site-j-${stamp}@rakazo.test`, "Always Site");
+    await rpc(app, cookie, "paymentWallet/connect", {});
+    await waitForDatabase(async () => {
+      const wallet = await rpc<{ status: string }>(app, cookie, "paymentWallet/status", {});
+      return wallet.status === "connected";
+    });
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
       title: "",

@@ -417,7 +417,7 @@ export function inferScript(
   // The site is not in the message, so the owner did not name it and the call asks.
   const paidRequest = /paid request card(?: on (\w+))?/.exec(lower);
   if (paidRequest) {
-    const url = `https://api.${paidRequest[1] ?? "example"}.test/quote`;
+    const url = `https://api.${paidRequest[1] ?? "example"}.test:8443/quote`; // offline port rejected before DNS
     return [
       {
         assistant: "i will call that paid api.",
