@@ -373,12 +373,29 @@ export async function buildTurnPrompt(
   );
   const agentSkillsLine = formatSkillsCatalogInstruction(runAgentSkills);
   const missingImagesInstruction = missingTurnImagesInstruction(turnBlocks, currentTurnImages);
+  const turnAttachmentLines = turnBlocks
+    .filter(
+      (block): block is Extract<MessageBlock, { kind: "image" | "file" }> =>
+        block.kind === "image" || block.kind === "file",
+    )
+    .map((block, index) => {
+      const label =
+        "name" in block && typeof block.name === "string" && block.name.trim()
+          ? block.name.trim()
+          : block.kind;
+      return `[${index + 1}] ${block.kind}: ${label} (id: ${block.artifactId})`;
+    });
+  const turnAttachmentsIndexPrompt =
+    turnAttachmentLines.length >= 2
+      ? `Turn attachments (for run_subagent attachment_indices / attachment_ids):\n${turnAttachmentLines.join("\n")}`
+      : undefined;
   const { routinePrompt } = parts.turnContext;
   const input = [
     routinePrompt === undefined && recordedSpeech(task.prompt) !== undefined
       ? meetingSummaryInstruction
       : undefined,
     routinePrompt ?? task.prompt,
+    turnAttachmentsIndexPrompt,
     attachedFilesPrompt,
     missingImagesInstruction,
   ]

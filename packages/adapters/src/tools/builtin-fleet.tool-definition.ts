@@ -129,7 +129,17 @@ export const fleetTools: ConnectorTool[] = [
         },
         include_attachments: {
           type: "boolean",
-          description: "Copy attachments (default true).",
+          description: "Copy attachments (default true). Cannot be false with attachment_indices/attachment_ids.",
+        },
+        attachment_indices: {
+          type: "array",
+          items: { type: "integer", minimum: 1 },
+          description: "Optional 1-based indices of this turn's attachments to copy into this helper.",
+        },
+        attachment_ids: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional artifact IDs of this turn's attachments to copy into this helper.",
         },
         fallback_to_parent: {
           type: "boolean",
