@@ -83,6 +83,8 @@ for (const app of ["web"]) {
 await png(rounded, "apps/mobile/assets/favicon.png", 128);
 await png(square, "apps/mobile/assets/icon.png", 1024);
 await png(square, "apps/mobile/assets/adaptive-icon.png", 1024);
+await png(square, "apps/mobile/assets/app-mark.png", 192);
+await png(square, "apps/mobile/ios-widgets/Assets.xcassets/AppMark.imageset/app-mark.png", 180);
 await png(square, "apps/desktop/assets/icon.png", 1024);
 await writeFile(path("apps/desktop/assets/icon-macos.png"), macDock);
 await ico(rounded, "apps/desktop/assets/icon.ico", [16, 32, 48, 64, 128, 256]);
@@ -94,8 +96,31 @@ await sharp(rounded)
   .png()
   .toFile(path("apps/mobile/assets/splash-icon.png"));
 
-// Android notification icons must be white alpha silhouettes, with transparent eyes.
-const silhouette = await sharp(path("apps/mobile/assets/monochrome-icon.png"))
+// Android monochrome / notification silhouette: rounded rock-hyrax head with ears,
+// transparent eyes, and transparent nose cutout for themed launchers.
+const hyraxSilhouetteSvg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <mask id="cut">
+      <rect width="1024" height="1024" fill="black"/>
+      <circle cx="240" cy="280" r="118" fill="white"/>
+      <circle cx="784" cy="280" r="118" fill="white"/>
+      <ellipse cx="512" cy="548" rx="356" ry="310" fill="white"/>
+      <path d="M188 730 C160 880, 185 960, 210 990 L814 990 C839 960, 864 880, 836 730 Z" fill="white"/>
+      <circle cx="244" cy="284" r="56" fill="black"/>
+      <circle cx="780" cy="284" r="56" fill="black"/>
+      <circle cx="386" cy="492" r="58" fill="black"/>
+      <circle cx="638" cy="492" r="58" fill="black"/>
+      <ellipse cx="512" cy="602" rx="64" ry="42" fill="black"/>
+      <path d="M440 676 Q476 706 512 674 Q548 706 584 676" fill="none" stroke="black" stroke-width="18" stroke-linecap="round"/>
+    </mask>
+  </defs>
+  <rect width="1024" height="1024" fill="white" mask="url(#cut)"/>
+</svg>`);
+const monochrome = await sharp(hyraxSilhouetteSvg).png().toBuffer();
+await writeFile(path("apps/mobile/assets/monochrome-icon.png"), monochrome);
+
+// Android notification icons must be white alpha silhouettes, with transparent eyes/nose.
+const silhouette = await sharp(monochrome)
   .resize(72, 72)
   .extractChannel("alpha")
   .toBuffer();
