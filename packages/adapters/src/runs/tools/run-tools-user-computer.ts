@@ -76,12 +76,12 @@ export function userComputerOwner(input: {
 
 /**
  * The user's own computer asks a person first in Ask and Auto, whatever the rules allow, until they
- * choose "Allow in this space"; Never ask runs it, since pairing was consent, and a block refuses it. These tools run
- * only in the user's own runs (see userComputerOwner), so any effect of them past "intended" in
- * this space traces back to that approval. Removing every paired computer ends it, so pairing again
- * asks again. Screen control is approved per app. A routine runs unattended, so once it has read
- * outside content, such as a fetched page, every call asks again whatever the mode or earlier
- * approvals. The owner's own computer output does not count, so a routine can take several steps.
+ * choose "Allow in this space"; Never ask runs it, since pairing was consent, and a block refuses
+ * it. Routine runs are unattended and never reuse an earlier space-level chat approval: in Auto
+ * mode with a reviewer configured they go through the AI approval model ("judge") against the
+ * owner's prompt, and in Ask mode or when no reviewer is configured they ask the owner. In Never
+ * ask, an untainted routine runs without asking, while a routine that has read outside content
+ * asks again (the owner's own computer output does not count).
  */
 export async function userComputerGate(
   ctx: RunContext,
@@ -89,9 +89,15 @@ export async function userComputerGate(
   name: string,
   args: Record<string, unknown>,
   mode: ApprovalMode,
-): Promise<"deny" | "allow" | "ask"> {
+  checkerConfigured = false,
+): Promise<"deny" | "allow" | "ask" | "judge"> {
   if (blocked) return "deny";
-  if (ctx.run.trigger === "routine" && (await isRunTaintedBeyondOwnComputer(ctx))) return "ask";
+  if (ctx.run.trigger === "routine") {
+    if (mode === "never") {
+      return (await isRunTaintedBeyondOwnComputer(ctx)) ? "ask" : "allow";
+    }
+    return mode === "auto" && checkerConfigured ? "judge" : "ask";
+  }
   // Pairing the desktop was the owner's consent; Never ask does not ask again.
   if (mode === "never") return "allow";
   const { deps, run } = ctx;

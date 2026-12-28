@@ -83,6 +83,40 @@ describe("userComputerGate", () => {
       userComputerGate(ctx, false, "user_computer_observe", { app: "Notes" }, "ask"),
     ).resolves.toBe("ask");
   });
+
+  it("judges routine computer calls in Auto mode when a reviewer is configured, asks in Ask or unconfigured Auto even with prior chat approval, and allows untainted routines in Never ask", async () => {
+    const ctx = {
+      deps: {
+        userDevices: { pairedSince: async () => new Date(0) },
+        prisma: {
+          externalEffect: { findFirst: async () => ({ id: "prior-chat-approval" }) },
+          attempt: { count: async () => 1 },
+        },
+      },
+      run: { spaceId: "space-1", userId: "user-1", trigger: "routine" },
+      trust: { receivedOutsideMessage: async () => false },
+      state: { tainted: false, taintedBeyondOwnComputer: false },
+    } as unknown as RunContext;
+    await expect(
+      userComputerGate(ctx, false, "user_computer_shell", { command: "ls" }, "auto", true),
+    ).resolves.toBe("judge");
+    await expect(
+      userComputerGate(ctx, false, "user_computer_shell", { command: "ls" }, "auto", false),
+    ).resolves.toBe("ask");
+    await expect(
+      userComputerGate(ctx, false, "user_computer_shell", { command: "ls" }, "ask", true),
+    ).resolves.toBe("ask");
+    await expect(
+      userComputerGate(ctx, false, "user_computer_shell", { command: "ls" }, "never", true),
+    ).resolves.toBe("allow");
+    const taintedCtx = {
+      ...ctx,
+      state: { tainted: true, taintedBeyondOwnComputer: true },
+    } as unknown as RunContext;
+    await expect(
+      userComputerGate(taintedCtx, false, "user_computer_shell", { command: "ls" }, "never", true),
+    ).resolves.toBe("ask");
+  });
 });
 
 describe("userComputerOwner", () => {
