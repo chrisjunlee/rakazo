@@ -102,12 +102,25 @@ ensure_xcode_env_local() {
   fi
 }
 
+resolve_workspace() {
+  local ws
+  ws="$(find "$IOS_DIR" -maxdepth 1 -name '*.xcworkspace' -print | sort | head -n 1)"
+  if [[ -n "$ws" ]]; then
+    printf "%s\n" "$ws"
+    return 0
+  fi
+  return 1
+}
+
 ensure_ios_prebuild() {
   local current_hash
   current_hash="$(compute_prebuild_hash)"
+  local ws=""
+  ws="$(resolve_workspace || true)"
 
   if [[ "$FORCE_PREBUILD" != "1" ]] \
-    && [[ -d "$IOS_DIR/Rakazo.xcworkspace" ]] \
+    && [[ -n "$ws" ]] \
+    && [[ -d "$ws" ]] \
     && [[ -f "$IOS_DIR/Pods/Manifest.lock" ]] \
     && [[ -f "$PREBUILD_HASH_FILE" ]] \
     && [[ "$(cat "$PREBUILD_HASH_FILE")" == "$current_hash" ]]; then
@@ -270,11 +283,17 @@ case "$MODE" in
     ;;
   --device-release)
     ensure_ios_prebuild
+    WORKSPACE_PATH="$(resolve_workspace || true)"
+    if [[ -z "$WORKSPACE_PATH" || ! -d "$WORKSPACE_PATH" ]]; then
+      echo "No .xcworkspace found in $IOS_DIR after prebuild." >&2
+      exit 1
+    fi
+    SCHEME_NAME="$(basename "$WORKSPACE_PATH" .xcworkspace)"
     DEVICE_UDID="$(resolve_device_udid)"
-    echo "Building Release-iphoneos for device $DEVICE_UDID (team $RAKAZO_APPLE_TEAM_ID)..."
+    echo "Building Release-iphoneos ($SCHEME_NAME) for device $DEVICE_UDID (team $RAKAZO_APPLE_TEAM_ID)..."
     xcodebuild \
-      -workspace "$IOS_DIR/Rakazo.xcworkspace" \
-      -scheme Rakazo \
+      -workspace "$WORKSPACE_PATH" \
+      -scheme "$SCHEME_NAME" \
       -configuration Release \
       -destination "id=$DEVICE_UDID" \
       DEVELOPMENT_TEAM="$RAKAZO_APPLE_TEAM_ID" \
@@ -283,8 +302,8 @@ case "$MODE" in
       build
 
     BUILD_SETTINGS="$(xcodebuild \
-      -workspace "$IOS_DIR/Rakazo.xcworkspace" \
-      -scheme Rakazo \
+      -workspace "$WORKSPACE_PATH" \
+      -scheme "$SCHEME_NAME" \
       -configuration Release \
       -destination "id=$DEVICE_UDID" \
       -showBuildSettings)"
