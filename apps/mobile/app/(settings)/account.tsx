@@ -71,7 +71,7 @@ import {
 import { errorText } from "../../lib/api/user-error";
 import { signOut } from "../../lib/auth/api-auth";
 import { replaceWithSignIn } from "../../lib/auth/auth-routing";
-import { selfHosted, showSelfHostedSupport } from "../../lib/billing/self-hosted-support";
+import { selfHosted } from "../../lib/billing/self-hosted-support";
 import { endCallBeforeSessionEnd } from "../../lib/calls/call-session";
 import { appUsageSupported } from "../../lib/devices/app-usage";
 import { dateLocaleForUi, useUiLocale } from "../../lib/i18n/i18n";
@@ -696,19 +696,11 @@ export default function Account() {
             />
           ) : null}
           {selfHosted() ? (
-            <>
-              <SettingsRow
-                accessibilityRole="link"
-                title={t`Self-hosting guide`}
-                onPress={() => void openExternalUrl(`${SELF_HOST_URL}/#configure-and-operate`)}
-              />
-              <SettingsRow
-                accessibilityRole="button"
-                leading={icon({ ios: "heart", android: "heart-outline" })}
-                title={t`Support Rakazo`}
-                onPress={showSelfHostedSupport}
-              />
-            </>
+            <SettingsRow
+              accessibilityRole="link"
+              title={t`Self-hosting guide`}
+              onPress={() => void openExternalUrl(`${SELF_HOST_URL}/#configure-and-operate`)}
+            />
           ) : null}
           {writeReviewUrl() ? (
             <SettingsRow

@@ -21,7 +21,6 @@ import { errorText, loadFailureKind } from "../api/user-error";
 import { applyDeploymentAppIcon } from "../appearance/app-icon-device";
 import { offerPasskeyOnce } from "../auth/passkey";
 import { isPaywallShown } from "../billing/billing";
-import { offerSelfHostedSupportOnce } from "../billing/self-hosted-support";
 import { rememberAlertSounds } from "../calls/call-sounds";
 import { checkDeviceTimezone } from "../i18n/device-timezone";
 import { getActiveUiLocale } from "../i18n/i18n";
@@ -38,7 +37,7 @@ import { saveInbox } from "./saved-chats";
 /** The account this launch has saved its language to (see the inbox load). */
 let localeReportedFor: string | null = null;
 
-/** Runs one-time passkey, support, and rating prompts only while the inbox is visible and ready. */
+/** Runs one-time passkey and rating prompts only while the inbox is visible and ready. */
 export function useInboxPrompts(visible: boolean, userId: string | undefined) {
   useFocusEffect(
     useCallback(() => {
@@ -48,7 +47,6 @@ export function useInboxPrompts(visible: boolean, userId: string | undefined) {
         "inbox prompts",
         (async () => {
           if (await offerPasskeyOnce(userId, () => active && !isPaywallShown())) return;
-          if (await offerSelfHostedSupportOnce(() => active && !isPaywallShown())) return;
           await askForReviewIfDue(() => active && !isPaywallShown());
         })(),
       );
