@@ -397,6 +397,14 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
 
   it("releases the screen before either continuation is queued and executes the steering once", async () => {
     const fixture = await setup();
+    await system.userActionApprovalRule.create({
+      data: {
+        userId: fixture.actor.userId,
+        effect: "always_allow",
+        matchKind: "site",
+        matchValue: "fixture.test",
+      },
+    });
     const revoke = vi.spyOn(fixture.sandbox, "setScreenControl");
     const response = await fixture.send({ clientNonce: "takeover-reply" });
     expect(response.status).toBe(200);
