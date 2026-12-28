@@ -13,6 +13,22 @@ export function defaultApiBase() {
   return originOnly(DEFAULT_API) ?? LOCAL_API;
 }
 
+/** Build-time failover servers configured via `EXPO_PUBLIC_FALLBACK_API_URLS` (comma-separated). */
+export function fallbackApiBases(): string[] {
+  const raw = process.env.EXPO_PUBLIC_FALLBACK_API_URLS ?? "";
+  if (!raw.trim()) return [];
+  const primary = defaultApiBase();
+  const seen = new Set<string>([primary]);
+  const urls: string[] = [];
+  for (const part of raw.split(",")) {
+    const normalized = originOnly(part);
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    urls.push(normalized);
+  }
+  return urls;
+}
+
 export function normalizeApiBase(input: string): EndpointResult {
   const trimmed = input.trim();
   if (!trimmed) return { ok: false, error: t`Enter a server URL` };

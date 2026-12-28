@@ -1,6 +1,6 @@
 import { parseServerHeaders } from "@rakazo/contracts";
 import * as SecureStore from "expo-secure-store";
-import { defaultApiBase, normalizeApiBase } from "./endpoint";
+import { defaultApiBase, fallbackApiBases, normalizeApiBase } from "./endpoint";
 
 const SAVED_SERVERS_KEY = "rakazo.saved_servers";
 export const MAX_SAVED_SERVERS = 5;
@@ -46,6 +46,18 @@ function parseSavedServers(stored: string | null): SavedServer[] {
   return entries.slice(0, MAX_SAVED_SERVERS);
 }
 
+function withFallbackServers(entries: SavedServer[]): SavedServer[] {
+  const fallbacks = fallbackApiBases();
+  if (fallbacks.length === 0) return entries;
+  const next = [...entries];
+  for (const apiBase of fallbacks) {
+    if (next.length >= MAX_SAVED_SERVERS) break;
+    if (next.some((entry) => entry.apiBase === apiBase)) continue;
+    next.push({ apiBase, headers: {} });
+  }
+  return next;
+}
+
 async function readSavedServers(): Promise<void> {
   let stored: string | null = null;
   try {
@@ -57,7 +69,7 @@ async function readSavedServers(): Promise<void> {
     readable = false;
     console.warn("Saved servers could not be read", error);
   }
-  saved = parseSavedServers(stored);
+  saved = withFallbackServers(parseSavedServers(stored));
 }
 
 async function persist(next: SavedServer[]): Promise<boolean> {

@@ -209,4 +209,27 @@ describe("saved servers", () => {
     expect(await recordSavedServer(TWO, {})).toBe(true);
     expect(savedServers().map((entry) => entry.apiBase)).toEqual([TWO]);
   });
+
+  it("pre-seeds build-time failover servers from EXPO_PUBLIC_FALLBACK_API_URLS without overwriting stored headers", async () => {
+    vi.stubEnv(
+      "EXPO_PUBLIC_FALLBACK_API_URLS",
+      ` ${ONE} , ${defaultApiBase()}, ${ONE}, http://public.example.test, ${TWO}/ignored-path `,
+    );
+    try {
+      await loadSavedServers();
+      expect(savedServers()).toEqual([
+        { apiBase: ONE, headers: {} },
+        { apiBase: TWO, headers: {} },
+      ]);
+
+      await recordSavedServer(ONE, ACCESS);
+      await loadSavedServers();
+      expect(savedServers()).toEqual([
+        { apiBase: ONE, headers: ACCESS },
+        { apiBase: TWO, headers: {} },
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });
