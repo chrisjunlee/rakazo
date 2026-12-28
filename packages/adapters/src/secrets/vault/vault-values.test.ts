@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
 import type { BotSecretDestination } from "@rakazo/contracts";
+import { READ_ONLY_GIT_ENVIRONMENT } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient, SpaceKeyRecord, SpaceKeyStore } from "@rakazo/db";
 import {
@@ -372,7 +373,7 @@ describe("vault values under the envelope keys", () => {
     });
     expect(execute).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ env: undefined, unsetEnv: ["GH_TOKEN"] }),
+      expect.objectContaining({ env: READ_ONLY_GIT_ENVIRONMENT, unsetEnv: ["GH_TOKEN"] }),
       context,
     );
   });

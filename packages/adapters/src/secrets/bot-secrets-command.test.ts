@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ProcessEvent } from "@rakazo/adapter-kit";
 import type { BotSecretDestination } from "@rakazo/contracts";
-import { createStreamingRedactor, redactSecrets } from "@rakazo/core";
+import { createStreamingRedactor, READ_ONLY_GIT_ENVIRONMENT, redactSecrets } from "@rakazo/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { installAuditEventStore } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -613,6 +613,7 @@ describe("a shell command's use of its variables", () => {
     const { ctx, execute, run } = shell(db);
     expect(await run()).toMatchObject({ stdout: "ok\n", code: 0 });
     expect(execute.mock.calls[0]![1].env).toEqual({
+      ...READ_ONLY_GIT_ENVIRONMENT,
       CLI_TOKEN: "fake-shell-token-2",
       DEPLOY_TOKEN: value,
     });
@@ -714,11 +715,11 @@ describe("a shell command's use of its variables", () => {
       };
     };
     expect(await sent("bot-1")).toEqual({
-      exported: ["DEPLOY_TOKEN"],
+      exported: ["DEPLOY_TOKEN", ...Object.keys(READ_ONLY_GIT_ENVIRONMENT)],
       recorded: ["deploy-token"],
     });
     expect(await sent("bot-2")).toEqual({
-      exported: ["DEPLOY_TOKEN", "OTHER_BOTS_TOKEN"],
+      exported: ["DEPLOY_TOKEN", "OTHER_BOTS_TOKEN", ...Object.keys(READ_ONLY_GIT_ENVIRONMENT)],
       recorded: ["deploy-token", "other-bots-token"],
     });
   });
