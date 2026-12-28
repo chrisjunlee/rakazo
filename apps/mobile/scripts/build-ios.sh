@@ -269,6 +269,101 @@ verify_codesign_seals() {
   echo "Verified strict codesign seals for ${#targets[@]} bundle(s)."
 }
 
+record_ios_deploy_receipt() {
+  local device_udid="$1"
+  local scheme_name="$2"
+  local app_path="$3"
+  local launch_state="${4:-launched}"
+  local gate_bin="${RAKAZO_DEPLOY_GATE_BIN:-$HOME/projects/rockbotconfig/ops/deploy-gate.py}"
+
+  if [[ -x "$gate_bin" ]]; then
+    python3 "$gate_bin" record-ios \
+      --repo "$REPO_ROOT" \
+      --device-udid "$device_udid" \
+      --bundle-id "$RAKAZO_IOS_BUNDLE_ID" \
+      --scheme "$scheme_name" \
+      --app-path "$app_path" \
+      --mode "--device-release" \
+      --launch-state "$launch_state"
+    return 0
+  fi
+
+  local receipts_dir="${RAKAZO_DEPLOY_RECEIPTS_DIR:-$HOME/srv/rakazo/deploy-receipts}"
+  REPO_ROOT="$REPO_ROOT" DEVICE_UDID="$device_udid" BUNDLE_ID="$RAKAZO_IOS_BUNDLE_ID" \
+  SCHEME_NAME="$scheme_name" APP_PATH="$app_path" LAUNCH_STATE="$launch_state" \
+  RECEIPTS_DIR="$receipts_dir" \
+  python3 - <<'PY'
+import datetime as dt, hashlib, json, os, subprocess, tempfile
+from pathlib import Path
+
+repo = os.environ["REPO_ROOT"]
+udid = os.environ["DEVICE_UDID"]
+bundle_id = os.environ["BUNDLE_ID"]
+scheme = os.environ["SCHEME_NAME"]
+app_path = os.environ["APP_PATH"]
+receipts_dir = Path(os.environ["RECEIPTS_DIR"])
+
+head = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip()
+dirty = bool(subprocess.check_output(["git", "-C", repo, "status", "--porcelain", "--", "apps/mobile"], text=True).strip())
+raw_paths = subprocess.check_output(
+    ["git", "-C", repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "apps/mobile"],
+    text=True,
+)
+rel_paths = sorted({p for p in raw_paths.split("\0") if p and (Path(repo) / p).exists() and not (Path(repo) / p).is_dir()})
+oids = subprocess.check_output(
+    ["git", "-C", repo, "hash-object", "--stdin-paths"],
+    input="\n".join(rel_paths) + ("\n" if rel_paths else ""),
+    text=True,
+).splitlines()
+digest = hashlib.sha256()
+for p, oid in sorted(zip(rel_paths, oids)):
+    digest.update(p.encode("utf-8") + b"\0" + oid.strip().encode("ascii") + b"\n")
+tree_sha = digest.hexdigest()
+
+bundle_sha = None
+bundle_file = Path(app_path) / "main.jsbundle"
+if bundle_file.is_file():
+    h = hashlib.sha256()
+    with open(bundle_file, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    bundle_sha = h.hexdigest()
+
+payload = {
+    "schema": 1,
+    "kind": "ios-device-release",
+    "mode": "--device-release",
+    "commit": head,
+    "mobileDirty": dirty,
+    "mobileTreeSha256": tree_sha,
+    "deviceUdid": udid,
+    "bundleId": bundle_id,
+    "scheme": scheme,
+    "appPath": app_path,
+    "jsbundleSha256": bundle_sha,
+    "installed": True,
+    "launched": os.environ.get("LAUNCH_STATE", "launched") == "launched",
+    "launchState": os.environ.get("LAUNCH_STATE", "launched"),
+    "deployedAt": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+}
+
+def write_atomic(dst: Path):
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=f".{dst.name}.", dir=str(dst.parent))
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2, sort_keys=True)
+        f.write("\n")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, dst)
+
+write_atomic(receipts_dir / "ios-trees" / tree_sha / f"{udid}.json")
+write_atomic(receipts_dir / f"latest-ios-{udid}.json")
+if not dirty:
+    write_atomic(receipts_dir / "commits" / head / f"ios-{udid}.json")
+print(f"Recorded iOS deploy receipt (device={udid}, tree={tree_sha[:12]})")
+PY
+}
+
 cd "$MOBILE_DIR"
 
 case "$MODE" in
@@ -322,7 +417,23 @@ case "$MODE" in
     echo "Installing $APP_PATH on $DEVICE_UDID..."
     xcrun devicectl device install app --device "$DEVICE_UDID" "$APP_PATH"
     echo "Launching $RAKAZO_IOS_BUNDLE_ID on $DEVICE_UDID..."
-    xcrun devicectl device process launch --device "$DEVICE_UDID" "$RAKAZO_IOS_BUNDLE_ID"
+    LAUNCH_STATE="launched"
+    LAUNCH_LOG="$(mktemp)"
+    set +e
+    xcrun devicectl device process launch --device "$DEVICE_UDID" "$RAKAZO_IOS_BUNDLE_ID" 2>&1 | tee "$LAUNCH_LOG"
+    LAUNCH_RC="${PIPESTATUS[0]}"
+    set -e
+    if [[ "$LAUNCH_RC" -ne 0 ]]; then
+      if grep -qiE 'BSErrorCodeDescription = Locked|because the device was not, or could not be, unlocked' "$LAUNCH_LOG"; then
+        echo "Warning: $RAKAZO_IOS_BUNDLE_ID was installed on $DEVICE_UDID, but iOS refused remote launch because the device is locked." >&2
+        LAUNCH_STATE="device-locked"
+      else
+        rm -f "$LAUNCH_LOG"
+        exit "$LAUNCH_RC"
+      fi
+    fi
+    rm -f "$LAUNCH_LOG"
+    record_ios_deploy_receipt "$DEVICE_UDID" "$SCHEME_NAME" "$APP_PATH" "$LAUNCH_STATE"
     ;;
   --eas-preview)
     EAS_BIN="$MOBILE_DIR/node_modules/.bin/eas"
