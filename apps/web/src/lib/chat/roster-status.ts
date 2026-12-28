@@ -21,6 +21,11 @@ export function rosterWorkStatusLabel(status: string): string | null {
   }
 }
 
+/** Short label for an unseen completed run waiting for the user to view it. */
+export function rosterDoneStatusLabel(): string {
+  return t`Done`;
+}
+
 /** Compact rows keep actionable status visible in place of the message preview. */
 export function compactRosterStatusLabel(status: string): string | null {
   const workStatus = rosterWorkStatusLabel(status);

@@ -39,6 +39,7 @@ export function useShellShortcutActions({
   openSidebarSearch,
   modelShortcuts,
   refreshThread,
+  cycleUrgentBot,
 }: {
   /** The chat the route names. */
   botId: string | undefined;
@@ -68,6 +69,7 @@ export function useShellShortcutActions({
     run: (shortcut: "model-picker" | "thinking-level") => boolean;
   };
   refreshThread: (botId: string) => Promise<unknown>;
+  cycleUrgentBot?: (step: 1 | -1) => boolean;
 }) {
   const inGroup = Boolean(groupId);
   const chatPanelOpen = inGroup
@@ -192,6 +194,9 @@ export function useShellShortcutActions({
             findInputRef.current?.select();
           });
           return true;
+        case "next-urgent-bot":
+        case "previous-urgent-bot":
+          return cycleUrgentBot?.(shortcut.type === "next-urgent-bot" ? 1 : -1) ?? false;
       }
       const nextBotId =
         shortcut.type === "bot"

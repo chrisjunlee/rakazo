@@ -12,6 +12,8 @@ export type ShellShortcut =
   | { type: "model-picker" }
   | { type: "thinking-level" }
   | { type: "settings" }
+  | { type: "next-urgent-bot" }
+  | { type: "previous-urgent-bot" }
   | { type: "bot"; index: number };
 
 /**
@@ -163,6 +165,17 @@ export function shellShortcut(event: KeyboardEvent, host: ShortcutHost): ShellSh
     !isEditableTarget(event.target)
   ) {
     return { type: event.key === "ArrowDown" ? "next-bot" : "previous-bot" };
+  }
+  if (
+    event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    !isEditableTarget(event.target) &&
+    (event.code === "KeyJ" || event.code === "KeyK" || key === "j" || key === "k")
+  ) {
+    const isNext = event.code === "KeyJ" || (event.code !== "KeyK" && key === "j");
+    return { type: isNext ? "next-urgent-bot" : "previous-urgent-bot" };
   }
   if (
     host.desktop &&

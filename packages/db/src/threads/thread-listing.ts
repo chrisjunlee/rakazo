@@ -4,6 +4,7 @@ import {
   BACKGROUND_RUN_TRIGGERS,
   isDeliveryMessage,
   plainTextFromMarkdown,
+  UNSEEN_COMPLETED_RUN_EXCLUDED_TRIGGERS,
 } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
@@ -61,32 +62,80 @@ export function threadRunStatus(
   return primaryActiveRun(runs.filter((run) => run.threadId === threadId))?.status ?? "idle";
 }
 
-/** Latest user-visible run per thread, bounded in SQL rather than by Prisma in memory. */
+/** Latest user-visible run and completed-run read marker per thread, bounded in SQL rather than by Prisma in memory. */
 export async function withLatestBotRuns<T extends { thread: { id: string } | null }>(
   prisma: PrismaClient,
   parents: T[],
+  userId?: string,
 ) {
   const threadIds = parents.flatMap((parent) => (parent.thread ? [parent.thread.id] : []));
   const loaded =
     threadIds.length === 0
       ? []
-      : await prisma.$queryRaw<Array<{ id: string; threadId: string; status: string }>>(Prisma.sql`
-    SELECT r.id, r."threadId", r.status
+      : await prisma.$queryRaw<
+          Array<{
+            id: string | null;
+            threadId: string;
+            status: string | null;
+            lastCompletedRunId?: string | null;
+            lastCompletedRunAt?: Date | null;
+            lastCompletedRunSeq?: number | null;
+            lastReadAt?: Date | null;
+          }>
+        >(Prisma.sql`
+    SELECT
+      r.id,
+      t.id AS "threadId",
+      r.status,
+      c.id AS "lastCompletedRunId",
+      c."completedAt" AS "lastCompletedRunAt",
+      (
+        SELECT MAX(m.seq)
+        FROM messages m
+        WHERE m."threadId" = t.id AND m."runId" = c.id
+      ) AS "lastCompletedRunSeq",
+      lr."createdAt" AS "lastReadAt"
     FROM unnest(${threadIds}::text[]) AS t(id)
-    CROSS JOIN LATERAL (
+    LEFT JOIN LATERAL (
       SELECT id, "threadId", status
       FROM runs
       WHERE "threadId" = t.id AND trigger NOT IN (${Prisma.join(userVisibleBotRunTriggers)})
       ORDER BY "createdAt" DESC, id DESC
       LIMIT 1
-    ) r
+    ) r ON true
+    LEFT JOIN LATERAL (
+      SELECT id, "completedAt"
+      FROM runs
+      WHERE "threadId" = t.id
+        AND status = 'completed'
+        AND "completedAt" IS NOT NULL
+        AND trigger NOT IN (${Prisma.join(UNSEEN_COMPLETED_RUN_EXCLUDED_TRIGGERS)})
+      ORDER BY "completedAt" DESC, id DESC
+      LIMIT 1
+    ) c ON true
+    LEFT JOIN thread_reads tr
+      ON tr."threadId" = t.id AND tr."userId" = ${userId ?? ""}
+    LEFT JOIN messages lr
+      ON lr."threadId" = t.id AND lr.seq = tr."lastReadSeq"
+    WHERE r.id IS NOT NULL OR c.id IS NOT NULL OR lr."createdAt" IS NOT NULL
   `);
-  const byThread = new Map(loaded.map((run) => [run.threadId, run]));
+  const byThread = new Map(loaded.map((row) => [row.threadId, row]));
   return parents.map((parent) => {
-    const run = parent.thread ? byThread.get(parent.thread.id) : undefined;
+    const row = parent.thread ? byThread.get(parent.thread.id) : undefined;
+    const latestRun =
+      row?.id && row.status ? { id: row.id, threadId: row.threadId, status: row.status } : null;
     return {
       ...parent,
-      thread: parent.thread ? { ...parent.thread, runs: run ? [run] : [] } : null,
+      thread: parent.thread
+        ? {
+            ...parent.thread,
+            runs: latestRun ? [latestRun] : [],
+            lastCompletedRunAt: row?.lastCompletedRunAt ?? null,
+            lastCompletedRunSeq:
+              typeof row?.lastCompletedRunSeq === "number" ? row.lastCompletedRunSeq : null,
+            lastReadAt: row?.lastReadAt ?? null,
+          }
+        : null,
     };
   });
 }

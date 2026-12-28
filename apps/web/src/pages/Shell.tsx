@@ -1,13 +1,20 @@
 import type { Bot } from "@rakazo/contracts";
 import { alertSoundsFromPreferences } from "@rakazo/contracts";
+import { chatSnoozed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { PageLoading } from "../components/PageLoading";
 import { authClient } from "../lib/auth/auth";
 import { toolActivityPreference } from "../lib/chat/tool-activity-preference";
+import {
+  computeBotUrgency,
+  documentTitleWithUrgency,
+  rollupUrgency,
+  urgencyCycleOrder,
+} from "../lib/chat/urgency";
 import { composerEnterToSendPreference } from "../lib/composer/composer-enter-to-send-pref";
 import { PagesProvider, usePagesForChat } from "../lib/pages/pages";
 import { useDesktopMacApps } from "../lib/platform/desktop-mac-apps";
@@ -45,6 +52,7 @@ import { useMultiviewTiles } from "./shell/multiview/use-multiview-tiles";
 import { usePointAsk } from "./shell/point-ask/use-point-ask";
 import { ShellBody } from "./shell/ShellBody";
 import { useShellDialogs } from "./shell/shell-dialogs";
+import { cycleBotId } from "./shell/shell-shortcuts";
 import { useSideChats } from "./shell/side-chat/use-side-chats";
 import type { BulkBotTarget } from "./shell/sidebar/bulk-bot-actions";
 import type { BulkDialogState } from "./shell/sidebar/bulk-bot-dialogs";
@@ -66,7 +74,7 @@ import { useSpaceEpoch } from "./shell/space-switch";
 import { useActiveChat } from "./shell/use-active-chat";
 import { useBotCall } from "./shell/use-bot-call";
 import { useBrowserNotifications } from "./shell/use-browser-notifications";
-import { useComputerVpn } from "./shell/use-computer-vpn";
+import { isBotVpnBroken, useComputerVpn } from "./shell/use-computer-vpn";
 import { usePaletteActions } from "./shell/use-palette-actions";
 import { useReportedUiLocale } from "./shell/use-reported-ui-locale";
 import { chatSettingsOpener, useRightPanel, useRightPanelRestore } from "./shell/use-right-panel";
@@ -383,6 +391,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     botId: inGroup ? undefined : active?.id,
     enabled: chatPreferences.composerModelPicker && !recordingSkill,
   });
+  const cycleUrgentBotRef = useRef<(step: 1 | -1) => boolean>(() => false);
   const {
     chatPanelOpen,
     toggleChatPanel,
@@ -418,6 +427,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     openSidebarSearch: () => search.setSearchOpen(true),
     modelShortcuts,
     refreshThread,
+    cycleUrgentBot: (step) => cycleUrgentBotRef.current(step),
   });
   const {
     settingsSpaceId,
@@ -653,6 +663,58 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     openComputer,
     currentSpaceId: bootstrapMe?.spaceId,
   });
+  const baseTitleRef = useRef("Rakazo");
+  const urgencyEntries = useMemo(() => {
+    return sidebar.sidebarSpaces.flatMap((space) =>
+      space.bots
+        .filter((bot) => !chatSnoozed(bot, snoozeNow))
+        .map((bot) => {
+          const botVpn = vpn.overview?.supported ? vpn.overview.bots[bot.id] : undefined;
+          const urgency = computeBotUrgency({
+            status: bot.status,
+            runErrorId: bot.runErrorId,
+            dismissedRunErrorIds: composer.dismissedRunErrorIds,
+            hasDisplayedRunError: active?.id === bot.id && Boolean(composer.displayedRunError),
+            vpnBroken: isBotVpnBroken(botVpn),
+            unread: bot.unread,
+            hasUnseenCompletedRun: bot.hasUnseenCompletedRun,
+            lastCompletedRunAt: bot.lastCompletedRunAt,
+            lastReadAt: bot.lastReadAt,
+            focused: !inGroup && active?.id === bot.id,
+          });
+          return { id: bot.id, spaceId: bot.spaceId, urgency };
+        }),
+    );
+  }, [
+    sidebar.sidebarSpaces,
+    snoozeNow,
+    vpn.overview,
+    composer.dismissedRunErrorIds,
+    composer.displayedRunError,
+    active?.id,
+    inGroup,
+  ]);
+  const urgencyRollup = useMemo(
+    () => rollupUrgency(urgencyEntries.map((entry) => entry.urgency)),
+    [urgencyEntries],
+  );
+  const urgentCycleTargets = useMemo(() => urgencyCycleOrder(urgencyEntries), [urgencyEntries]);
+  cycleUrgentBotRef.current = (step) => {
+    const nextId = cycleBotId(urgentCycleTargets, inGroup ? undefined : active?.id, step);
+    if (!nextId) return false;
+    const target = urgentCycleTargets.find((entry) => entry.id === nextId);
+    if (!target) return false;
+    multiviewOpenPreference.set(false);
+    setMobileSidebarOpen(false);
+    openSpaceChat(target.spaceId, `/app/${target.id}`);
+    return true;
+  };
+  useEffect(() => {
+    document.title = documentTitleWithUrgency(baseTitleRef.current, urgencyRollup);
+    return () => {
+      document.title = baseTitleRef.current;
+    };
+  }, [urgencyRollup]);
   const { replyToMessage, quoteMessage, markMessageUnread } = useMessageActions({
     activeId: active?.id,
     groupId,

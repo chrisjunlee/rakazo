@@ -87,6 +87,63 @@ describe("createRepos.listBots", () => {
     expect(recovered[0]).toMatchObject({ status: "idle", runErrorId: null });
   });
 
+  it("reports unseen completed runs when unread and clears done when read", async () => {
+    const completedAt = new Date("2026-08-20T12:00:00.000Z");
+    const readAt = new Date("2026-08-20T11:00:00.000Z");
+    const unreadBot = {
+      ...baseBot,
+      thread: { id: "thread-1", reads: [{ unread: true, lastReadSeq: 2 }], messages: [], runs: [] },
+    };
+    const readBot = {
+      ...baseBot,
+      id: "bot-2",
+      thread: {
+        id: "thread-2",
+        reads: [{ unread: false, lastReadSeq: 3 }],
+        messages: [],
+        runs: [],
+      },
+    };
+    const queryRaw = vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          id: "run-1",
+          threadId: "thread-1",
+          status: "completed",
+          lastCompletedRunId: "run-1",
+          lastCompletedRunAt: completedAt,
+          lastCompletedRunSeq: 3,
+          lastReadAt: readAt,
+        },
+        {
+          id: "run-2",
+          threadId: "thread-2",
+          status: "completed",
+          lastCompletedRunId: "run-2",
+          lastCompletedRunAt: completedAt,
+          lastCompletedRunSeq: 3,
+          lastReadAt: completedAt,
+        },
+      ])
+      .mockResolvedValueOnce([]);
+    const repos = createRepos({
+      bot: { findMany: vi.fn(async () => [unreadBot, readBot]) },
+      $queryRaw: queryRaw,
+    } as unknown as PrismaClient);
+    const listed = await repos.listBots(actor);
+    expect(listed[0]).toMatchObject({
+      lastCompletedRunAt: completedAt.toISOString(),
+      lastReadAt: readAt.toISOString(),
+      hasUnseenCompletedRun: true,
+    });
+    expect(listed[1]).toMatchObject({
+      lastCompletedRunAt: completedAt.toISOString(),
+      lastReadAt: completedAt.toISOString(),
+      hasUnseenCompletedRun: false,
+    });
+  });
+
   it("classifies initial preview runs once across bots, including non-peer results", async () => {
     const prisma = {
       spacePolicy: { findUnique: async () => null },
@@ -540,6 +597,9 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
         pinned: true,
         sectionId: null,
         unread: true,
+        lastCompletedRunAt: null,
+        lastReadAt: null,
+        hasUnseenCompletedRun: false,
         snoozedUntil: "2026-08-21T09:00:00.000Z",
         parentBotId: null,
         preview: "Waiting for a reply",

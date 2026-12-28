@@ -173,6 +173,38 @@ export function canRetryRun(
  */
 export const BACKGROUND_HELPER_TRIGGER = "helper";
 export const HELPER_RESULT_TRIGGER = "helper_result";
+/** Triggers excluded from user-visible "last completed run" / unseen Done state. */
+export const UNSEEN_COMPLETED_RUN_EXCLUDED_TRIGGERS = [
+  "bot_message",
+  "tickets",
+  BACKGROUND_HELPER_TRIGGER,
+] as const satisfies readonly RunTrigger[];
+
+/** True when a thread is unread and has a completed run newer than the member's read cursor. */
+export function hasUnseenCompletedRun(input: {
+  unread: boolean;
+  lastCompletedRunAt: string | Date | null | undefined;
+  lastCompletedRunSeq?: number | null;
+  lastReadSeq?: number | null;
+  lastReadAt?: string | Date | null;
+}): boolean {
+  if (!input.unread || !input.lastCompletedRunAt) return false;
+  if (typeof input.lastCompletedRunSeq === "number" && typeof input.lastReadSeq === "number") {
+    return input.lastCompletedRunSeq > input.lastReadSeq;
+  }
+  if (input.lastReadAt != null) {
+    const completedMs =
+      input.lastCompletedRunAt instanceof Date
+        ? input.lastCompletedRunAt.getTime()
+        : Date.parse(input.lastCompletedRunAt);
+    const readMs =
+      input.lastReadAt instanceof Date ? input.lastReadAt.getTime() : Date.parse(input.lastReadAt);
+    if (Number.isFinite(completedMs) && Number.isFinite(readMs)) {
+      return completedMs > readMs;
+    }
+  }
+  return true;
+}
 /** The result a stopped background helper's card settles with, beside status "failed". */
 export const STOPPED_HELPER_RESULT = "stopped";
 

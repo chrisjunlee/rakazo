@@ -247,6 +247,40 @@ describe("shellShortcut", () => {
     expect(shellShortcut(keyEvent({ key: "Tab", ctrlKey: true, repeat: true }), macApp)).toBeNull();
   });
 
+  it("cycles urgent bots with Alt+J/K including macOS Option glyphs", () => {
+    for (const host of [macApp, windowsApp, macBrowser, windowsBrowser]) {
+      expect(shellShortcut(keyEvent({ key: "j", code: "KeyJ", altKey: true }), host)).toEqual({
+        type: "next-urgent-bot",
+      });
+      expect(shellShortcut(keyEvent({ key: "k", code: "KeyK", altKey: true }), host)).toEqual({
+        type: "previous-urgent-bot",
+      });
+    }
+    expect(shellShortcut(keyEvent({ key: "∆", code: "KeyJ", altKey: true }), macBrowser)).toEqual({
+      type: "next-urgent-bot",
+    });
+    expect(shellShortcut(keyEvent({ key: "˚", code: "KeyK", altKey: true }), macBrowser)).toEqual({
+      type: "previous-urgent-bot",
+    });
+    expect(shellShortcut(keyEvent({ key: "j", altKey: true }), windowsBrowser)).toEqual({
+      type: "next-urgent-bot",
+    });
+    expect(shellShortcut(keyEvent({ key: "k", altKey: true }), windowsBrowser)).toEqual({
+      type: "previous-urgent-bot",
+    });
+    for (const ignored of [
+      { key: "j", code: "KeyJ", altKey: true, shiftKey: true },
+      { key: "j", code: "KeyJ", altKey: true, ctrlKey: true },
+      { key: "j", code: "KeyJ", altKey: true, metaKey: true },
+      { key: "j", code: "KeyJ", altKey: true, repeat: true },
+      { key: "j", code: "KeyJ", altKey: true, isComposing: true },
+      { key: "j", code: "KeyJ", altKey: true, keyCode: 229 },
+      { key: "j", code: "KeyJ", altKey: true, target: textarea },
+    ]) {
+      expect(shellShortcut(keyEvent(ignored), macBrowser)).toBeNull();
+    }
+  });
+
   it.each([
     ["ArrowDown", "next-bot"],
     ["ArrowUp", "previous-bot"],

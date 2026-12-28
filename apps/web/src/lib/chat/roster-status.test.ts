@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   compactRosterStatusLabel,
+  rosterDoneStatusLabel,
   rosterHasUndismissedRunError,
   rosterWorkStatusLabel,
 } from "./roster-status";
@@ -43,5 +44,11 @@ describe("compactRosterStatusLabel", () => {
 
   it("does not add status text to idle rows", () => {
     expect(compactRosterStatusLabel("idle")).toBeNull();
+  });
+});
+
+describe("rosterDoneStatusLabel", () => {
+  it("labels unseen completed runs as Done", () => {
+    expect(rosterDoneStatusLabel()).toBe("Done");
   });
 });

@@ -59,9 +59,18 @@ export function useChatRead({
   const updateBotUnread = useCallback((id: string, unread: boolean) => {
     setBots((current) => {
       const bot = current.find((candidate) => candidate.id === id);
-      if (!bot || bot.unread === unread) return current;
+      const nextUnseen = unread ? bot?.hasUnseenCompletedRun : false;
+      if (!bot || (bot.unread === unread && bot.hasUnseenCompletedRun === nextUnseen)) {
+        return current;
+      }
       return current.map((candidate) =>
-        candidate.id === id ? { ...candidate, unread } : candidate,
+        candidate.id === id
+          ? {
+              ...candidate,
+              unread,
+              ...(unread ? {} : { hasUnseenCompletedRun: false }),
+            }
+          : candidate,
       );
     });
   }, []);

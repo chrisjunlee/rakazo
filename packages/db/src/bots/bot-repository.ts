@@ -15,7 +15,13 @@ import {
   initialBotMemory,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
-import { ClientError, displayName, phoneCallSettings, ringingCall } from "@rakazo/core";
+import {
+  ClientError,
+  displayName,
+  hasUnseenCompletedRun,
+  phoneCallSettings,
+  ringingCall,
+} from "@rakazo/core";
 import { isOwnerRole } from "../billing/billing.js";
 import type { ComputerMode } from "../computers/computers.js";
 import {
@@ -99,6 +105,26 @@ function rosterUpdatedAt(newestMessage: { createdAt: Date } | undefined, botUpda
   return newestMessage?.createdAt ?? botUpdatedAt;
 }
 
+function completedRunFields(thread: {
+  reads: Array<{ unread: boolean; lastReadSeq?: number }>;
+  lastCompletedRunAt?: Date | null;
+  lastCompletedRunSeq?: number | null;
+  lastReadAt?: Date | null;
+}) {
+  const read = thread.reads[0];
+  return {
+    lastCompletedRunAt: thread.lastCompletedRunAt?.toISOString() ?? null,
+    lastReadAt: thread.lastReadAt?.toISOString() ?? null,
+    hasUnseenCompletedRun: hasUnseenCompletedRun({
+      unread: read?.unread ?? false,
+      lastCompletedRunAt: thread.lastCompletedRunAt ?? null,
+      lastCompletedRunSeq: thread.lastCompletedRunSeq ?? null,
+      lastReadSeq: read?.lastReadSeq ?? null,
+      lastReadAt: thread.lastReadAt ?? null,
+    }),
+  };
+}
+
 function mapBot(
   bot: {
     id: string;
@@ -117,7 +143,13 @@ function mapBot(
     memoryScope: string | null;
     createdAt: Date;
     updatedAt: Date;
-    thread: { id: string; reads: Array<{ unread: boolean; snoozedUntil: Date | null }> } | null;
+    thread: {
+      id: string;
+      reads: Array<{ unread: boolean; snoozedUntil: Date | null; lastReadSeq?: number }>;
+      lastCompletedRunAt?: Date | null;
+      lastCompletedRunSeq?: number | null;
+      lastReadAt?: Date | null;
+    } | null;
     computer: { scope: string } | null;
     voiceId?: string | null;
     autoSpeak?: boolean;
@@ -161,6 +193,7 @@ function mapBot(
     sectionId: bot.sectionId,
     archivedAt: bot.archivedAt?.toISOString() ?? null,
     unread: unreadFor(bot.thread),
+    ...completedRunFields(bot.thread),
     snoozedUntil: snoozedUntilFor(bot.thread),
     parentBotId: bot.parentBotId,
     memoryScope: bot.memoryScope as "isolated" | "shared" | null,
@@ -322,7 +355,11 @@ export function createRepos(
         orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
       });
     const rows = (await readWithViewerThreads(prisma, where, userId, read)).map(withViewerThread);
-    const bots = await withNewestThreadMessages(prisma, await withLatestBotRuns(prisma, rows), 1);
+    const bots = await withNewestThreadMessages(
+      prisma,
+      await withLatestBotRuns(prisma, rows, userId),
+      1,
+    );
     return bots.map((bot) => {
       if (!bot.thread) throw new IsolationError("Bot is missing its thread");
       const activeRun = primaryActiveRun(bot.runs);
@@ -338,6 +375,7 @@ export function createRepos(
         pinned: bot.pinned,
         sectionId: bot.sectionId,
         unread: unreadFor(bot.thread),
+        ...completedRunFields(bot.thread),
         snoozedUntil: snoozedUntilFor(bot.thread),
         parentBotId: bot.parentBotId,
         preview: previewFromBlocks(bot.thread.messages[0]?.blocks),
@@ -397,7 +435,7 @@ export function createRepos(
     const threadIds = rows.flatMap((bot) => (bot.thread ? [bot.thread.id] : []));
     const profile = options.detail && rows[0]?.avatarSetPinned ? rows[0] : undefined;
     const [bots, callMessages, { previews, newestAt }, avatarOwner] = await Promise.all([
-      withLatestBotRuns(prisma, rows),
+      withLatestBotRuns(prisma, rows, actor.userId),
       capabilities.phoneCallsEnabled && threadIds.length
         ? prisma.message.findMany({
             where: {

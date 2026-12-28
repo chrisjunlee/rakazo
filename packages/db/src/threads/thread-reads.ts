@@ -16,7 +16,10 @@ type Reader = { threadId: string; spaceId: string; userId: string };
 
 /** Selects one person's read state on a thread, for `unreadFor` and `snoozedUntilFor`. */
 export function readStateFor(userId: string) {
-  return { where: { userId }, select: { unread: true, snoozedUntil: true } } as const;
+  return {
+    where: { userId },
+    select: { unread: true, snoozedUntil: true, lastReadSeq: true },
+  } as const;
 }
 
 export function unreadFor(thread: { reads: Array<{ unread: boolean }> }): boolean {

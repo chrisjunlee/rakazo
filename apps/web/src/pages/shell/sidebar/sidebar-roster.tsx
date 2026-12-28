@@ -10,8 +10,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
   ContextMenuTrigger,
   GroupAvatar,
   OptionSelect,
@@ -19,23 +17,17 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@rakazo/ui-web";
-import {
-  ChevronDown,
-  CircleAlert,
-  FolderPlus,
-  Globe,
-  Pencil,
-  Settings,
-  Trash2,
-} from "lucide-react";
+import { ChevronDown, CircleAlert, Globe, Settings } from "lucide-react";
 import type { DragEvent } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { useChatPreload } from "../../../lib/chat/preload-chats";
 import {
   compactRosterStatusLabel,
+  rosterDoneStatusLabel,
   rosterHasUndismissedRunError,
   rosterWorkStatusLabel,
 } from "../../../lib/chat/roster-status";
+import { rollupUrgency, urgencyRollupCount } from "../../../lib/chat/urgency";
 import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-density-pref";
 import type { ChatTarget } from "../../../lib/query/query";
 import { useQueryUserId, useSpaceQueries } from "../../../lib/query/query";
@@ -43,11 +35,18 @@ import { useSpaceRpc } from "../../../lib/query/space-rpc";
 import type { ChatMenuState } from "../chat/chat-context-menu";
 import { ChatMenu } from "../chat/chat-context-menu";
 import { useRedrawAtMidnight } from "../chat/use-redraw-at-midnight";
-import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { isBotVpnBroken } from "../use-computer-vpn";
 import { formatRosterTime } from "./sidebar-roster-time";
+import { SidebarRosterVpnChip } from "./sidebar-roster-vpn-chip";
+import { SidebarSectionMenu } from "./sidebar-section-menu";
 import { SidebarSpace } from "./sidebar-space";
+import {
+  SidebarDoneBadge,
+  SidebarUrgencyPill,
+  sectionUrgencySummary,
+  sidebarItemUrgency,
+} from "./sidebar-urgency-pill";
 import type { sidebarGroupsForSpaces } from "./space-sidebar";
 import type { BulkBotSelection } from "./use-bulk-bot-selection";
 import type { useSidebarView } from "./use-sidebar-view";
@@ -185,6 +184,16 @@ export function SidebarRoster({
     rpc,
     targets: preloadTargets,
   });
+  const urgencyCtx = {
+    inGroup,
+    activeBotId: active?.id,
+    selectedBotIds,
+    dismissedRunErrorIds,
+    displayedRunError,
+    vpnBots: vpn?.overview?.supported ? vpn.overview.bots : undefined,
+  };
+  const urgencyForItem = (item: (typeof sidebarGroups)[number]["bots"][number]) =>
+    sidebarItemUrgency(item, urgencyCtx);
   const renderGroups = (groups: typeof sidebarGroups) => (
     <>
       {groups.map((group, groupIndex) => {
@@ -224,6 +233,7 @@ export function SidebarRoster({
               )
             : 0;
         const chatCount = collapsed ? group.bots.length + descendantBotsCount : 0;
+        const sectionUrgency = sectionUrgencySummary(group, groups, collapsed, urgencyCtx);
         const tiles = group.tiles && !mini;
         const headerDropTarget: RosterDropTarget | null =
           canReorderGroup &&
@@ -375,9 +385,14 @@ export function SidebarRoster({
                     className={`col-start-1 row-start-1 flex w-full min-w-0 items-center justify-between gap-2 rounded-lg px-2.5 ${depth > 0 || botsSidebarDensity === "minimal" ? "py-0.5" : "py-1.5"} text-start text-body-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring`}
                     onContextMenu={section ? (event) => event.currentTarget.focus() : undefined}
                     aria-description={
-                      chatCount > 0
-                        ? t`${plural(chatCount, { one: "# chat", other: "# chats" })}`
-                        : undefined
+                      [
+                        chatCount > 0 &&
+                          t`${plural(chatCount, { one: "# chat", other: "# chats" })}`,
+                        sectionUrgency.urgency !== "idle" &&
+                          t`${sectionUrgency.count} ${sectionUrgency.urgency}`,
+                      ]
+                        .filter(Boolean)
+                        .join(", ") || undefined
                     }
                     aria-label={
                       (collapsed ? t`Expand ${title}` : t`Collapse ${title}`) +
@@ -393,52 +408,39 @@ export function SidebarRoster({
                       ) : null}
                       <span className="truncate">{title}</span>
                     </span>
-                    <span aria-hidden="true" className="grid shrink-0 place-items-center">
-                      {chatCount > 0 ? (
-                        <span className="col-start-1 row-start-1 hidden tabular-nums group-hover/header:invisible group-has-focus-visible/header:invisible [@media(hover:hover)_and_(pointer:fine)]:block">
-                          {chatCount}
-                        </span>
-                      ) : null}
-                      <ChevronDown
-                        size={14}
-                        strokeWidth={1.8}
-                        className={`col-start-1 row-start-1 group-hover/header:visible group-has-focus-visible/header:visible motion-safe:transition-transform [@media(hover:hover)_and_(pointer:fine)]:invisible ${collapsed ? "-rotate-90 rtl:rotate-90" : ""}`}
+                    <span aria-hidden="true" className="flex shrink-0 items-center gap-1.5">
+                      <SidebarUrgencyPill
+                        scope="section"
+                        urgency={sectionUrgency.urgency}
+                        count={sectionUrgency.count}
+                        className={
+                          settingsLabel
+                            ? "group-hover/header:invisible group-has-focus-visible/header:invisible"
+                            : ""
+                        }
                       />
+                      <span className="grid shrink-0 place-items-center">
+                        {chatCount > 0 ? (
+                          <span className="col-start-1 row-start-1 hidden tabular-nums group-hover/header:invisible group-has-focus-visible/header:invisible [@media(hover:hover)_and_(pointer:fine)]:block">
+                            {chatCount}
+                          </span>
+                        ) : null}
+                        <ChevronDown
+                          size={14}
+                          strokeWidth={1.8}
+                          className={`col-start-1 row-start-1 group-hover/header:visible group-has-focus-visible/header:visible motion-safe:transition-transform [@media(hover:hover)_and_(pointer:fine)]:invisible ${collapsed ? "-rotate-90 rtl:rotate-90" : ""}`}
+                        />
+                      </span>
                     </span>
                   </ContextMenuTrigger>
                   {section ? (
-                    <ContextMenuContent
-                      aria-label={t`Actions for ${section.name}`}
-                      className="w-[220px]"
-                    >
-                      {setNewSectionTarget ? (
-                        <ContextMenuItem
-                          onClick={() =>
-                            setNewSectionTarget({
-                              kind: "subsection",
-                              parentSection: section,
-                              spaceId: group.spaceId,
-                            })
-                          }
-                        >
-                          <FolderPlus />
-                          {t`New subsection`}
-                        </ContextMenuItem>
-                      ) : null}
-                      <ContextMenuItem
-                        onClick={() => setRenameSectionTarget({ section, spaceId: group.spaceId })}
-                      >
-                        <Pencil />
-                        {t`Rename section`}
-                      </ContextMenuItem>
-                      <ContextMenuItem
-                        variant="destructive"
-                        onClick={() => setDeleteSectionTarget({ section, spaceId: group.spaceId })}
-                      >
-                        <Trash2 />
-                        {t`Delete section`}
-                      </ContextMenuItem>
-                    </ContextMenuContent>
+                    <SidebarSectionMenu
+                      section={section}
+                      spaceId={group.spaceId}
+                      setNewSectionTarget={setNewSectionTarget}
+                      setRenameSectionTarget={setRenameSectionTarget}
+                      setDeleteSectionTarget={setDeleteSectionTarget}
+                    />
                   ) : null}
                 </ContextMenu>
                 {settingsLabel ? (
@@ -489,6 +491,9 @@ export function SidebarRoster({
                     : undefined;
                 const vpnBroken = isBotVpnBroken(botVpn);
                 const hasVpn = Boolean(botVpn);
+                const rowUrgency = urgencyForItem(item);
+                const rowDone = rowUrgency === "done";
+                const doneLabel = rowDone ? rosterDoneStatusLabel() : null;
                 const compactStatusLabel =
                   (compact || mini || tiles) && item.kind === "bot"
                     ? rowError
@@ -497,7 +502,7 @@ export function SidebarRoster({
                         ? botVpn?.state === "blocked"
                           ? "VPN blocked"
                           : "VPN dropped"
-                        : compactRosterStatusLabel(item.chat.status)
+                        : (compactRosterStatusLabel(item.chat.status) ?? doneLabel)
                     : null;
                 const previewLine =
                   workStatusLabel ??
@@ -548,6 +553,9 @@ export function SidebarRoster({
                     data-roster-group-row={item.kind === "group" ? item.chat.id : undefined}
                     data-roster-bulk-selected={bulkSelected ? "true" : undefined}
                     data-roster-unread={item.chat.unread ? "true" : undefined}
+                    data-roster-urgency={
+                      item.kind === "bot" && rowUrgency !== "idle" ? rowUrgency : undefined
+                    }
                     data-roster-error={rowError && (compact || mini || tiles) ? "true" : undefined}
                     aria-current={selected ? "page" : undefined}
                     aria-label={
@@ -697,18 +705,19 @@ export function SidebarRoster({
                             {compactStatusLabel}
                           </span>
                         ) : null}
-                        {item.chat.unread ? (
+                        {item.chat.unread || rowDone ? (
                           <>
                             <span
                               aria-hidden="true"
-                              data-roster-unread-dot
-                              className="absolute -end-0.5 top-0 size-2 rounded-full bg-unread ring-2 ring-sidebar"
+                              data-roster-unread-dot={rowDone ? undefined : ""}
+                              data-roster-done-dot={rowDone ? "" : undefined}
+                              className={`absolute -end-0.5 top-0 size-2 rounded-full ring-2 ring-sidebar ${rowDone ? "bg-success" : "bg-unread"}`}
                             />
                             <span
                               id={`roster-unread-${item.kind}-${item.chat.id}`}
                               className="sr-only"
                             >
-                              <Trans> (unread)</Trans>
+                              {rowDone ? <Trans> (done)</Trans> : <Trans> (unread)</Trans>}
                             </span>
                           </>
                         ) : null}
@@ -760,6 +769,7 @@ export function SidebarRoster({
                             ) : null}
                           </div>
                           <div className="flex shrink-0 items-center gap-1.5">
+                            {rowDone && !compact ? <SidebarDoneBadge label={doneLabel} /> : null}
                             {item.woke ? (
                               <span
                                 data-roster-woke
@@ -775,11 +785,12 @@ export function SidebarRoster({
                                 {formatRosterTime(item.chat.updatedAt)}
                               </span>
                             ) : null}
-                            {item.chat.unread ? (
+                            {item.chat.unread || rowDone ? (
                               <span
                                 aria-hidden="true"
-                                data-roster-unread-dot
-                                className="inline-block h-2 w-2 rounded-full bg-unread"
+                                data-roster-unread-dot={rowDone ? undefined : ""}
+                                data-roster-done-dot={rowDone ? "" : undefined}
+                                className={`inline-block h-2 w-2 rounded-full ${rowDone ? "bg-success" : "bg-unread"}`}
                               />
                             ) : null}
                           </div>
@@ -791,16 +802,20 @@ export function SidebarRoster({
                               data-roster-status={
                                 rowError
                                   ? "error"
-                                  : item.kind === "bot"
-                                    ? item.chat.status
-                                    : undefined
+                                  : rowDone
+                                    ? "done"
+                                    : item.kind === "bot"
+                                      ? item.chat.status
+                                      : undefined
                               }
                               className={`mt-0.5 flex items-center gap-1 text-label ${
                                 rowError
                                   ? "font-medium text-destructive"
                                   : workStatusLabel
                                     ? "font-semibold text-status-working"
-                                    : "font-medium text-foreground/75"
+                                    : rowDone
+                                      ? "font-semibold text-success"
+                                      : "font-medium text-foreground/75"
                               }`}
                             >
                               {rowError ? <CircleAlert size={12} aria-hidden="true" /> : null}
@@ -892,9 +907,11 @@ export function SidebarRoster({
                                     ? "text-destructive"
                                     : workStatusLabel
                                       ? "font-medium text-status-working"
-                                      : compactStatusLabel
-                                        ? "font-medium text-foreground"
-                                        : "text-muted-foreground"
+                                      : rowDone
+                                        ? "font-medium text-success"
+                                        : compactStatusLabel
+                                          ? "font-medium text-foreground"
+                                          : "text-muted-foreground"
                                 }`}
                               >
                                 {compactStatusLabel ?? previewLine}
@@ -907,36 +924,12 @@ export function SidebarRoster({
                       )}
                     </ChatMenu>
                     {hasVpn && botVpn ? (
-                      <ComputerVpnPopover
+                      <SidebarRosterVpnChip
                         botId={item.chat.id}
                         botName={item.chat.name}
+                        botVpn={botVpn}
                         vpn={vpn!}
-                        side="right"
-                        align="start"
-                        trigger={
-                          <button
-                            type="button"
-                            aria-label={`VPN for ${item.chat.name}`}
-                            onClick={(event) => event.stopPropagation()}
-                            className={`absolute z-10 opacity-90 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                              mini || tiles
-                                ? "bottom-0.5 end-0.5 rounded-full bg-sidebar"
-                                : "end-2 top-1/2 -translate-y-1/2 rounded-full"
-                            }`}
-                          >
-                            <ComputerVpnFlagChip botVpn={botVpn} overview={vpn!.overview} compact />
-                            {vpn!.opsec?.some(
-                              (warning) =>
-                                warning.kind !== "leak" && warning.botIds.includes(item.chat.id),
-                            ) ? (
-                              <span
-                                data-testid="roster-opsec-warning"
-                                title="Privacy warning: open to see it"
-                                className="absolute -start-0.5 -top-0.5 size-2 rounded-[1px] bg-amber-400 ring-1 ring-sidebar"
-                              />
-                            ) : null}
-                          </button>
-                        }
+                        compactOffset={Boolean(mini || tiles)}
                       />
                     ) : null}
                   </div>
@@ -976,6 +969,9 @@ export function SidebarRoster({
         const first = groups[0]!;
         const key = `space:${spaceId}`;
         const collapsed = !searching && collapsedSidebarSections.has(key);
+        const spaceRollup = rollupUrgency(
+          groups.flatMap((group) => group.bots.map(urgencyForItem)),
+        );
         return (
           <SidebarSpace
             key={spaceId}
@@ -985,6 +981,8 @@ export function SidebarRoster({
             shared={first.shared}
             empty={Boolean(first.emptySpaceId)}
             collapsed={collapsed}
+            urgency={spaceRollup.urgency}
+            urgencyCount={urgencyRollupCount(spaceRollup)}
             onToggle={() => {
               if (!searching) toggleSidebarSection(key);
             }}

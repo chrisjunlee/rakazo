@@ -127,6 +127,7 @@ export function useSidebarView({
     setCollapsed,
     setCollapsedPref,
     mini,
+    sidebarSpaces,
     sidebarGroups,
     snoozed,
     inbox,

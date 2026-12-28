@@ -293,6 +293,82 @@ describe("mountFleetRoutes", () => {
         pendingApprovalsCount: 1,
       });
     });
+
+    it("exposes lastCompletedRunAt, lastReadAt, and hasUnseenCompletedRun based on read state", async () => {
+      const updatedAt = new Date("2026-12-07T20:00:00.000Z");
+      const completedAt = new Date("2026-12-07T20:05:00.000Z");
+      const readAt = new Date("2026-12-07T20:00:00.000Z");
+      const { app } = createTestApp({
+        prisma: {
+          bot: {
+            findMany: vi.fn().mockResolvedValue([
+              {
+                id: "bot-done",
+                spaceId: "space-1",
+                name: "DoneBot",
+                description: null,
+                color: "green",
+                modelId: null,
+                updatedAt,
+                thread: { id: "thread-done", nextMessageSeq: 4 },
+                computer: null,
+              },
+              {
+                id: "bot-read",
+                spaceId: "space-1",
+                name: "ReadBot",
+                description: null,
+                color: "blue",
+                modelId: null,
+                updatedAt,
+                thread: { id: "thread-read", nextMessageSeq: 4 },
+                computer: null,
+              },
+            ]),
+          },
+          run: {
+            findMany: vi.fn().mockImplementation(async (args: { where?: { status?: unknown } }) => {
+              if (args.where?.status === "completed") {
+                return [
+                  { id: "run-done", threadId: "thread-done", completedAt },
+                  { id: "run-read", threadId: "thread-read", completedAt },
+                ];
+              }
+              return [];
+            }),
+          },
+          threadRead: {
+            findMany: vi.fn().mockResolvedValue([
+              { threadId: "thread-done", unread: true, lastReadSeq: 2 },
+              { threadId: "thread-read", unread: false, lastReadSeq: 3 },
+            ]),
+          },
+          message: {
+            findMany: vi.fn().mockResolvedValue([
+              { threadId: "thread-done", seq: 2, runId: null, createdAt: readAt },
+              { threadId: "thread-done", seq: 3, runId: "run-done", createdAt: completedAt },
+              { threadId: "thread-read", seq: 3, runId: "run-read", createdAt: completedAt },
+            ]),
+          },
+        },
+      });
+
+      const response = await app.request("/api/fleet/overview");
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as { bots: Array<Record<string, unknown>> };
+      expect(body.bots[0]).toMatchObject({
+        botId: "bot-done",
+        lastCompletedRunAt: completedAt.toISOString(),
+        lastReadAt: readAt.toISOString(),
+        hasUnseenCompletedRun: true,
+      });
+      expect(body.bots[1]).toMatchObject({
+        botId: "bot-read",
+        lastCompletedRunAt: completedAt.toISOString(),
+        lastReadAt: completedAt.toISOString(),
+        hasUnseenCompletedRun: false,
+      });
+    });
   });
 
   describe("GET /api/fleet/inbox & POST /api/fleet/inbox/resolve", () => {

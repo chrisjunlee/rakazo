@@ -109,6 +109,12 @@ export const BotSchema = z.object({
   sectionId: Id.nullable(),
   archivedAt: z.string().nullable(),
   unread: z.boolean(),
+  /** ISO timestamp of the newest user-visible completed run on the viewer's thread. */
+  lastCompletedRunAt: z.string().nullable().optional(),
+  /** ISO timestamp of the message at the viewer's read cursor, or null if none read. */
+  lastReadAt: z.string().nullable().optional(),
+  /** Server-computed Done urgency flag: unread thread with a completed run past the read cursor. */
+  hasUnseenCompletedRun: z.boolean().optional(),
   /** Hidden from the viewer's chat list until then; past, the chat has just woken. */
   snoozedUntil: z.string().nullable().optional(),
   parentBotId: Id.nullable(),

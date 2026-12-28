@@ -12,7 +12,9 @@ import { FleetInboxResolveRequestSchema } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   fallbackProfilesAfterSwitch,
+  hasUnseenCompletedRun,
   isApprovalAskBlock,
+  UNSEEN_COMPLETED_RUN_EXCLUDED_TRIGGERS,
   validTimezoneOrUtc,
   wallClock,
   zonedDateTime,
@@ -216,16 +218,78 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
     ]);
 
     const threadIds = bots.flatMap((bot) => (bot.thread ? [bot.thread.id] : []));
-    const threadReads =
+    const [threadReads, completedRunRows] =
       threadIds.length > 0
-        ? await runAsSystem("fleet.overview.reads", () =>
-            deps.prisma.threadRead.findMany({
-              where: { userId: actor.userId, threadId: { in: threadIds } },
-              select: { threadId: true, lastReadSeq: true },
+        ? await Promise.all([
+            runAsSystem("fleet.overview.reads", () =>
+              deps.prisma.threadRead.findMany({
+                where: { userId: actor.userId, threadId: { in: threadIds } },
+                select: { threadId: true, unread: true, lastReadSeq: true },
+              }),
+            ),
+            runAsSystem("fleet.overview.completed_runs", () =>
+              deps.prisma.run.findMany({
+                where: {
+                  spaceId: { in: spaceIds },
+                  threadId: { in: threadIds },
+                  status: "completed",
+                  completedAt: { not: null },
+                  trigger: { notIn: [...UNSEEN_COMPLETED_RUN_EXCLUDED_TRIGGERS] },
+                },
+                orderBy: [{ completedAt: "desc" }, { id: "desc" }],
+                distinct: ["threadId"],
+                select: { id: true, threadId: true, completedAt: true },
+              }),
+            ),
+          ])
+        : [[], []];
+    const readByThread = new Map(threadReads.map((row) => [row.threadId, row]));
+    const readSeqByThread = new Map(threadReads.map((row) => [row.threadId, row.lastReadSeq]));
+    const completedRunByThread = new Map<string, { id: string; completedAt: Date }>();
+    for (const row of completedRunRows) {
+      if (!(row.completedAt instanceof Date)) continue;
+      if (!completedRunByThread.has(row.threadId)) {
+        completedRunByThread.set(row.threadId, { id: row.id, completedAt: row.completedAt });
+      }
+    }
+    const messageFilters: Array<
+      { threadId: string; seq: number } | { threadId: string; runId: string }
+    > = [];
+    const messageThreadIds = new Set<string>();
+    for (const read of threadReads) {
+      if (read.lastReadSeq >= 0) {
+        messageThreadIds.add(read.threadId);
+        messageFilters.push({ threadId: read.threadId, seq: read.lastReadSeq });
+      }
+    }
+    for (const [threadId, run] of completedRunByThread) {
+      messageThreadIds.add(threadId);
+      messageFilters.push({ threadId, runId: run.id });
+    }
+    const cursorMessages =
+      messageFilters.length > 0 && typeof deps.prisma.message?.findMany === "function"
+        ? await runAsSystem("fleet.overview.read_markers", () =>
+            deps.prisma.message.findMany({
+              where: { threadId: { in: [...messageThreadIds] }, OR: messageFilters },
+              select: { threadId: true, seq: true, runId: true, createdAt: true },
             }),
           )
         : [];
-    const readSeqByThread = new Map(threadReads.map((row) => [row.threadId, row.lastReadSeq]));
+    const lastReadAtByThread = new Map<string, Date>();
+    const lastCompletedRunSeqByThread = new Map<string, number>();
+    for (const message of cursorMessages) {
+      const read = readByThread.get(message.threadId);
+      if (read && message.seq === read.lastReadSeq && message.createdAt instanceof Date) {
+        lastReadAtByThread.set(message.threadId, message.createdAt);
+      }
+      const completed = completedRunByThread.get(message.threadId);
+      if (completed && message.runId === completed.id && typeof message.seq === "number") {
+        const previous = lastCompletedRunSeqByThread.get(message.threadId);
+        if (previous === undefined || message.seq > previous) {
+          lastCompletedRunSeqByThread.set(message.threadId, message.seq);
+        }
+      }
+    }
 
     const runsByBot = new Map<string, Array<{ id: string; status: string; trigger: string }>>();
     for (const run of activeRuns) {
@@ -298,9 +362,16 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
       }
 
       const nextSeq = bot.thread?.nextMessageSeq ?? 0;
+      const readRow = bot.thread ? readByThread.get(bot.thread.id) : undefined;
       const readSeq = bot.thread ? readSeqByThread.get(bot.thread.id) : undefined;
       const unreadCount =
         readSeq === undefined || nextSeq === 0 ? 0 : Math.max(0, nextSeq - 1 - readSeq);
+      const completedRun = bot.thread ? completedRunByThread.get(bot.thread.id) : undefined;
+      const lastReadAt = bot.thread ? (lastReadAtByThread.get(bot.thread.id) ?? null) : null;
+      const lastCompletedRunSeq = bot.thread
+        ? (lastCompletedRunSeqByThread.get(bot.thread.id) ?? null)
+        : null;
+      const unread = readRow?.unread === true;
 
       return {
         botId: bot.id,
@@ -323,6 +394,15 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
         activeRunId: botRuns[0]?.id ?? null,
         activeRunTrigger: botRuns[0]?.trigger ?? null,
         unreadCount,
+        lastCompletedRunAt: completedRun?.completedAt.toISOString() ?? null,
+        lastReadAt: lastReadAt?.toISOString() ?? null,
+        hasUnseenCompletedRun: hasUnseenCompletedRun({
+          unread,
+          lastCompletedRunAt: completedRun?.completedAt ?? null,
+          lastCompletedRunSeq,
+          lastReadSeq: readRow?.lastReadSeq ?? null,
+          lastReadAt,
+        }),
         pendingApprovalsCount,
         todayCostUsd: Number((costByBot.get(bot.id) ?? 0).toFixed(6)),
         todayCostComplete: costCompleteByBot.get(bot.id) ?? true,

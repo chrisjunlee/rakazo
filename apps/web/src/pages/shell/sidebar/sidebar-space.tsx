@@ -3,6 +3,8 @@ import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger } from "@ra
 import { ChevronDown, Globe, Lock, Settings, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
+import type { AgentUrgency } from "../../../lib/chat/urgency";
+import { SidebarUrgencyPill, useUrgencyAriaLabel } from "./sidebar-urgency-pill";
 
 export function SidebarSpace({
   spaceId,
@@ -11,6 +13,8 @@ export function SidebarSpace({
   shared,
   empty,
   collapsed,
+  urgency = "idle",
+  urgencyCount = 0,
   onToggle,
   onOpen,
   onSettings,
@@ -22,6 +26,8 @@ export function SidebarSpace({
   shared: boolean;
   empty: boolean;
   collapsed: boolean;
+  urgency?: AgentUrgency;
+  urgencyCount?: number;
   onToggle: () => void;
   onOpen: () => void;
   onSettings: () => void;
@@ -30,11 +36,18 @@ export function SidebarSpace({
   const { t } = useLingui();
   const label = empty ? t`Open ${name}` : collapsed ? t`Expand ${name}` : t`Collapse ${name}`;
   const settingsLabel = t`Settings for ${name}`;
+  const urgencyLabel = useUrgencyAriaLabel(urgency, urgencyCount);
   const SpaceIcon = hasGuests ? Globe : shared ? Users : Lock;
   const heading = (
     <>
       <SpaceIcon size={13} strokeWidth={2} aria-hidden="true" className="shrink-0" />
-      <span className={`min-w-0 flex-1 truncate ${empty ? "" : "pe-6"}`}>{name}</span>
+      <span className={`min-w-0 flex-1 truncate ${empty ? "" : "pe-1"}`}>{name}</span>
+      <SidebarUrgencyPill
+        scope="space"
+        urgency={urgency}
+        count={urgencyCount}
+        className="group-hover/space:invisible group-has-focus-visible/space:invisible"
+      />
       {empty ? null : (
         <ChevronDown
           size={14}
@@ -46,13 +59,16 @@ export function SidebarSpace({
   );
   const triggerProps = {
     className: `col-start-1 row-start-1 flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-start text-body-sm font-semibold text-foreground hover:bg-sidebar-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring ${empty ? "pe-8" : ""}`,
-    "aria-label": hasGuests ? `${label}, ${t`Shared with guests`}` : label,
+    "aria-label": [label, hasGuests ? t`Shared with guests` : null, urgencyLabel]
+      .filter(Boolean)
+      .join(", "),
   };
   return (
     <Collapsible
       open={empty || !collapsed}
       onOpenChange={onToggle}
       data-sidebar-space={spaceId}
+      data-space-urgency={urgency !== "idle" ? urgency : undefined}
       className="flex flex-col gap-0.5"
     >
       <div className="group/space mt-2 grid rounded-lg">

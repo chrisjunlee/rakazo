@@ -18,6 +18,9 @@ export type FleetBotSummary = {
   vpnOpsecStatus?: "verified" | "warning" | "alert" | "off" | string | null;
   vpnAlert?: string | null;
   unreadCount: number;
+  lastCompletedRunAt?: string | null;
+  lastReadAt?: string | null;
+  hasUnseenCompletedRun?: boolean;
   todayCostUsd: number;
   todayCostComplete?: boolean;
   needsYouCount: number;
@@ -144,6 +147,10 @@ function normalizeBotSummary(raw: unknown): FleetBotSummary | null {
       asString(rec.vpnOpsecStatus || vpnState || vpn?.opsecStatus || vpn?.status) || null,
     vpnAlert,
     unreadCount,
+    lastCompletedRunAt: typeof rec.lastCompletedRunAt === "string" ? rec.lastCompletedRunAt : null,
+    lastReadAt: typeof rec.lastReadAt === "string" ? rec.lastReadAt : null,
+    hasUnseenCompletedRun:
+      typeof rec.hasUnseenCompletedRun === "boolean" ? rec.hasUnseenCompletedRun : undefined,
     todayCostUsd: asNumber(rec.todayCostUsd ?? rec.costTodayUsd ?? rec.todaySpendUsd, 0),
     todayCostComplete: rec.todayCostComplete !== false,
     needsYouCount,
