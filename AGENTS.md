@@ -45,3 +45,14 @@ Rules a check cannot hold. `pnpm checks`, `pnpm lint`, typecheck and the PR meta
 - After opening a PR, follow `.agents/skills/pr-watch/SKILL.md` until CI and review bots finish. Before fixing a bot finding, decide whether the code belongs; refute wrong findings with evidence instead of adding guards, and fix real ones in one push.
 - When reviewing a PR, judge it against this file and recommend removing code that does not belong.
 - New convention that can be checked mechanically: add a check under `scripts/checks/` (see its README) instead of prose here.
+
+## Shipping
+
+A verified fix ships in this order; the local install never waits on CI.
+
+1. Commit locally (run the checks above first).
+2. Build and deploy to the local OrbStack stack (`~/srv/rakazo`) immediately: `bash ~/projects/openbot/ops/deploy-local.sh` — it builds `infra/compose/Dockerfile` from the commit with `GIT_SHA=<commit>`, tags `sha-<commit>`, backs up + updates `~/srv/rakazo/.env`, runs `docker compose up -d --wait --pull never --no-build`, then verifies `/internal/health` `revision` and the newest migration. No GHCR pull, no CI wait.
+3. Only then push to `origin/main` and monitor `ci` + `publish-server-image` to green; fix failures and re-push.
+4. Close the bead with receipts (commit SHA, local health revision, CI run IDs) — never leave a claimed bead `in_progress`.
+
+Local desktop and web E2E suites still belong to CI; run the tests that cover your change locally.
