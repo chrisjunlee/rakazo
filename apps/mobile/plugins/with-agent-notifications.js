@@ -72,6 +72,7 @@ function addNotificationExtension(project, root, config) {
       APPLICATION_EXTENSION_API_ONLY: "YES",
       CODE_SIGN_ENTITLEMENTS: `${TARGET}/${TARGET}.entitlements`,
       CODE_SIGN_STYLE: "Automatic",
+      ...(config.ios?.appleTeamId ? { DEVELOPMENT_TEAM: config.ios.appleTeamId } : {}),
       CURRENT_PROJECT_VERSION: config.ios?.buildNumber ?? "1",
       GENERATE_INFOPLIST_FILE: "NO",
       INFOPLIST_FILE: `${TARGET}/Info.plist`,

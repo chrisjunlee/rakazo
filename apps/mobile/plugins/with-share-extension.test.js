@@ -5,7 +5,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, it } from "vitest";
 import { addNotificationExtension } from "./with-agent-notifications.js";
-import { renameShareExtension, separateShareExtensionFiles } from "./with-share-extension.js";
+import {
+  renameShareExtension,
+  separateShareExtensionFiles,
+  setShareExtensionTeam,
+} from "./with-share-extension.js";
 
 const require = createRequire(import.meta.url);
 const plugins = require.resolve("expo/config-plugins");
@@ -100,5 +104,33 @@ it("keeps the share extension's Info.plist out of the other extensions' groups",
     expect(members.get(plist.value)).toBe(1);
     writeFileSync(file, project.writeSync());
     expect(() => xcode.project(file).parseSync()).not.toThrow();
+  });
+});
+
+it("sets DEVELOPMENT_TEAM on the share extension Debug and Release configurations", () => {
+  withTemplateProject((project) => {
+    const objects = project.hash.project.objects;
+    objects.PBXTargetDependency ??= {};
+    objects.PBXContainerItemProxy ??= {};
+    const target = project.addTarget(
+      "expo-sharing-extension",
+      "app_extension",
+      "expo-sharing-extension",
+      "test.example.app.expo-sharing-extension",
+    );
+    const configList = objects.XCConfigurationList[target.pbxNativeTarget.buildConfigurationList];
+    const settingsSection = project.pbxXCBuildConfigurationSection();
+    expect(configList.buildConfigurations).toHaveLength(2);
+    for (const { value } of configList.buildConfigurations) {
+      settingsSection[value].buildSettings.PRODUCT_NAME = '"$(TARGET_NAME)"';
+    }
+    setShareExtensionTeam(project, undefined);
+    for (const { value } of configList.buildConfigurations) {
+      expect(settingsSection[value].buildSettings.DEVELOPMENT_TEAM).toBeUndefined();
+    }
+    setShareExtensionTeam(project, "A69975V328");
+    for (const { value } of configList.buildConfigurations) {
+      expect(settingsSection[value].buildSettings.DEVELOPMENT_TEAM).toBe("A69975V328");
+    }
   });
 });

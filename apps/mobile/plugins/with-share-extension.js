@@ -23,6 +23,22 @@ function separateShareExtensionFiles(project) {
   giveGroupOwnFiles(project, uuid);
 }
 
+/** Sets DEVELOPMENT_TEAM on the share extension target, which uses PRODUCT_NAME = $(TARGET_NAME). */
+function setShareExtensionTeam(project, appleTeamId) {
+  if (!appleTeamId) return;
+  const targets = project.pbxNativeTargetSection();
+  const target = Object.values(targets).find(
+    (entry) => typeof entry === "object" && entry.name?.replaceAll?.('"', "") === TARGET,
+  );
+  if (!target) throw new Error(`${TARGET} target is missing`);
+  const configurations =
+    project.hash.project.objects.XCConfigurationList[target.buildConfigurationList];
+  const settings = project.pbxXCBuildConfigurationSection();
+  for (const { value } of configurations.buildConfigurations) {
+    settings[value].buildSettings.DEVELOPMENT_TEAM = appleTeamId;
+  }
+}
+
 /**
  * Fixes two things in expo-sharing's iOS share extension. List it before `expo-sharing`:
  * mods run in reverse order, so its project mod then runs after expo-sharing adds the target.
@@ -31,6 +47,7 @@ function separateShareExtensionFiles(project) {
 function withShareExtension(config) {
   config = withXcodeProject(config, (config) => {
     separateShareExtensionFiles(config.modResults);
+    setShareExtensionTeam(config.modResults, config.ios?.appleTeamId);
     return config;
   });
   return withFinalizedMod(config, [
@@ -47,3 +64,4 @@ function withShareExtension(config) {
 module.exports = withShareExtension;
 module.exports.renameShareExtension = renameShareExtension;
 module.exports.separateShareExtensionFiles = separateShareExtensionFiles;
+module.exports.setShareExtensionTeam = setShareExtensionTeam;

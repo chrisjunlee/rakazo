@@ -88,14 +88,23 @@ it("embeds one watch app with the correct sources, icon, and companion identity"
     addWatchTarget(regenerated, directory, NAME, {
       ...config.expo,
       name: "My App",
-      ios: { ...config.expo.ios, bundleIdentifier },
+      ios: { ...config.expo.ios, bundleIdentifier, appleTeamId: "A69975V328" },
     });
     expect(regenerated.writeSync()).toContain('INFOPLIST_KEY_CFBundleDisplayName = "My App";');
     for (const { buildSettings } of settings) {
       expect(buildSettings.INFOPLIST_KEY_WKCompanionAppBundleIdentifier).toBe(bundleIdentifier);
+      expect(buildSettings.DEVELOPMENT_TEAM).toBe("A69975V328");
       expect(buildSettings.PRODUCT_BUNDLE_IDENTIFIER.replaceAll('"', "")).toBe(
         `${bundleIdentifier}.watchkitapp`,
       );
+    }
+    const complicationSettings = Object.values(regenerated.pbxXCBuildConfigurationSection()).filter(
+      (entry) =>
+        entry.buildSettings?.PRODUCT_NAME?.replaceAll('"', "") === "RakazoWatchComplications",
+    );
+    expect(complicationSettings).toHaveLength(2);
+    for (const { buildSettings } of complicationSettings) {
+      expect(buildSettings.DEVELOPMENT_TEAM).toBe("A69975V328");
     }
   } finally {
     rmSync(directory, { recursive: true, force: true });

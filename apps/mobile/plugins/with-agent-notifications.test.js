@@ -29,10 +29,17 @@ it("embeds one notification extension whose version follows the app across prebu
     project.parseSync();
     const app = { ios: { bundleIdentifier: "test.example.app", buildNumber: "2" }, version: "1.0" };
     addNotificationExtension(project, directory, app);
+    const initialSettings = Object.values(project.pbxXCBuildConfigurationSection()).filter(
+      (entry) => entry.buildSettings?.PRODUCT_NAME?.replaceAll('"', "") === "AgentNotifications",
+    );
+    expect(initialSettings.length).toBeGreaterThan(0);
+    for (const entry of initialSettings) {
+      expect(entry.buildSettings.DEVELOPMENT_TEAM).toBeUndefined();
+    }
     const count = Object.keys(project.pbxNativeTargetSection()).length;
     addNotificationExtension(project, directory, {
       ...app,
-      ios: { ...app.ios, buildNumber: "3" },
+      ios: { ...app.ios, buildNumber: "3", appleTeamId: "A69975V328" },
       version: "1.1",
     });
     expect(Object.keys(project.pbxNativeTargetSection())).toHaveLength(count);
@@ -44,6 +51,7 @@ it("embeds one notification extension whose version follows the app across prebu
       expect(entry.buildSettings).toMatchObject({
         MARKETING_VERSION: "1.1",
         CURRENT_PROJECT_VERSION: "3",
+        DEVELOPMENT_TEAM: "A69975V328",
         CODE_SIGN_ENTITLEMENTS: "AgentNotifications/AgentNotifications.entitlements",
         INFOPLIST_FILE: "AgentNotifications/Info.plist",
       });

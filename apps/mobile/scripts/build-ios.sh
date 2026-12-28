@@ -5,6 +5,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MOBILE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$MOBILE_DIR/../.." && pwd)"
 ENV_FILE="$MOBILE_DIR/.env.ios"
+IOS_DIR="$MOBILE_DIR/ios"
+PREBUILD_HASH_FILE="$IOS_DIR/.prebuild-hash"
 
 if [[ -f "$ENV_FILE" ]]; then
   set -a
@@ -13,20 +15,43 @@ if [[ -f "$ENV_FILE" ]]; then
   set +a
 fi
 
-MODE="${1:---check}"
-case "$MODE" in
-  --check|--sim|--device|--eas-preview)
-    ;;
-  -h|--help)
-    echo "Usage: $(basename "$0") [--check|--sim|--device|--eas-preview]"
-    exit 0
-    ;;
-  *)
-    echo "Unknown mode: $MODE" >&2
-    echo "Usage: $(basename "$0") [--check|--sim|--device|--eas-preview]" >&2
-    exit 2
-    ;;
-esac
+usage() {
+  echo "Usage: $(basename "$0") [--check|--sim|--device|--device-release|--eas-preview] [--force-prebuild] [--no-install]"
+}
+
+MODE=""
+FORCE_PREBUILD="${FORCE_PREBUILD:-0}"
+NO_INSTALL=0
+
+for arg in "$@"; do
+  case "$arg" in
+    --check|--sim|--device|--device-release|--eas-preview)
+      if [[ -n "$MODE" ]]; then
+        echo "Multiple modes specified: $MODE and $arg" >&2
+        usage >&2
+        exit 2
+      fi
+      MODE="$arg"
+      ;;
+    --force-prebuild)
+      FORCE_PREBUILD=1
+      ;;
+    --no-install)
+      NO_INSTALL=1
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $arg" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+MODE="${MODE:---check}"
 
 missing=()
 [[ -z "${EXPO_PUBLIC_API_URL:-}" ]] && missing+=("EXPO_PUBLIC_API_URL")
@@ -46,6 +71,159 @@ if [[ ! -x "$EXPO_BIN" ]]; then
   EXPO_BIN="$REPO_ROOT/node_modules/.bin/expo"
 fi
 
+compute_prebuild_hash() {
+  {
+    printf "EXPO_PUBLIC_API_URL=%s\n" "${EXPO_PUBLIC_API_URL:-}"
+    printf "RAKAZO_IOS_BUNDLE_ID=%s\n" "${RAKAZO_IOS_BUNDLE_ID:-}"
+    printf "RAKAZO_APPLE_TEAM_ID=%s\n" "${RAKAZO_APPLE_TEAM_ID:-}"
+    printf "RAKAZO_PASSKEY_DEVELOPER_MODE=%s\n" "${RAKAZO_PASSKEY_DEVELOPER_MODE:-}"
+    printf "RAKAZO_EXPO_PROJECT_ID=%s\n" "${RAKAZO_EXPO_PROJECT_ID:-}"
+    printf "RAKAZO_EXPO_OWNER=%s\n" "${RAKAZO_EXPO_OWNER:-}"
+    for f in "$ENV_FILE" "$MOBILE_DIR/app.config.ts" "$MOBILE_DIR/app.json" "$MOBILE_DIR/package.json"; do
+      if [[ -f "$f" ]]; then
+        shasum -a 256 "$f"
+      fi
+    done
+    if [[ -d "$MOBILE_DIR/plugins" ]]; then
+      while IFS= read -r plugin_file; do
+        shasum -a 256 "$plugin_file"
+      done < <(LC_ALL=C find "$MOBILE_DIR/plugins" -type f | sort)
+    fi
+  } | shasum -a 256 | awk '{print $1}'
+}
+
+ensure_xcode_env_local() {
+  mkdir -p "$IOS_DIR"
+  local node_bin
+  node_bin="$(command -v node)"
+  local expected="export NODE_BINARY=$node_bin"
+  if [[ ! -f "$IOS_DIR/.xcode.env.local" ]] || ! grep -Fqx "$expected" "$IOS_DIR/.xcode.env.local"; then
+    printf "%s\n" "$expected" > "$IOS_DIR/.xcode.env.local"
+  fi
+}
+
+ensure_ios_prebuild() {
+  local current_hash
+  current_hash="$(compute_prebuild_hash)"
+
+  if [[ "$FORCE_PREBUILD" != "1" ]] \
+    && [[ -d "$IOS_DIR/Rakazo.xcworkspace" ]] \
+    && [[ -f "$IOS_DIR/Pods/Manifest.lock" ]] \
+    && [[ -f "$PREBUILD_HASH_FILE" ]] \
+    && [[ "$(cat "$PREBUILD_HASH_FILE")" == "$current_hash" ]]; then
+    echo "Prebuild cache hit ($current_hash); skipping expo prebuild and pod install."
+    ensure_xcode_env_local
+    return 0
+  fi
+
+  echo "Running expo prebuild + pod install (hash: $current_hash)..."
+  (cd "$MOBILE_DIR" && "$EXPO_BIN" prebuild --platform ios --no-install)
+  ensure_xcode_env_local
+  (cd "$IOS_DIR" && pod install)
+  printf "%s\n" "$current_hash" > "$PREBUILD_HASH_FILE"
+}
+
+resolve_device_udid() {
+  if [[ -n "${RAKAZO_IOS_DEVICE_UDID:-}" ]]; then
+    printf "%s\n" "$RAKAZO_IOS_DEVICE_UDID"
+    return 0
+  fi
+
+  local tmp_json
+  tmp_json="$(mktemp)"
+  if ! xcrun devicectl list devices --json-output "$tmp_json" >/dev/null 2>&1; then
+    rm -f "$tmp_json"
+    echo "Failed to list paired iOS devices via xcrun devicectl." >&2
+    exit 1
+  fi
+
+  local resolved
+  set +e
+  resolved="$(python3 - "$tmp_json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    data = json.load(f)
+
+devices = data.get("result", {}).get("devices", [])
+candidates = []
+for d in devices:
+    hw = d.get("hardwareProperties", {}) or {}
+    conn = d.get("connectionProperties", {}) or {}
+    props = d.get("deviceProperties", {}) or {}
+    if (
+        hw.get("platform") == "iOS"
+        and hw.get("reality") == "physical"
+        and conn.get("pairingState") == "paired"
+        and hw.get("udid")
+    ):
+        candidates.append({
+            "udid": hw["udid"],
+            "name": props.get("name", "Unknown iPhone"),
+            "tunnelState": conn.get("tunnelState", "unknown"),
+        })
+
+if len(candidates) == 1:
+    print(candidates[0]["udid"])
+    sys.exit(0)
+
+if len(candidates) > 1:
+    connected = [c for c in candidates if c["tunnelState"] == "connected"]
+    if len(connected) == 1:
+        print(connected[0]["udid"])
+        sys.exit(0)
+    print("Multiple paired physical iPhones found. Set RAKAZO_IOS_DEVICE_UDID in apps/mobile/.env.ios:", file=sys.stderr)
+    for c in candidates:
+        print(f"  - {c['name']} ({c['udid']}, tunnel={c['tunnelState']})", file=sys.stderr)
+    sys.exit(1)
+
+print("No paired physical iPhone found. Pair a device in Xcode or set RAKAZO_IOS_DEVICE_UDID in apps/mobile/.env.ios.", file=sys.stderr)
+sys.exit(1)
+PY
+)"
+  local rc=$?
+  set -e
+  rm -f "$tmp_json"
+  if [[ $rc -ne 0 ]]; then
+    exit 1
+  fi
+  printf "%s\n" "$resolved"
+}
+
+verify_jsbundle_urls() {
+  local app_path="$1"
+  local bundle_path="$app_path/main.jsbundle"
+  if [[ ! -f "$bundle_path" ]]; then
+    echo "Release bundle not found: $bundle_path" >&2
+    exit 1
+  fi
+
+  local missing_urls=()
+  local primary="${EXPO_PUBLIC_API_URL#"${EXPO_PUBLIC_API_URL%%[![:space:]]*}"}"
+  primary="${primary%"${primary##*[![:space:]]}"}"
+  if ! grep -aFq "$primary" "$bundle_path"; then
+    missing_urls+=("$primary")
+  fi
+
+  if [[ -n "${EXPO_PUBLIC_FALLBACK_API_URLS:-}" ]]; then
+    IFS=',' read -r -a fallbacks <<< "$EXPO_PUBLIC_FALLBACK_API_URLS"
+    for raw_url in "${fallbacks[@]}"; do
+      local url="${raw_url#"${raw_url%%[![:space:]]*}"}"
+      url="${url%"${url##*[![:space:]]}"}"
+      if [[ -n "$url" ]] && ! grep -aFq "$url" "$bundle_path"; then
+        missing_urls+=("$url")
+      fi
+    done
+  fi
+
+  if [[ ${#missing_urls[@]} -gt 0 ]]; then
+    echo "Bundle verification failed: missing URL(s) in $bundle_path: ${missing_urls[*]}" >&2
+    exit 1
+  fi
+  echo "Verified API URL(s) in $bundle_path."
+}
+
 cd "$MOBILE_DIR"
 
 case "$MODE" in
@@ -57,6 +235,41 @@ case "$MODE" in
     ;;
   --device)
     exec "$EXPO_BIN" run:ios --device
+    ;;
+  --device-release)
+    ensure_ios_prebuild
+    DEVICE_UDID="$(resolve_device_udid)"
+    echo "Building Release-iphoneos for device $DEVICE_UDID (team $RAKAZO_APPLE_TEAM_ID)..."
+    xcodebuild \
+      -workspace "$IOS_DIR/Rakazo.xcworkspace" \
+      -scheme Rakazo \
+      -configuration Release \
+      -destination "id=$DEVICE_UDID" \
+      DEVELOPMENT_TEAM="$RAKAZO_APPLE_TEAM_ID" \
+      -allowProvisioningUpdates \
+      build
+
+    BUILD_SETTINGS="$(xcodebuild \
+      -workspace "$IOS_DIR/Rakazo.xcworkspace" \
+      -scheme Rakazo \
+      -configuration Release \
+      -destination "id=$DEVICE_UDID" \
+      -showBuildSettings)"
+    TARGET_BUILD_DIR="$(printf "%s\n" "$BUILD_SETTINGS" | awk -F' = ' '/^[[:space:]]*TARGET_BUILD_DIR = / {print $2; exit}')"
+    WRAPPER_NAME="$(printf "%s\n" "$BUILD_SETTINGS" | awk -F' = ' '/^[[:space:]]*WRAPPER_NAME = / {print $2; exit}')"
+    APP_PATH="$TARGET_BUILD_DIR/$WRAPPER_NAME"
+
+    verify_jsbundle_urls "$APP_PATH"
+
+    if [[ "$NO_INSTALL" == "1" ]]; then
+      echo "Skipping device install/launch (--no-install). Built app: $APP_PATH"
+      exit 0
+    fi
+
+    echo "Installing $APP_PATH on $DEVICE_UDID..."
+    xcrun devicectl device install app --device "$DEVICE_UDID" "$APP_PATH"
+    echo "Launching $RAKAZO_IOS_BUNDLE_ID on $DEVICE_UDID..."
+    xcrun devicectl device process launch --device "$DEVICE_UDID" "$RAKAZO_IOS_BUNDLE_ID"
     ;;
   --eas-preview)
     EAS_BIN="$MOBILE_DIR/node_modules/.bin/eas"

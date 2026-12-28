@@ -49,7 +49,7 @@ describe("withAppIntents prebuild", () => {
     const widgetSettings = { PRODUCT_NAME: '"RakazoWidgets"' };
     const config = {
       version: "2.0.0",
-      ios: { bundleIdentifier: "com.example.app", buildNumber: "7" },
+      ios: { bundleIdentifier: "com.example.app", buildNumber: "7", appleTeamId: "A69975V328" },
       modRequest: { projectRoot: "/project", platformProjectRoot: "/project/ios" },
       modResults: {
         hasFile: (file) => files.has(file),
@@ -125,6 +125,7 @@ describe("withAppIntents prebuild", () => {
     expect(added.slice(3).every((input) => input.groupName === "RakazoWidgets")).toBe(true);
     expect(widgetSettings).toMatchObject({
       CODE_SIGN_ENTITLEMENTS: "RakazoWidgets/RakazoWidgets.entitlements",
+      DEVELOPMENT_TEAM: "A69975V328",
       RAKAZO_APP_ID: "com.example.rebuilt",
       PRODUCT_BUNDLE_IDENTIFIER: '"com.example.rebuilt.widgets"',
       CURRENT_PROJECT_VERSION: "7",
