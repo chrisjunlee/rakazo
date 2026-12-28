@@ -12,7 +12,7 @@ function prismaSaying(appIcon: string | null | undefined) {
 
 describe("deployment app icon", () => {
   it("answers the icon an admin saved", async () => {
-    await expect(savedAppIcon(prismaSaying("sunglasses"))).resolves.toBe("sunglasses");
+    await expect(savedAppIcon(prismaSaying("hyrax"))).resolves.toBe("hyrax");
   });
 
   it("treats a missing row as no choice, which lets the address pick", async () => {

@@ -841,10 +841,10 @@ it("clears a refused key's message once a new key is typed", async () => {
     await typeInto(keyField(view.container), "sk-fixture-wrong");
     await click(buttons(view.container, "Connect API key")[0]);
     expect(view.container.textContent).toContain("Incorrect API key provided");
-    expect(buttons(view.container, "Try with Rakazo credits")).toHaveLength(1);
+    expect(buttons(view.container, "Try with RockHyraxo credits")).toHaveLength(1);
     await typeInto(keyField(view.container), "sk-fixture-right");
     expect(view.container.textContent).not.toContain("Incorrect API key provided");
-    expect(view.container.textContent).not.toContain("Try with Rakazo credits");
+    expect(view.container.textContent).not.toContain("Try with RockHyraxo credits");
   } finally {
     await view.unmount();
   }

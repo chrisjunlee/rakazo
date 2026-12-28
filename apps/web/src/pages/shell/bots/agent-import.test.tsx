@@ -721,7 +721,7 @@ describe("choosing a Rakazo bot's export", () => {
     Object.defineProperty(notes, "text", { value: () => Promise.resolve('{"title":"Notes"}') });
     await choose(exportFile("juniper-export.json"), notes);
     expect(container!.textContent).toContain("notes.json");
-    expect(container!.textContent).toContain("That isn't a bot export from Rakazo.");
+    expect(container!.textContent).toContain("That isn't a bot export from RockHyraxo.");
     importMany.mockResolvedValue([{ bot: { id: "a", name: "Juniper" } }]);
     await press("Import 1 bot");
     expect((importMany.mock.calls[0]![0] as { agents: unknown[] }).agents).toHaveLength(1);
@@ -876,7 +876,7 @@ describe("choosing a Rakazo bot's export", () => {
     await press("Review Juniper");
     await press("Create");
     expect(made).toEqual([]);
-    expect(container!.textContent).toContain("That isn't a bot export from Rakazo.");
+    expect(container!.textContent).toContain("That isn't a bot export from RockHyraxo.");
     await press("Done");
     expect(made).toEqual(["a"]);
   });
