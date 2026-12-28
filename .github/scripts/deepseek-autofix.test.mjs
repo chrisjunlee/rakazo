@@ -11,6 +11,7 @@ import {
   extractVitestPathsFromLog,
   isIntegrationTestPath,
   isSensitivePath,
+  MAX_TURNS,
 } from "./deepseek-autofix.mjs";
 
 test("isSensitivePath blocks workflows, checks, migrations, lockfiles, secrets, and non-test auth", () => {
@@ -111,6 +112,32 @@ test("extractVitestPathsFromLog and extractIntegrationPathsFromLog split unit vs
       "apps/api/src/cli/admin/model-settings.postgres.test.ts",
       "packages/testkit/src/product/journeys.test.ts",
     ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("extractors prioritize explicit failure markers over passing tests and shard command lists", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "autofix-log-"));
+  try {
+    mkdirSync(path.join(dir, "apps/api/src/threads"), { recursive: true });
+    mkdirSync(path.join(dir, "packages/testkit/src/product"), { recursive: true });
+    writeFileSync(path.join(dir, "apps/api/src/threads/thread-pins.postgres.test.ts"), "");
+    writeFileSync(path.join(dir, "packages/testkit/src/product/journeys.test.ts"), "");
+
+    const log = [
+      "\u001b[32m✓\u001b[39m \u001b[30m\u001b[46m isolated \u001b[49m\u001b[39m apps/api/src/threads/thread-pins.postgres.test.ts (2 tests) 1123ms",
+      "\u001b[41m\u001b[1m FAIL \u001b[22m\u001b[49m \u001b[30m\u001b[46m isolated \u001b[49m\u001b[39m packages/testkit/src/product/journeys.test.ts > required product journeys > 13g",
+      " \u001b[36m ❯ packages/testkit/src/product/journeys.test.ts:2613:56\u001b[39m",
+      "::error file=/home/runner/work/rakazo/rakazo/packages/testkit/src/product/journeys.test.ts,title=13g,line=2613::AssertionError",
+      "Error: pnpm exec vitest run --shard 4/4 apps/api/src/threads/thread-pins.postgres.test.ts packages/testkit/src/product/journeys.test.ts",
+    ].join("\n");
+
+    assert.deepEqual(extractIntegrationPathsFromLog(log, dir), [
+      "packages/testkit/src/product/journeys.test.ts",
+    ]);
+    assert.deepEqual(extractVitestPathsFromLog(log, dir), []);
+    assert.ok(MAX_TURNS >= 30);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

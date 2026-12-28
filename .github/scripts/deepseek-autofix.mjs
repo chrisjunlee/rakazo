@@ -9,9 +9,10 @@ export const MAX_FILES_CHANGED = 8;
 export const MAX_LINES_CHANGED = 400;
 const DEFAULT_MODEL = "deepseek-v4-pro";
 const DEFAULT_BASE_URL = "https://api.deepseek.com";
-const MAX_TURNS = 20;
+export const MAX_TURNS = 35;
 const MAX_CMD_OUTPUT = 12_000;
 const MAX_LOG_CHARS = 32_000;
+const ANSI_ESCAPE_RE = /\u001b\[[0-9;]*m/g;
 
 const SENSITIVE_PATTERNS = [
   /^\.github\//,
@@ -111,45 +112,84 @@ export function isIntegrationTestPath(relPath) {
   );
 }
 
-export function extractVitestPathsFromLog(logText, repoRoot) {
-  const matches = logText.match(/[A-Za-z0-9_./-]+\.test\.[jt]sx?/g) ?? [];
-  const seen = new Set();
-  for (const raw of matches) {
-    const clean = normalizeRepoPath(raw);
-    if (clean.startsWith("scripts/checks/") || clean.endsWith(".mjs") || isIntegrationTestPath(clean)) {
-      continue;
+function stripAnsi(text) {
+  return String(text || "").replace(ANSI_ESCAPE_RE, "");
+}
+
+function resolveCandidateTestPath(raw, repoRoot) {
+  const cleaned = raw.replace(/\\/g, "/").replace(/:\d+(?::\d+)?$/, "");
+  const rootPrefix = repoRoot.replace(/\\/g, "/").replace(/\/+$/, "") + "/";
+  let rel = cleaned;
+  if (cleaned.startsWith(rootPrefix)) {
+    rel = cleaned.slice(rootPrefix.length);
+  } else {
+    const runnerMatch = cleaned.match(/^\/home\/runner\/work\/[^/]+\/[^/]+\/(.+)$/);
+    if (runnerMatch) {
+      rel = runnerMatch[1];
     }
-    if (seen.has(clean)) {
-      continue;
-    }
-    const abs = path.resolve(repoRoot, clean);
-    if (abs.startsWith(repoRoot + path.sep) && existsSync(abs)) {
-      seen.add(clean);
+  }
+  const norm = normalizeRepoPath(rel);
+  const abs = path.resolve(repoRoot, norm);
+  if (abs.startsWith(repoRoot + path.sep) && existsSync(abs)) {
+    return norm;
+  }
+  return null;
+}
+
+function extractTestPathsByPredicate(logText, repoRoot, predicate) {
+  const plain = stripAnsi(logText);
+  const explicitPatterns = [
+    /(?:^|\n)\s*FAIL\s+(?:[^\n]*?\s)?([A-Za-z0-9_./-]+\.test\.[cm]?[jt]sx?)(?:\s|>|:|$)/g,
+    /::error\s+[^\n]*?\bfile=([^,\s]+\.test\.[cm]?[jt]sx?)/g,
+    /❯\s*([A-Za-z0-9_./-]+\.test\.[cm]?[jt]sx?)(?::\d+(?::\d+)?)?/g,
+  ];
+
+  const collect = (candidates) => {
+    const seen = new Set();
+    for (const raw of candidates) {
+      const resolved = resolveCandidateTestPath(raw, repoRoot);
+      if (!resolved || seen.has(resolved) || !predicate(resolved)) {
+        continue;
+      }
+      seen.add(resolved);
       if (seen.size >= 10) {
         break;
       }
     }
+    return [...seen];
+  };
+
+  const explicitMatches = [];
+  for (const re of explicitPatterns) {
+    for (const match of plain.matchAll(re)) {
+      if (match[1]) {
+        explicitMatches.push(match[1]);
+      }
+    }
   }
-  return [...seen];
+  if (explicitMatches.length > 0) {
+    const filtered = collect(explicitMatches);
+    if (filtered.length > 0) {
+      return filtered;
+    }
+    // Explicit failure markers existed for the other test category (unit vs integration);
+    // do not fall back to scraping passing tests or shard command lists.
+    return [];
+  }
+
+  return collect(plain.match(/[A-Za-z0-9_./-]+\.test\.[cm]?[jt]sx?/g) ?? []);
+}
+
+export function extractVitestPathsFromLog(logText, repoRoot) {
+  return extractTestPathsByPredicate(
+    logText,
+    repoRoot,
+    (clean) => !clean.startsWith("scripts/checks/") && !clean.endsWith(".mjs") && !isIntegrationTestPath(clean),
+  );
 }
 
 export function extractIntegrationPathsFromLog(logText, repoRoot) {
-  const matches = logText.match(/[A-Za-z0-9_./-]+\.test\.[jt]sx?/g) ?? [];
-  const seen = new Set();
-  for (const raw of matches) {
-    const clean = normalizeRepoPath(raw);
-    if (!isIntegrationTestPath(clean) || seen.has(clean)) {
-      continue;
-    }
-    const abs = path.resolve(repoRoot, clean);
-    if (abs.startsWith(repoRoot + path.sep) && existsSync(abs)) {
-      seen.add(clean);
-      if (seen.size >= 10) {
-        break;
-      }
-    }
-  }
-  return [...seen];
+  return extractTestPathsByPredicate(logText, repoRoot, (clean) => isIntegrationTestPath(clean));
 }
 
 function resolveInsideRepo(repoRoot, relPath) {
@@ -447,6 +487,7 @@ async function runAgent({ repoRoot, logPath, runId, headSha, attempt }) {
         "- Never modify .github/, .depot/, scripts/checks/, packages/db/prisma/migrations/, infra/compose/, package.json, pnpm-lock.yaml, or non-test auth/security source files.",
         "- Never weaken, delete, or skip tests or repo checks to make CI pass.",
         "- Keep changes minimal (<= 8 files, <= 400 changed lines).",
+        "- Batch independent read_file/search_files calls in parallel, keep git-history checks minimal, and apply related edits together in one edit_file call instead of line-by-line edits.",
         "- Never run git commit or git push.",
         postgresRule,
         "- If the failure is unrecoverable, requires secrets/infrastructure/policy changes, or requires modifying protected paths, make NO edits and reply starting with 'ESCALATE: ' followed by the exact reason.",
@@ -468,6 +509,12 @@ async function runAgent({ repoRoot, logPath, runId, headSha, attempt }) {
   console.log(`deepseek-autofix: starting model=${model} run=${runId} attempt=${attempt}/${MAX_RETRIES}`);
 
   for (let turn = 1; turn <= MAX_TURNS; turn += 1) {
+    if (turn === MAX_TURNS - 4) {
+      messages.push({
+        role: "user",
+        content: `Turn budget notice: ${MAX_TURNS - turn + 1} turns remaining. Stop exploring, finish your minimal edit now, verify the failing check with run_command, and provide your concise summary.`,
+      });
+    }
     const assistantMsg = await callDeepSeek({ apiKey, baseUrl, model, messages, tools });
     messages.push(buildAssistantTurnMessage(assistantMsg));
 
