@@ -637,16 +637,16 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   });
 
   const openBot = useCallback(
-    (id: string) => {
+    (id: string, messageId?: string) => {
       multiviewOpenPreference.set(false);
-      navigate(`/app/${id}`);
+      navigate(messageId ? `/app/${id}?m=${encodeURIComponent(messageId)}` : `/app/${id}`);
     },
     [navigate],
   );
   const openGroup = useCallback(
-    (id: string) => {
+    (id: string, messageId?: string) => {
       multiviewOpenPreference.set(false);
-      navigate(`/app/g/${id}`);
+      navigate(messageId ? `/app/g/${id}?m=${encodeURIComponent(messageId)}` : `/app/g/${id}`);
     },
     [navigate],
   );

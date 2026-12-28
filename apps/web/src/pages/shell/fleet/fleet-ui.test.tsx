@@ -347,7 +347,7 @@ describe("Fleet UI components", () => {
       byTestId("inbox-item-open-ask:msg-1")?.click();
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
-    expect(onJumpToChat).toHaveBeenCalledWith("bot-needs", "space-1", undefined);
+    expect(onJumpToChat).toHaveBeenCalledWith("bot-needs", "space-1", undefined, "msg-1");
 
     onOpenChange.mockClear();
     onJumpToChat.mockClear();
@@ -356,7 +356,7 @@ describe("Fleet UI components", () => {
       byTestId("inbox-item-open-ask:msg-2")?.click();
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
-    expect(onJumpToChat).toHaveBeenCalledWith("bot-working", "space-2", "group-7");
+    expect(onJumpToChat).toHaveBeenCalledWith("bot-working", "space-2", "group-7", "msg-2");
 
     onOpenChange.mockClear();
     onJumpToChat.mockClear();
@@ -378,7 +378,7 @@ describe("Fleet UI components", () => {
       firstChatBtn?.click();
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
-    expect(onJumpToChat).toHaveBeenCalledWith("bot-needs", "space-1", undefined);
+    expect(onJumpToChat).toHaveBeenCalledWith("bot-needs", "space-1", undefined, "msg-1");
     expect(onTakeoverBot).not.toHaveBeenCalled();
 
     onOpenChange.mockClear();
@@ -388,7 +388,7 @@ describe("Fleet UI components", () => {
       groupChatBtn?.click();
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
-    expect(onJumpToChat).toHaveBeenCalledWith("bot-working", "space-2", "group-7");
+    expect(onJumpToChat).toHaveBeenCalledWith("bot-working", "space-2", "group-7", "msg-2");
     expect(onTakeoverBot).not.toHaveBeenCalled();
 
     onOpenChange.mockClear();
@@ -445,7 +445,7 @@ describe("Fleet UI components", () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
-    expect(onJumpToChat).toHaveBeenCalledWith("bot-working", "space-2", "group-7");
+    expect(onJumpToChat).toHaveBeenCalledWith("bot-working", "space-2", "group-7", "msg-2");
   });
 
   it("renders + suffix and timezone label in MissionControlModal when todayCostComplete is false", async () => {

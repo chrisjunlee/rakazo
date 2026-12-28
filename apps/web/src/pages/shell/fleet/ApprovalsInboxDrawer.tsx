@@ -86,7 +86,7 @@ export function ApprovalsInboxDrawer({
   loading: boolean;
   onRefresh: () => Promise<void>;
   onItemsResolved: (resolvedIds: readonly string[]) => void;
-  onJumpToChat: (botId: string, spaceId?: string, groupId?: string) => void;
+  onJumpToChat: (botId: string, spaceId?: string, groupId?: string, messageId?: string) => void;
   onTakeoverBot: (botId: string, spaceId?: string) => void;
 }) {
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -104,7 +104,7 @@ export function ApprovalsInboxDrawer({
     (item: FleetInboxItem) => {
       if (!item.botId && !item.groupId) return;
       onOpenChange(false);
-      onJumpToChat(item.botId, item.spaceId, item.groupId);
+      onJumpToChat(item.botId, item.spaceId, item.groupId, item.messageId);
     },
     [onJumpToChat, onOpenChange],
   );

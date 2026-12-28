@@ -484,14 +484,12 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
       ),
     ]);
 
-    const waitingInputRunIds = waitingRuns
-      .filter((run) => run.status === "waiting_input")
-      .map((run) => run.id);
+    const waitingRunIds = waitingRuns.map((run) => run.id);
     const waitingMessages =
-      waitingInputRunIds.length > 0
+      waitingRunIds.length > 0
         ? await runAsSystem("fleet.inbox.messages", () =>
             deps.prisma.message.findMany({
-              where: { runId: { in: waitingInputRunIds }, role: "bot" },
+              where: { runId: { in: waitingRunIds }, role: "bot" },
               orderBy: { seq: "desc" },
               select: { id: true, runId: true, threadId: true, blocks: true, createdAt: true },
             }),
@@ -500,12 +498,16 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
 
     const items: FleetInboxItem[] = [];
     const seenApprovalMsgIds = new Set<string>();
+    const latestMessageIdByRun = new Map<string, string>();
     const runById = new Map(waitingRuns.map((run) => [run.id, run]));
 
     for (const message of waitingMessages) {
       if (!message.runId) continue;
+      if (!latestMessageIdByRun.has(message.runId)) {
+        latestMessageIdByRun.set(message.runId, message.id);
+      }
       const run = runById.get(message.runId);
-      if (!run) continue;
+      if (!run || run.status !== "waiting_input") continue;
       const blocks = storedMessageBlocks(message);
       for (const block of blocks) {
         if (block.kind === "ask" && block.status !== "answered") {
@@ -580,7 +582,7 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
         groupId: run.thread?.groupId ?? null,
         threadId: run.threadId,
         runId: run.id,
-        messageId: null,
+        messageId: latestMessageIdByRun.get(run.id) ?? null,
         promptId: null,
         title: `${run.bot.name} requested computer takeover`,
         detail: "Take control of the computer screen, then mark done or skip.",

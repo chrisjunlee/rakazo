@@ -402,6 +402,13 @@ describe("mountFleetRoutes", () => {
           message: {
             findMany: vi.fn().mockResolvedValue([
               {
+                id: "msg-takeover",
+                runId: "run-takeover",
+                threadId: "thread-2",
+                createdAt: new Date("2026-12-07T20:06:00.000Z"),
+                blocks: [{ kind: "text", text: "Please complete login." }],
+              },
+              {
                 id: "msg-1",
                 runId: "run-ask",
                 threadId: "thread-1",
@@ -428,11 +435,16 @@ describe("mountFleetRoutes", () => {
       const response = await app.request("/api/fleet/inbox");
       expect(response.status).toBe(200);
       const body = (await response.json()) as {
-        items: Array<{ id: string; kind: string; groupId?: string | null }>;
+        items: Array<{
+          id: string;
+          kind: string;
+          groupId?: string | null;
+          messageId?: string | null;
+        }>;
       };
-      expect(body.items.map((item) => [item.id, item.kind, item.groupId])).toEqual([
-        ["takeover:run-takeover", "takeover", null],
-        ["ask:msg-1", "approval", "group-1"],
+      expect(body.items.map((item) => [item.id, item.kind, item.groupId, item.messageId])).toEqual([
+        ["takeover:run-takeover", "takeover", null, "msg-takeover"],
+        ["ask:msg-1", "approval", "group-1", "msg-1"],
       ]);
     });
 

@@ -33,8 +33,8 @@ export function useFleetShell({
   bots: readonly Bot[];
   vpn?: ComputerVpnController;
   multiview: MultiviewTiles;
-  openBot: (botId: string) => void;
-  openGroup: (groupId: string) => void;
+  openBot: (botId: string, messageId?: string) => void;
+  openGroup: (groupId: string, messageId?: string) => void;
   openSpaceChat: (spaceId: string, path: string) => void;
   openComputer: (botId?: string, takeControl?: boolean) => Promise<boolean>;
   currentSpaceId: string | undefined;
@@ -50,16 +50,17 @@ export function useFleetShell({
   }, []);
 
   const jumpToChat = useCallback(
-    (botId: string, spaceId?: string, groupId?: string) => {
+    (botId: string, spaceId?: string, groupId?: string, messageId?: string) => {
       if (!botId && !groupId) return;
       multiviewOpenPreference.set(false);
-      const path = groupId ? `/app/g/${groupId}` : `/app/${botId}`;
+      const basePath = groupId ? `/app/g/${groupId}` : `/app/${botId}`;
+      const path = messageId ? `${basePath}?m=${encodeURIComponent(messageId)}` : basePath;
       if (spaceId && currentSpaceId && spaceId !== currentSpaceId) {
         openSpaceChat(spaceId, path);
       } else if (groupId) {
-        openGroup(groupId);
+        openGroup(groupId, messageId);
       } else {
-        openBot(botId);
+        openBot(botId, messageId);
       }
     },
     [currentSpaceId, openBot, openGroup, openSpaceChat],
