@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native";
+import { useFailoverState } from "../../lib/api/failover-state";
 import type { LoadFailureKind } from "../../lib/api/user-error";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
@@ -30,6 +31,10 @@ export function InboxErrorState({
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
+  const { candidate, switching, isPrimaryReturn, switchToFailover, recheck } = useFailoverState({
+    inline: true,
+    enabled: kind === "offline",
+  });
   // Secondary gray reads faint on the dark page; lift the icon a step there.
   const iconColor = useResolvedAppearance() === "dark" ? native.label : native.secondaryLabel;
   const title =
@@ -58,13 +63,42 @@ export function InboxErrorState({
         </View>
       ) : kind !== "server" ? (
         // A server fault is not fixed by retrying right away; pull to refresh still reloads.
-        <View style={styles.action}>
-          <NativeActionButton
-            label={t`Try again`}
-            prominence="secondary"
-            size="compact"
-            onPress={onRetry}
-          />
+        <View style={styles.actions}>
+          <View style={styles.action}>
+            <NativeActionButton
+              label={t`Try again`}
+              prominence="secondary"
+              size="compact"
+              onPress={() => {
+                if (kind === "offline") recheck();
+                onRetry();
+              }}
+            />
+          </View>
+          {kind === "offline" && candidate ? (
+            <View style={styles.failover}>
+              <NativeActionButton
+                label={
+                  switching
+                    ? t`Switching…`
+                    : isPrimaryReturn
+                      ? t`Switch to primary server`
+                      : t`Switch to failover server`
+                }
+                prominence="primary"
+                size="compact"
+                busy={switching}
+                onPress={() => {
+                  void switchToFailover().then((result) => {
+                    if (!result.ok && !result.cancelled) {
+                      Alert.alert(t`Could not switch servers`, result.error);
+                    }
+                  });
+                }}
+              />
+              <Text style={styles.detail}>{candidate.host}</Text>
+            </View>
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -98,5 +132,7 @@ function createStyles() {
     icon: { opacity: 0.75 },
     // Fixed height so swapping the button for the spinner does not move the text.
     action: { marginTop: 8, minHeight: 34, justifyContent: "center" },
+    actions: { alignItems: "center", gap: 8 },
+    failover: { alignItems: "center", gap: 4 },
   });
 }

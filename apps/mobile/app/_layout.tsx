@@ -55,6 +55,7 @@ if (process.env.EXPO_PUBLIC_HIDE_LOGBOX === "1") LogBox.ignoreAllLogs();
 
 import { chatRouteHeader } from "../components/thread/header/chat-route-header";
 import { AppErrorBoundary } from "../components/ui/app-error-boundary";
+import { FailoverBanner } from "../components/ui/failover-banner";
 import {
   currentApiBase,
   rpc,
@@ -66,6 +67,7 @@ import {
 } from "../lib/api/api";
 import { loadApiBase, subscribeConfirmedSpaceSwitch } from "../lib/api/api-server";
 import { installClientUpdates, watchForegroundUpdates } from "../lib/api/client-update";
+import { installFailoverMonitor } from "../lib/api/failover";
 import {
   currentReadySessionGeneration,
   currentSessionGeneration,
@@ -154,6 +156,7 @@ registerSessionDiskCache(clearPageWidgets);
 registerSessionDiskCache(clearQueries);
 keepSavedReads(queryClient);
 retryUnreachableQueries();
+installFailoverMonitor();
 registerSessionDiskCache(clearSavedReads);
 subscribeAiConsentGranted(() => void resetRpcQueries("aiConsent/status"));
 registerSessionDiskCache((sameAccount) => {
@@ -832,6 +835,7 @@ function LayoutContent() {
                         backgroundColor: navigationTheme.colors.background,
                       }}
                     >
+                      <FailoverBanner />
                       {!floatingCall ? <CallCard /> : null}
                       <VoicePlayerBar style={{ marginTop: 8, marginBottom: insets.bottom + 8 }} />
                     </ScrollView>
