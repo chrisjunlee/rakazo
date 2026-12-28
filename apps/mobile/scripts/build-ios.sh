@@ -224,6 +224,38 @@ verify_jsbundle_urls() {
   echo "Verified API URL(s) in $bundle_path."
 }
 
+verify_codesign_seals() {
+  local app_path="$1"
+  local failed=0
+  local targets=()
+  if [[ -d "$app_path/Watch/RakazoWatch.app/PlugIns" ]]; then
+    while IFS= read -r ext; do targets+=("$ext"); done < <(find "$app_path/Watch/RakazoWatch.app/PlugIns" -maxdepth 1 -name '*.appex' | sort)
+  fi
+  if [[ -d "$app_path/Watch/RakazoWatch.app" ]]; then
+    targets+=("$app_path/Watch/RakazoWatch.app")
+  fi
+  if [[ -d "$app_path/PlugIns" ]]; then
+    while IFS= read -r ext; do targets+=("$ext"); done < <(find "$app_path/PlugIns" -maxdepth 1 -name '*.appex' | sort)
+  fi
+  targets+=("$app_path")
+
+  for target in "${targets[@]}"; do
+    local flags=(--verify --strict)
+    [[ "$target" == *.app ]] && flags=(--verify --deep --strict)
+    if ! codesign "${flags[@]}" "$target" >/dev/null 2>&1; then
+      echo "Codesign verification failed for: $target" >&2
+      codesign "${flags[@]}" --verbose=2 "$target" >&2 || true
+      failed=1
+    fi
+  done
+
+  if [[ "$failed" -ne 0 ]]; then
+    echo "Hint: After provisioning profile updates, delete stale .appex / Watch/ outputs in DerivedData and rebuild so Xcode re-signs every embedded bundle." >&2
+    exit 1
+  fi
+  echo "Verified strict codesign seals for ${#targets[@]} bundle(s)."
+}
+
 cd "$MOBILE_DIR"
 
 case "$MODE" in
@@ -247,6 +279,7 @@ case "$MODE" in
       -destination "id=$DEVICE_UDID" \
       DEVELOPMENT_TEAM="$RAKAZO_APPLE_TEAM_ID" \
       -allowProvisioningUpdates \
+      -allowProvisioningDeviceRegistration \
       build
 
     BUILD_SETTINGS="$(xcodebuild \
@@ -260,6 +293,7 @@ case "$MODE" in
     APP_PATH="$TARGET_BUILD_DIR/$WRAPPER_NAME"
 
     verify_jsbundle_urls "$APP_PATH"
+    verify_codesign_seals "$APP_PATH"
 
     if [[ "$NO_INSTALL" == "1" ]]; then
       echo "Skipping device install/launch (--no-install). Built app: $APP_PATH"
