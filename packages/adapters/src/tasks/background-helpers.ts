@@ -254,6 +254,8 @@ export async function startBackgroundHelper(
     modelProvider: string;
     modelId: string;
     includeAttachments?: boolean;
+    attachmentIndices?: number[];
+    attachmentIds?: string[];
     fallbackToParent?: boolean;
     batchId?: string;
     waitMode?: "all" | "any" | "each";
@@ -358,6 +360,18 @@ export async function startBackgroundHelper(
   });
   const batchId = input.batchId?.trim() || `run:${runId}`;
   const waitMode = input.waitMode ?? "all";
+  const hasAttachmentFilter =
+    (input.attachmentIndices !== undefined && input.attachmentIndices.length > 0) ||
+    (input.attachmentIds !== undefined && input.attachmentIds.length > 0);
+  if (input.includeAttachments === false && hasAttachmentFilter) {
+    return {
+      error: "Cannot set include_attachments to false when attachment_indices or attachment_ids is provided.",
+    };
+  }
+  const attachmentIndexSet = input.attachmentIndices?.length
+    ? new Set(input.attachmentIndices)
+    : undefined;
+  const attachmentIdSet = input.attachmentIds?.length ? new Set(input.attachmentIds) : undefined;
   const includeAttachments = input.includeAttachments !== false;
   let fellBackFrom: { provider: string; id: string } | undefined;
   const canFallbackToParent = () =>
@@ -458,13 +472,26 @@ export async function startBackgroundHelper(
           runId,
           sourceMessageId: run.sourceMessageId,
         });
+        let attachmentIndex = 0;
         for (const source of sources) {
           const all = storedMessageBlocks(source).filter(
             (block) => block.kind === "file" || block.kind === "image",
           );
           if (!all.length) continue;
-          const kept = skipImages ? all.filter((block) => block.kind !== "image") : all;
-          if (kept.length < all.length) skippedImages = true;
+          const selected = hasAttachmentFilter
+            ? all.filter((block) => {
+                attachmentIndex += 1;
+                const matchIndex = attachmentIndexSet?.has(attachmentIndex) ?? false;
+                const matchId =
+                  "artifactId" in block && typeof block.artifactId === "string"
+                    ? (attachmentIdSet?.has(block.artifactId) ?? false)
+                    : false;
+                return matchIndex || matchId;
+              })
+            : all;
+          if (!selected.length) continue;
+          const kept = skipImages ? selected.filter((block) => block.kind !== "image") : selected;
+          if (kept.length < selected.length) skippedImages = true;
           if (!kept.length) continue;
           for (const block of kept) {
             if (block.kind === "image") imageCount += 1;

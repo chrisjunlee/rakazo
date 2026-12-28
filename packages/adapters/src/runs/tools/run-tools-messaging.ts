@@ -300,6 +300,30 @@ export const messagingTools: ToolHandlers = {
     if (args.wait_mode !== undefined && !waitMode) {
       return call.finish({ error: "wait_mode must be 'all', 'any', or 'each'" });
     }
+    let attachmentIndices: number[] | undefined;
+    if (args.attachment_indices !== undefined) {
+      if (
+        !Array.isArray(args.attachment_indices) ||
+        args.attachment_indices.some(
+          (value) => typeof value !== "number" || !Number.isInteger(value) || value < 1,
+        )
+      ) {
+        return call.finish({
+          error: "attachment_indices must be an array of 1-based positive integers",
+        });
+      }
+      attachmentIndices = [...new Set(args.attachment_indices as number[])];
+    }
+    let attachmentIds: string[] | undefined;
+    if (args.attachment_ids !== undefined) {
+      if (
+        !Array.isArray(args.attachment_ids) ||
+        args.attachment_ids.some((value) => typeof value !== "string" || !value.trim())
+      ) {
+        return call.finish({ error: "attachment_ids must be an array of non-empty strings" });
+      }
+      attachmentIds = [...new Set((args.attachment_ids as string[]).map((id) => id.trim()))];
+    }
     return call.finish(
       await startBackgroundHelper(ctx, {
         name:
@@ -313,6 +337,8 @@ export const messagingTools: ToolHandlers = {
         ...(typeof args.include_attachments === "boolean"
           ? { includeAttachments: args.include_attachments }
           : {}),
+        ...(attachmentIndices ? { attachmentIndices } : {}),
+        ...(attachmentIds ? { attachmentIds } : {}),
         ...(typeof args.fallback_to_parent === "boolean"
           ? { fallbackToParent: args.fallback_to_parent }
           : {}),
