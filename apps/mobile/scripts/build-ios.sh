@@ -283,7 +283,7 @@ record_ios_deploy_receipt() {
       --bundle-id "$RAKAZO_IOS_BUNDLE_ID" \
       --scheme "$scheme_name" \
       --app-path "$app_path" \
-      --mode "--device-release" \
+      --mode=--device-release \
       --launch-state "$launch_state"
     return 0
   fi
