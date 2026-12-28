@@ -117,7 +117,7 @@ jobs:
     timeout-minutes: 25
     env:
       ALLOW_SELF_HEAL: ${{ inputs.allow_self_heal }}
-      CI_FAILURE_DIR: ${{ runner.temp }}/ci-failures
+      CI_FAILURE_DIR: /tmp/ci-failures
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -230,7 +230,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ci-failure-checks-static
-          path: ${{ runner.temp }}/ci-failures
+          path: /tmp/ci-failures
           retention-days: 1
           if-no-files-found: ignore
 
@@ -248,7 +248,7 @@ jobs:
     timeout-minutes: 20
     env:
       ALLOW_SELF_HEAL: ${{ inputs.allow_self_heal }}
-      CI_FAILURE_DIR: ${{ runner.temp }}/ci-failures
+      CI_FAILURE_DIR: /tmp/ci-failures
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -296,7 +296,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ci-failure-checks-unit-shard-${{ matrix.shard }}
-          path: ${{ runner.temp }}/ci-failures
+          path: /tmp/ci-failures
           retention-days: 1
           if-no-files-found: ignore
       - name: Unit tests for affected packages
@@ -334,7 +334,7 @@ jobs:
     timeout-minutes: 20
     env:
       ALLOW_SELF_HEAL: ${{ inputs.allow_self_heal }}
-      CI_FAILURE_DIR: ${{ runner.temp }}/ci-failures
+      CI_FAILURE_DIR: /tmp/ci-failures
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -378,7 +378,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ci-failure-checks-unit-processes
-          path: ${{ runner.temp }}/ci-failures
+          path: /tmp/ci-failures
           retention-days: 1
           if-no-files-found: ignore
       - name: Unit tests that start processes, for affected packages
@@ -411,15 +411,15 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: ci-failure-checks-*
-          path: ${{ runner.temp }}/ci-failures-checks
+          path: /tmp/ci-failures-checks
           merge-multiple: true
       - name: Record checks verdict
         id: verdict
         run: |
-          if [[ "${{ inputs.allow_self_heal }}" == "true" ]] && compgen -G "${{ runner.temp }}/ci-failures-checks/*.failed" >/dev/null; then
+          if [[ "${{ inputs.allow_self_heal }}" == "true" ]] && compgen -G "/tmp/ci-failures-checks/*.failed" >/dev/null; then
             echo "failed=true" >> "$GITHUB_OUTPUT"
             echo "Soft failures detected in checks; deferring to inline auto-heal:"
-            ls -1 "${{ runner.temp }}/ci-failures-checks"/*.failed
+            ls -1 "/tmp/ci-failures-checks"/*.failed
           else
             echo "failed=false" >> "$GITHUB_OUTPUT"
           fi
@@ -436,7 +436,7 @@ jobs:
     timeout-minutes: 15
     env:
       ALLOW_SELF_HEAL: ${{ inputs.allow_self_heal }}
-      CI_FAILURE_DIR: ${{ runner.temp }}/ci-failures
+      CI_FAILURE_DIR: /tmp/ci-failures
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -462,7 +462,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ci-failure-postgres-shard-${{ matrix.shard }}
-          path: ${{ runner.temp }}/ci-failures
+          path: /tmp/ci-failures
           retention-days: 1
           if-no-files-found: ignore
 
@@ -489,15 +489,15 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: ci-failure-postgres-*
-          path: ${{ runner.temp }}/ci-failures-postgres
+          path: /tmp/ci-failures-postgres
           merge-multiple: true
       - name: Record Postgres verdict
         id: verdict
         run: |
-          if [[ "${{ inputs.allow_self_heal }}" == "true" ]] && compgen -G "${{ runner.temp }}/ci-failures-postgres/*.failed" >/dev/null; then
+          if [[ "${{ inputs.allow_self_heal }}" == "true" ]] && compgen -G "/tmp/ci-failures-postgres/*.failed" >/dev/null; then
             echo "failed=true" >> "$GITHUB_OUTPUT"
             echo "Soft failures detected in Postgres journeys; deferring to inline auto-heal:"
-            ls -1 "${{ runner.temp }}/ci-failures-postgres"/*.failed
+            ls -1 "/tmp/ci-failures-postgres"/*.failed
           else
             echo "failed=false" >> "$GITHUB_OUTPUT"
           fi
