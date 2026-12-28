@@ -16,8 +16,8 @@ import {
 } from "../database/transaction-retry.js";
 import { cancelRunsInTransaction, conversationRunsWhere } from "../runs/cancel-runs.js";
 import { publishSpaceChange } from "../spaces/space-changes.js";
+import { appendEventInTransaction, transientRunEventsWhere } from "./event-append.js";
 import { mapProductEvent, notifyRealtime } from "./event-stream.js";
-import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
 import { storedMessageBlocks } from "./message-blocks.js";
 import { storedReplyQuotes } from "./messages.js";
 
