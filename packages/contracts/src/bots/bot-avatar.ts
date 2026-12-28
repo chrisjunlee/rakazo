@@ -197,13 +197,45 @@ export type ParsedBotAvatar =
 
 const EMOJI_MARK = "::emoji_";
 const EMOJI_CHAR = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
+const ZWJ = "\u200d";
+/** Code points that never open a cluster: selectors, skin tones, keycaps, flag tags. */
+const CLUSTER_EXTEND = /^[\ufe0e\ufe0f\u20e3\u{1f3fb}-\u{1f3ff}\u{e0020}-\u{e007f}]$/u;
+const REGIONAL = /^\p{Regional_Indicator}$/u;
+
+/** Whole graphemes; Hermes ships no Intl.Segmenter, so emoji sequences are joined by hand. */
+function graphemeCount(value: string): number {
+  const Segmenter = (Intl as { Segmenter?: typeof Intl.Segmenter }).Segmenter;
+  if (typeof Segmenter === "function")
+    return [...new Segmenter("en", { granularity: "grapheme" }).segment(value)].length;
+  let clusters = 0;
+  let joined = false;
+  let regionalOpen = false;
+  for (const char of value) {
+    if (char === ZWJ) {
+      joined = true;
+      continue;
+    }
+    if (joined) {
+      joined = false;
+      continue;
+    }
+    if (CLUSTER_EXTEND.test(char)) continue;
+    const regional = REGIONAL.test(char);
+    if (regional && regionalOpen) {
+      regionalOpen = false;
+      continue;
+    }
+    clusters += 1;
+    regionalOpen = regional;
+  }
+  return clusters;
+}
 
 /** One emoji grapheme, not arbitrary text. */
 export function isSingleEmoji(value: string): boolean {
   if (!value || value.length > 32 || value.includes("::") || /[\s<>&"'`\\]/.test(value))
     return false;
-  const segments = [...new Intl.Segmenter("en", { granularity: "grapheme" }).segment(value)];
-  return segments.length === 1 && EMOJI_CHAR.test(value);
+  return graphemeCount(value) === 1 && EMOJI_CHAR.test(value);
 }
 
 export function emojiAvatarValue(color: string, emoji: string): string {

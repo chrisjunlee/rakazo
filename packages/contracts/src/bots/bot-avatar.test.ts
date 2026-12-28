@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AgentImportCreateInput,
   BOT_AVATAR_VALUE_MAX_LENGTH,
@@ -38,6 +38,25 @@ describe("bot avatar values", () => {
     const file = `/api/v1/bot-avatars/space-1/bot-1/${"a".repeat(32)}`;
     expect(parseBotAvatarValue(file)).toEqual({ kind: "image", imageUrl: file });
     expect(BotAvatarValueSchema.safeParse(file).success).toBe(false);
+  });
+
+  it("reads one emoji grapheme on a runtime without Intl.Segmenter", () => {
+    vi.stubGlobal("Intl", Object.create(Intl, { Segmenter: { value: undefined } }));
+    afterEach(() => vi.unstubAllGlobals());
+    for (const emoji of [
+      "\u{1F680}",
+      "\u{1F468}\u200d\u{1F469}\u200d\u{1F467}",
+      "\u{1F1F5}\u{1F1ED}",
+      "\u{1F44D}\u{1F3FD}",
+      "\u2764\ufe0f",
+    ]) {
+      expect(parseBotAvatarValue(emojiAvatarValue("#FF781C", emoji))).toEqual({
+        kind: "emoji",
+        color: "#FF781C",
+        emoji,
+      });
+    }
+    expect(isBotAvatarValue(emojiAvatarValue("#FF781C", "\u{1F680}\u{1F431}"))).toBe(false);
   });
 
   it("accepts persisted writes and rejects oversized or remote values", () => {
