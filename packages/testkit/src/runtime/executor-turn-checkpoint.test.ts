@@ -321,7 +321,9 @@ function fixture(
       discoverTools: async () => [
         {
           name: toolName,
-          description: "Write the fixture",
+          // Discovery can still run in parallel and pause on an explicit Ask rule.
+          toolDiscovery: toolName === "fixture_read",
+          description: toolName === "fixture_read" ? "Look up a tool" : "Write the fixture",
           inputSchema: {
             type: "object",
             properties: { content: { type: "string" } },

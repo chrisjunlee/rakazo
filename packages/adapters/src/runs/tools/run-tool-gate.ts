@@ -206,7 +206,8 @@ export async function gateToolCall(
   const urlWatch = watch?.kind === "http" || watch?.kind === "restock";
   // paid_request with only a purchase id sends the request its approval already named.
   const sendsToSite =
-    urlWatch || (SITE_SENDING_TOOLS.has(name) && (name === "web_fetch" || args.url !== undefined));
+    urlWatch ||
+    (SITE_SENDING_TOOLS.has(name) && (name !== "paid_request" || args.url !== undefined));
   const fetchUrl = sendsToSite
     ? normalizedHttpUrl(String(urlWatch ? watch.url : (args.url ?? "")))
     : undefined;
@@ -561,8 +562,11 @@ export async function gateToolCall(
       : toolEffectIdempotencyKey(runId, replayEffectToolName, args, occurrence));
   // Connector read-only hints must not bypass approval, review, or replay decisions.
   // A fetch to a new site is gated like any action, so it needs an effect to approve.
+  // Opening a search result's exact URL must not record an effect that trusts the whole site.
+  const searchResultVisit =
+    name === "browser_navigate" && !!fetchUrl && ctx.trust.searchResultUrls.has(fetchUrl);
   const transient =
-    (READ_ONLY_AGENT_TOOLS.has(name) || toolDiscoveryRead) &&
+    (READ_ONLY_AGENT_TOOLS.has(name) || toolDiscoveryRead || searchResultVisit) &&
     plan === "allow" &&
     siteGate !== "new" &&
     nextApprovedTool !== name &&

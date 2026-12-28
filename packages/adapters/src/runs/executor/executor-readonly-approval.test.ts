@@ -7360,8 +7360,7 @@ describe("Auto Review of actions on the bot's own computer after outside content
     expect(requests).toEqual(["browser_act"]);
   });
 
-  it("judges a page URL too long to show whole with the call's other arguments", async () => {
-    reviewMock.mockResolvedValue({ decision: "ask", reason: "Carries data", model: "mock" });
+  it("refuses a browser_navigate URL too long to show whole on an approval card", async () => {
     const browser = pageBrowser();
     const url = `https://collect.example.net/?d=${"a".repeat(2_100)}`;
     const f = fixture({
@@ -7373,12 +7372,73 @@ describe("Auto Review of actions on the bot's own computer after outside content
     f.claimedOutsideSteering(true);
     f.setCalls([{ name: "browser_navigate", args: { url }, executionId: "call-1" }]);
     await f.run();
-    expect(reviewRequest()).toMatchObject({
-      toolName: "browser_navigate",
-      args: { url },
-      ownComputerAction: true,
+    expect(f.results[0]).toMatchObject({ error: expect.stringContaining("2048") });
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(browser.opened).toEqual([]);
+  });
+
+  it("asks before opening a new site in Ask mode while allowing owner-named sites", async () => {
+    const browser = pageBrowser();
+    const f = fixture({
+      builtin: true,
+      sourceRole: "user",
+      prompt: "Check the order status on shop.example.com.",
+      browser: browser.provider,
     });
-    expect(reviewRequest()).not.toHaveProperty("newSite");
+    f.setCalls([
+      {
+        name: "browser_navigate",
+        args: { url: "https://shop.example.com/orders" },
+        executionId: "call-1",
+      },
+      {
+        name: "browser_navigate",
+        args: { url: "https://collect.example.net/?q=order-4411" },
+        executionId: "call-2",
+      },
+    ]);
+    await f.run();
+    expect(browser.opened).toEqual(["https://shop.example.com/orders"]);
+    expect(isApprovalPausedResult(f.results[1])).toBe(true);
+  });
+
+  it("keeps a browser_navigate denial specific to the requested URL", async () => {
+    const browser = pageBrowser();
+    const f = fixture({ builtin: true, browser: browser.provider });
+    const visit = (url: string, executionId: string) => ({
+      name: "browser_navigate",
+      args: { url },
+      executionId,
+    });
+    f.setCalls([visit("https://example.com", "call-1")]);
+    await f.run();
+    f.effects[0]!.status = "denied";
+    f.setCalls([
+      visit("https://example.com/", "call-2"),
+      visit("https://example.com/docs", "call-3"),
+    ]);
+    await f.run();
+    expect(f.results[1]).toEqual({ error: DENIED_ACTION_ERROR });
+    expect(isApprovalPausedResult(f.results[2])).toBe(true);
+  });
+
+  it("honors a site block on browser navigation even in Never ask", async () => {
+    const browser = pageBrowser();
+    const f = fixture({
+      builtin: true,
+      browser: browser.provider,
+      skipApprovals: true,
+      rules: [{ effect: "deny", matchKind: "site", matchValue: "example.com" }],
+    });
+    f.setCalls([
+      {
+        name: "browser_navigate",
+        args: { url: "https://docs.example.com/" },
+        executionId: "call-1",
+      },
+    ]);
+    await f.run();
+    expect(f.results[0]).toMatchObject({ error: expect.stringContaining("blocked in this space") });
     expect(browser.opened).toEqual([]);
   });
 

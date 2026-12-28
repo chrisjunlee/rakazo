@@ -16,7 +16,6 @@ import { HTTP_LINK, productLinks } from "./show-products-links.js";
 const APPROVAL_EXEMPT_TOOLS = new Set([
   "computer_observe",
   "computer_act",
-  "browser_navigate",
   "browser_snapshot",
   "browser_act",
   "list_files",
@@ -227,9 +226,8 @@ export function outsideRunToolRequiresApproval(trigger: string, toolName: string
 }
 
 /**
- * Whether this call repeats one of `denied`, the requests a person denied for this tool earlier in
- * the run. A file attachment and a screenshot are distinct actions. A Composio multi-execute
- * repeats only when it shares an inner tool slug.
+ * Whether this call repeats a request denied earlier in the run. Attachments and screenshots are
+ * distinct; browser_navigate matches the normalized URL; Composio batches match shared slugs.
  */
 export function repeatsDeniedAction(input: {
   toolName: string;
@@ -237,6 +235,9 @@ export function repeatsDeniedAction(input: {
   denied: unknown[];
 }): boolean {
   return input.denied.some((request) => {
+    if (input.toolName === "browser_navigate") {
+      return isRecord(request) && isRecord(input.args) && request.url === input.args.url;
+    }
     if (input.toolName === "attach_file") {
       const screenshot = (args: unknown) => isRecord(args) && args.screenshot === true;
       return screenshot(request) === screenshot(input.args);
@@ -417,11 +418,8 @@ export async function savedContextWriteNeedsReview(
 export type LastingWrite = "memory" | "routine" | "instructions";
 
 /**
- * The write that outlives the run an Auto Review is about, which gets its own narrow question:
- * a memory or skill save after outside content, a routine's words, or the bot's own instructions.
- * A routine update writes its words only when it changes its prompt or events; a pause or a new
- * time does not. A child bot's instructions always ask its owner, unreviewed. Each is judged on the
- * owner's own words only.
+ * The durable write an Auto Review evaluates against the owner's own words only: a memory or skill
+ * save after outside content, a routine's prompt/events/watch, or the bot's own instructions.
  */
 export function lastingWriteKind(input: {
   toolName: string;
@@ -436,7 +434,9 @@ export function lastingWriteKind(input: {
     return "routine";
   if (
     input.toolName === "schedule_update" &&
-    (writesRoutinePrompt(input.args) || argumentGiven(input.args.on))
+    (writesRoutinePrompt(input.args) ||
+      argumentGiven(input.args.on) ||
+      argumentGiven(input.args.watch))
   )
     return "routine";
   // A blank value leaves the instructions as they are, and a paged read (an offset) only returns
@@ -547,7 +547,11 @@ export function outboundSiteGate(input: {
  * These send data to the site their url names, so a site the run was not given is gated, and
  * "Always allow" on a card naming that site allows the site, never the tool.
  */
-export const SITE_SENDING_TOOLS: ReadonlySet<string> = new Set(["web_fetch", "paid_request"]);
+export const SITE_SENDING_TOOLS: ReadonlySet<string> = new Set([
+  "web_fetch",
+  "browser_navigate",
+  "paid_request",
+]);
 
 /**
  * The site an Always allow answer saves a rule for: the one the request goes to, or every site when

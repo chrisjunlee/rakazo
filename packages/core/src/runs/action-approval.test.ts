@@ -1126,6 +1126,9 @@ describe("lastingWriteKind", () => {
       "routine",
     );
     expect(
+      lastingWriteKind({ toolName: "schedule_update", args: { watch: { kind: "mcp" } } }),
+    ).toBe("routine");
+    expect(
       lastingWriteKind({
         toolName: "schedule_update",
         args: { promptEdits: [{ find: "a", replace: "b" }] },
@@ -1419,6 +1422,23 @@ describe("repeatsDeniedAction", () => {
         denied: [{ screenshot: true }],
       }),
     ).toBe(true);
+  });
+
+  it("matches a browser_navigate denial only for the same normalized URL", () => {
+    expect(
+      repeatsDeniedAction({
+        toolName: "browser_navigate",
+        args: { url: "https://example.com/" },
+        denied: [{ url: "https://example.com/" }],
+      }),
+    ).toBe(true);
+    expect(
+      repeatsDeniedAction({
+        toolName: "browser_navigate",
+        args: { url: "https://example.com/docs" },
+        denied: [{ url: "https://example.com/" }],
+      }),
+    ).toBe(false);
   });
 
   it("matches a multi-execute on any shared slug, ignoring case", () => {
