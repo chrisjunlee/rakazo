@@ -35,40 +35,41 @@ async function manifest(host: string, environment?: unknown, saved: AppIcon | nu
 describe("instance app icon", () => {
   it("serves the shipped icon's files for the default choice", () => {
     expect(appIconSrc("default", 512)).toBe("/icon-512.png");
-    expect(appIconSrc("sunglasses", 192)).toBe("/app-icons/sunglasses-192.png");
+    expect(appIconSrc("hyrax", 192)).toBe("/app-icons/hyrax-192.png");
   });
 
-  it("spreads addresses that share nothing over different icons", () => {
-    // A tailnet instance, a local dev stack, and the public host, so no two share an icon.
+  it("derives a deterministic icon for each address", () => {
     const hosts = ["rakazo.tail5d60b0.ts.net", "127.0.0.1", "localhost", "bot.example.com"];
-    expect(new Set(hosts.map(appIconForHost)).size).toBeGreaterThan(1);
+    for (const host of hosts) {
+      expect(APP_ICONS).toContain(appIconForHost(host));
+    }
     expect(appIconForHost("127.0.0.1:5173")).toBe(appIconForHost("127.0.0.1"));
     expect(appIconForHost("[::1]:5173")).toBe(appIconForHost("::1"));
   });
 
   it("names the manifest's icons after the instance's own choice", async () => {
-    const manifestOne = await manifest("127.0.0.1", undefined, "sunglasses");
+    const manifestOne = await manifest("127.0.0.1", undefined, "hyrax");
     expect(manifestOne.icons.map((icon) => icon.src)).toEqual([
-      "/app-icons/sunglasses-192.png",
-      "/app-icons/sunglasses-512.png",
-      "/app-icons/sunglasses-192.png",
-      "/app-icons/sunglasses-512.png",
+      "/app-icons/hyrax-192.png",
+      "/app-icons/hyrax-512.png",
+      "/app-icons/hyrax-192.png",
+      "/app-icons/hyrax-512.png",
     ]);
     // The same choice as `maskable`, so a launcher mask never falls back to the shipped art.
     expect(manifestOne.icons.filter((icon) => icon.purpose === "maskable")).toHaveLength(2);
   });
 
   it("takes an operator's pinned icon over the address", async () => {
-    const pinned = await manifest("127.0.0.1", "cap");
-    expect(pinned.icons[0]?.src).toBe("/app-icons/cap-192.png");
+    const pinned = await manifest("127.0.0.1", "hyrax");
+    expect(pinned.icons[0]?.src).toBe("/app-icons/hyrax-192.png");
     // An unknown name in the environment is ignored rather than served.
     const ignored = await manifest("127.0.0.1", "pith-helmet");
     expect(ignored.icons[0]?.src).toBe(appIconSrc(appIconForHost("127.0.0.1"), 192));
   });
 
   it("answers a saved choice over the environment, and the address when nothing is saved", async () => {
-    const saved = await manifest("127.0.0.1", "cap", "scarf");
-    expect(saved.icons[0]?.src).toBe("/app-icons/scarf-192.png");
+    const saved = await manifest("127.0.0.1", "default", "hyrax");
+    expect(saved.icons[0]?.src).toBe("/app-icons/hyrax-192.png");
   });
 
   it("leaves other requests alone", () => {
@@ -98,11 +99,11 @@ describe("instance app icon", () => {
 
   it("holds the API's answer so page loads do not each ask again", async () => {
     const fetchImpl = vi.fn(
-      async () => new Response(JSON.stringify({ icon: "beanie" }), { status: 200 }),
+      async () => new Response(JSON.stringify({ icon: "hyrax" }), { status: 200 }),
     );
     const source = deploymentAppIcon("http://api:3100", vi.fn(), fetchImpl);
-    await expect(source()).resolves.toBe("beanie");
-    await expect(source()).resolves.toBe("beanie");
+    await expect(source()).resolves.toBe("hyrax");
+    await expect(source()).resolves.toBe("hyrax");
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 

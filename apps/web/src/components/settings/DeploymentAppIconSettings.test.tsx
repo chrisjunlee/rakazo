@@ -71,8 +71,8 @@ it("saves the icon an admin picks for every new install", async () => {
 
   // The picker stays disabled until the read lands, so a click before then is ignored.
   await vi.waitFor(() => {
-    act(() => container.querySelector<HTMLButtonElement>("[aria-label=cap]")?.click());
-    expect(calls.set).toEqual(["cap"]);
+    act(() => container.querySelector<HTMLButtonElement>("[aria-label=hyrax]")?.click());
+    expect(calls.set).toEqual(["hyrax"]);
   });
-  await vi.waitFor(() => expect(pressed()).toBe("cap"));
+  await vi.waitFor(() => expect(pressed()).toBe("hyrax"));
 });

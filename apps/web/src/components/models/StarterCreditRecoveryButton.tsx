@@ -24,7 +24,7 @@ export function StarterCreditRecoveryButton({
         onClick();
       }}
     >
-      <Trans>Try with Rakazo credits</Trans>
+      <Trans>Try with RockHyraxo credits</Trans>
     </Button>
   );
 }

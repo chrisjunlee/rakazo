@@ -52,7 +52,7 @@ export function TitleBar() {
         data-testid="title-bar"
         className="rk-title-bar app-drag flex items-center border-b border-border px-3 text-caption font-medium text-muted-foreground"
       >
-        {t`Rakazo`}
+        {t`RockHyraxo`}
       </div>
       {menu ? <TitleBarColorMenu position={menu} onClose={() => setMenu(null)} /> : null}
     </>

@@ -22,21 +22,21 @@ describe("app icon", () => {
     const previous: string[] = [];
     const set = createAppIconSetHandler(userData, () => previous.push(currentAppIcon()), vi.fn());
 
-    await Promise.all([set(null, "cap"), set(null, "tie")]);
+    await Promise.all([set(null, "hyrax"), set(null, "default")]);
 
-    expect(previous).toEqual(["default", "cap"]);
-    expect(currentAppIcon()).toBe("tie");
-    expect(await loadAppIcon(userData)).toBe("tie");
+    expect(previous).toEqual(["default", "hyrax"]);
+    expect(currentAppIcon()).toBe("default");
+    expect(await loadAppIcon(userData)).toBe("default");
   });
 
   it("keeps the picked icon across launches", async () => {
     const apply = vi.fn();
-    await expect(createAppIconSetHandler(userData, apply, vi.fn())(null, "cap")).resolves.toBe(
+    await expect(createAppIconSetHandler(userData, apply, vi.fn())(null, "hyrax")).resolves.toBe(
       true,
     );
-    expect(apply).toHaveBeenCalledWith("cap");
-    await expect(loadAppIcon(userData)).resolves.toBe("cap");
-    expect(currentAppIcon()).toBe("cap");
+    expect(apply).toHaveBeenCalledWith("hyrax");
+    await expect(loadAppIcon(userData)).resolves.toBe("hyrax");
+    expect(currentAppIcon()).toBe("hyrax");
   });
 
   it("refuses an icon the app does not ship", async () => {
@@ -49,16 +49,16 @@ describe("app icon", () => {
   });
 
   it("keeps the last saved icon when the new one cannot be shown", async () => {
-    await createAppIconSetHandler(userData, vi.fn(), vi.fn())(null, "cap");
+    await createAppIconSetHandler(userData, vi.fn(), vi.fn())(null, "hyrax");
     const report = vi.fn();
     const apply = vi.fn(() => {
       throw new Error("bad icon file");
     });
-    await expect(createAppIconSetHandler(userData, apply, report)(null, "tie")).resolves.toBe(
+    await expect(createAppIconSetHandler(userData, apply, report)(null, "default")).resolves.toBe(
       false,
     );
     expect(report).toHaveBeenCalled();
-    await expect(loadAppIcon(userData)).resolves.toBe("cap");
+    await expect(loadAppIcon(userData)).resolves.toBe("hyrax");
   });
 
   it("bundles every icon for each platform", () => {

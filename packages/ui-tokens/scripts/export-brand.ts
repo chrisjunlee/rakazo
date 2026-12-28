@@ -1,21 +1,11 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-import { darkTokens } from "../src/index.ts";
 
 const root = new URL("../../../", import.meta.url);
 const path = (name: string) => fileURLToPath(new URL(name, root));
-const source = path("packages/ui-tokens/assets/Rakazo.icon/Assets/orange-bot.png");
+const source = path("packages/ui-tokens/assets/app-icons/hyrax.png");
 
-// Match the Icon Composer portrait: the character sits 90 points below center.
-const portrait = await sharp(source).resize(1024, 1024).png().toBuffer();
-async function framed(background: string) {
-  return sharp({ create: { width: 1024, height: 1114, channels: 4, background } })
-    .composite([{ input: portrait, top: 90, left: 0 }])
-    .extract({ left: 0, top: 0, width: 1024, height: 1024 })
-    .png()
-    .toBuffer();
-}
 const mask = Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><rect width="1024" height="1024" rx="200" fill="white"/></svg>',
 );
@@ -25,8 +15,36 @@ async function roundedCorners(input: Buffer) {
     .png()
     .toBuffer();
 }
-const square = await framed(darkTokens.background);
+const square = await sharp(source).resize(1024, 1024).png().toBuffer();
 const rounded = await roundedCorners(square);
+
+// Keep the Icon Composer source PNG in sync with the primary hyrax artwork.
+await writeFile(path("packages/ui-tokens/assets/Rakazo.icon/Assets/hyrax.png"), square);
+
+// Pre-Tahoe macOS Dock shape: rounded plate inset inside a 1024px canvas with soft drop shadow.
+const MAC_SIZE = 1024;
+const MAC_PLATE = 824;
+const MAC_INSET = (MAC_SIZE - MAC_PLATE) / 2;
+const macPlateMask = Buffer.from(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${MAC_PLATE}" height="${MAC_PLATE}"><rect width="${MAC_PLATE}" height="${MAC_PLATE}" rx="184" fill="white"/></svg>`,
+);
+const macShadow = await sharp(
+  Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${MAC_SIZE}" height="${MAC_SIZE}"><rect x="${MAC_INSET}" y="${MAC_INSET + 12}" width="${MAC_PLATE}" height="${MAC_PLATE}" rx="184" fill="black" fill-opacity="0.45"/></svg>`,
+  ),
+)
+  .blur(16)
+  .png()
+  .toBuffer();
+const macPlate = await sharp(square)
+  .resize(MAC_PLATE, MAC_PLATE)
+  .composite([{ input: macPlateMask, blend: "dest-in" }])
+  .png()
+  .toBuffer();
+const macDock = await sharp(macShadow)
+  .composite([{ input: macPlate, top: MAC_INSET, left: MAC_INSET }])
+  .png()
+  .toBuffer();
 
 async function png(input: Buffer, name: string, size: number) {
   await sharp(input).resize(size, size).png().toFile(path(name));
@@ -52,7 +70,7 @@ async function ico(input: Buffer, name: string, sizes: number[]) {
   await writeFile(path(name), Buffer.concat([header, ...frames]));
 }
 
-for (const app of ["web", "www"]) {
+for (const app of ["web"]) {
   const publicDir = `apps/${app}/public`;
   await png(rounded, `${publicDir}/favicon-16x16.png`, 16);
   await png(rounded, `${publicDir}/favicon-32x32.png`, 32);
@@ -62,20 +80,15 @@ for (const app of ["web", "www"]) {
   await png(square, `${publicDir}/icon-512.png`, 512);
   await ico(rounded, `${publicDir}/favicon.ico`, [16, 32, 48]);
 }
-await mkdir(path("apps/www/public/brand"), { recursive: true });
-await png(rounded, "apps/www/public/brand/rakazo-mark.png", 256);
-// The site header shows the mark at 36px; 72px covers 2x screens.
-await sharp(rounded)
-  .resize(72, 72)
-  .webp({ quality: 90 })
-  .toFile(path("apps/www/public/brand/rakazo-mark-72.webp"));
 await png(rounded, "apps/mobile/assets/favicon.png", 128);
+await png(square, "apps/mobile/assets/icon.png", 1024);
+await png(square, "apps/mobile/assets/adaptive-icon.png", 1024);
 await png(square, "apps/desktop/assets/icon.png", 1024);
+await writeFile(path("apps/desktop/assets/icon-macos.png"), macDock);
 await ico(rounded, "apps/desktop/assets/icon.ico", [16, 32, 48, 64, 128, 256]);
 
-// The splash shows the character alone, with no plate, so it sits on either splash colour.
-// Keep the existing transparent padding so its visual size stays stable.
-await sharp(await roundedCorners(await framed("transparent")))
+// Centered rounded hyrax mark on a transparent 1024px splash canvas.
+await sharp(rounded)
   .resize(620, 620)
   .extend({ top: 202, bottom: 202, left: 202, right: 202, background: "transparent" })
   .png()

@@ -84,7 +84,7 @@ describe("TitleBar", () => {
   it("reserves the titlebar strip and labels itself when the overlay is visible", () => {
     stubOverlay(true);
     act(() => root.render(<TitleBar />));
-    expect(host.querySelector('[data-testid="title-bar"]')?.textContent).toBe("Rakazo");
+    expect(host.querySelector('[data-testid="title-bar"]')?.textContent).toBe("RockHyraxo");
     expect(document.documentElement.dataset.titleBar).toBe("wco");
   });
 

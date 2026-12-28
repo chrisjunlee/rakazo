@@ -47,9 +47,9 @@ it("goes back to the current icon when the desktop app refuses the change", asyn
   await act(async () => root.render(<AppIconPicker />));
   await vi.waitFor(() => expect(pressed()).toBe("default"));
 
-  await act(async () => container.querySelector<HTMLButtonElement>("[aria-label=cap]")?.click());
+  await act(async () => container.querySelector<HTMLButtonElement>("[aria-label=hyrax]")?.click());
 
-  expect(set).toHaveBeenCalledWith("cap");
+  expect(set).toHaveBeenCalledWith("hyrax");
   await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn't change the app icon"));
   expect(pressed()).toBe("default");
 });

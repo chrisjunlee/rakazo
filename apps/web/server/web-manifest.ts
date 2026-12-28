@@ -18,9 +18,9 @@ export function webManifest(icon: AppIcon = DEFAULT_APP_ICON) {
   }));
   return {
     id: "/",
-    name: "Rakazo",
-    short_name: "Rakazo",
-    description: "Your team of always-on agents.",
+    name: "RockHyraxo",
+    short_name: "RockHyraxo",
+    description: "Your colony of always-on rock hyrax agents.",
     start_url: "/",
     scope: "/",
     display: "standalone",

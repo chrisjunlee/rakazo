@@ -212,7 +212,7 @@ export function SourceFormView({
             ) : null}
             {unreviewed ? (
               <FieldDescription>
-                <Trans>Not reviewed by Rakazo. Only add it if you trust this address.</Trans>
+                <Trans>Not reviewed by RockHyraxo. Only add it if you trust this address.</Trans>
               </FieldDescription>
             ) : null}
           </Field>

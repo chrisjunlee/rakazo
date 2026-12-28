@@ -95,8 +95,8 @@ describe("desktop preload bridge", () => {
     ]);
 
     await bridge.appIcon!.get();
-    await bridge.appIcon!.set("cap");
-    expect(invoke).toHaveBeenCalledWith("desktop.appIcon.set", "cap");
+    await bridge.appIcon!.set("hyrax");
+    expect(invoke).toHaveBeenCalledWith("desktop.appIcon.set", "hyrax");
     await bridge.appearance!.set("dark");
     expect(invoke).toHaveBeenCalledWith("desktop.appearance.set", "dark");
 

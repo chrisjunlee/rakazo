@@ -670,7 +670,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     openComputer,
     currentSpaceId: bootstrapMe?.spaceId,
   });
-  const baseTitleRef = useRef("Rakazo");
+  const baseTitleRef = useRef("RockHyraxo");
   const urgencyEntries = useMemo(() => {
     return sidebar.sidebarSpaces.flatMap((space) =>
       space.bots

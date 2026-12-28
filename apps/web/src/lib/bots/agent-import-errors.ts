@@ -58,12 +58,12 @@ export function grokBotErrorText(code: GrokBotExportErrorCode): string {
     case "too_large":
       return t`This export is too large to import.`;
     case "newer_version":
-      return t`This export is newer than Rakazo can read. Update Rakazo and try again.`;
+      return t`This export is newer than RockHyraxo can read. Update RockHyraxo and try again.`;
   }
 }
 
 export function rakazoExportErrorText(code: GrokBotExportErrorCode): string {
-  return code === "not_export" ? t`That isn't a bot export from Rakazo.` : grokBotErrorText(code);
+  return code === "not_export" ? t`That isn't a bot export from RockHyraxo.` : grokBotErrorText(code);
 }
 
 /** A refused Rakazo bot import, in words that fit its one block of instructions. */

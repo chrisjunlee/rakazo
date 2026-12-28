@@ -50,7 +50,7 @@ export function DeploymentAppIconSettings() {
           </Trans>
         ) : (
           <Trans>
-            Automatic: this address installs as {appIconLabel(derived)}. Two Rakazo instances on
+            Automatic: this address installs as {appIconLabel(derived)}. Two RockHyraxo instances on
             different addresses already differ, and choosing one here applies to every new install.
           </Trans>
         )

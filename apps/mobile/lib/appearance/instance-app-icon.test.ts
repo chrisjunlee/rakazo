@@ -51,11 +51,11 @@ describe("the deployment's app icon", () => {
   });
 
   it("leaves a person's own pick alone after a deploy", async () => {
-    answer({ icon: "hyrax" });
-    await chooseAppIcon("headphones");
+    answer({ icon: "default" });
+    await chooseAppIcon("hyrax");
     await applyDeploymentAppIcon("https://bot.example.test");
-    expect(await currentAppIcon()).toBe("headphones");
-    expect(await SecureStore.getItemAsync("rakazo.app-icon-chosen")).toBe("headphones");
+    expect(await currentAppIcon()).toBe("hyrax");
+    expect(await SecureStore.getItemAsync("rakazo.app-icon-chosen")).toBe("hyrax");
   });
 
   it("keeps the primary icon when the deployment wears the shipped one", async () => {
