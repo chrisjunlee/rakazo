@@ -106,7 +106,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "run_subagent",
     description:
-      "Delegate an async task to a subagent; call several in one turn for parallel work. Not spawn_bot.",
+      "REQUIRED for 3+ independent items/photos/lookups: fan out parallel calls in one turn, then end with a 1-line ack. Results auto-coalesce. Not spawn_bot.",
     inputSchema: {
       type: "object",
       properties: {
@@ -129,17 +129,17 @@ export const fleetTools: ConnectorTool[] = [
         },
         include_attachments: {
           type: "boolean",
-          description: "Copy attachments (default true). Cannot be false with attachment_indices/attachment_ids.",
+          description: "Copy attachments (default true).",
         },
         attachment_indices: {
           type: "array",
           items: { type: "integer", minimum: 1 },
-          description: "Optional 1-based indices of this turn's attachments to copy into this helper.",
+          description: "1-based attachment indices.",
         },
         attachment_ids: {
           type: "array",
           items: { type: "string" },
-          description: "Optional artifact IDs of this turn's attachments to copy into this helper.",
+          description: "Attachment artifact IDs.",
         },
         fallback_to_parent: {
           type: "boolean",
@@ -147,17 +147,16 @@ export const fleetTools: ConnectorTool[] = [
         },
         batch_id: {
           type: "string",
-          description: "Optional batch id to group parallel subagents; defaults to the current turn.",
+          description: "Group parallel subagents.",
         },
         wait_mode: {
           type: "string",
           enum: ["all", "any", "each"],
-          description:
-            "How results return when 2+ subagents share a batch: 'all' (default) waits for all siblings and returns one combined turn; 'any' returns on first completion; 'each' returns separately.",
+          description: "Batch return: all (default), any, or each.",
         },
         template: {
           type: "string",
-          description: "Optional skill name with subagent_template: true frontmatter.",
+          description: "subagent_template skill name.",
         },
       },
       required: ["name", "task"],
@@ -469,8 +468,7 @@ export const fleetTools: ConnectorTool[] = [
           type: "number",
           minimum: 0,
           maximum: 60,
-          description:
-            "Optional seconds (0-60, default 0) to wait for the teammate's reply before returning.",
+          description: "Seconds (0-60) to wait for reply.",
         },
       },
       required: ["message"],
