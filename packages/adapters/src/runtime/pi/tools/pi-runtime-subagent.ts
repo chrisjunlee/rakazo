@@ -1,10 +1,10 @@
 import { clipToolResultText } from "../pi-runtime-limits.js";
 
-const DEFAULT_MAX_PARALLEL_SUBAGENTS = 4;
+const DEFAULT_MAX_PARALLEL_SUBAGENTS = 8;
 
 /**
  * How many helpers one bot may have working at once: `RAKAZO_MAX_PARALLEL_SUBAGENTS` when it is a
- * positive integer, else 4.
+ * positive integer, else 8.
  */
 export function maxParallelSubagents(): number {
   const raw = Number(process.env.RAKAZO_MAX_PARALLEL_SUBAGENTS?.trim());
