@@ -153,27 +153,36 @@ describe("starting a background helper", () => {
     });
   });
 
-  it("refuses a fifth working helper, but not while the others only wait on questions", async () => {
+  it("refuses a ninth working helper, but not while the others only wait on questions", async () => {
     const working = harness({
-      helperStatuses: ["queued", "leased", "running", "waiting_takeover"],
+      helperStatuses: [
+        "queued",
+        "leased",
+        "running",
+        "waiting_takeover",
+        "queued",
+        "leased",
+        "running",
+        "waiting_takeover",
+      ],
     });
     await expect(startBackgroundHelper(working.ctx, START)).resolves.toEqual({
-      error: expect.stringContaining("4 subagents are already working"),
+      error: expect.stringContaining("8 subagents are already working"),
     });
     expect(working.createRun).not.toHaveBeenCalled();
 
-    const asking = harness({ helperStatuses: Array(4).fill("waiting_input") });
+    const asking = harness({ helperStatuses: Array(8).fill("waiting_input") });
     await expect(startBackgroundHelper(asking.ctx, START)).resolves.toMatchObject({ ok: true });
   });
 
   it.each([
     ["2", 2],
     [" 50 ", 50],
-    ["", 4],
-    ["0", 4],
-    ["-1", 4],
-    ["2.5", 4],
-    ["lots", 4],
+    ["", 8],
+    ["0", 8],
+    ["-1", 8],
+    ["2.5", 8],
+    ["lots", 8],
   ])("with RAKAZO_MAX_PARALLEL_SUBAGENTS=%j allows %i working helpers", async (value, limit) => {
     vi.stubEnv("RAKAZO_MAX_PARALLEL_SUBAGENTS", value);
     const full = harness({ helperStatuses: Array(limit).fill("running") });
