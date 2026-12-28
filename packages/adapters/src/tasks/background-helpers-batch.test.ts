@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { resolveHelperBatchWakeup } from "./background-helpers-batch.js";
+import { resolveHelperBatchWakeup, resolveSubagentTemplate } from "./background-helpers-batch.js";
 import { batchResultPrompt, resultPrompt } from "./background-helpers.prompt.js";
 
 describe("batchResultPrompt", () => {
@@ -201,6 +201,91 @@ describe("resolveHelperBatchWakeup", () => {
       shouldWake: true,
       prompt: "single-prompt",
       clientNonce: "helper-result:r1",
+    });
+  });
+});
+
+describe("resolveSubagentTemplate", () => {
+  function fakePrismaForSkill(name: string, content: string) {
+    return {
+      spaceMember: { findFirst: vi.fn(async () => ({ spaceId: "sp", organizationId: null })) },
+      space: {
+        findUnique: vi.fn(async () => ({ organizationId: null })),
+        findFirst: vi.fn(async () => ({
+          organizationId: null,
+          organization: { members: [], allowPersonalPlugins: true },
+        })),
+      },
+      agentSkill: {
+        findMany: vi.fn(async () => [{ id: "sk-1", name }]),
+        findFirst: vi.fn(async () => ({
+          id: "sk-1",
+          name,
+          description: "test skill",
+          source: "user",
+          organizationId: null,
+          content,
+          files: {},
+          install: null,
+        })),
+      },
+      user: { findUnique: vi.fn(async () => ({ hiddenBuiltinSkills: [] })) },
+      hiddenBuiltinSkill: { findMany: vi.fn(async () => []) },
+    };
+  }
+
+  it("allows skills without subagent_template frontmatter by default", async () => {
+    const prisma = fakePrismaForSkill(
+      "label-scout",
+      [
+        "---",
+        "name: label-scout",
+        "description: Extract cosmetic ingredient lists",
+        "read_only: true",
+        "max_tool_calls: 20",
+        "---",
+        "Read the attached label carefully and list INCI names.",
+      ].join("\n"),
+    );
+    const resolved = await resolveSubagentTemplate(
+      prisma as never,
+      { spaceId: "sp", userId: "u1" },
+      "label-scout",
+      "Focus on UV filters.",
+    );
+    expect(resolved).toMatchObject({
+      templateName: "label-scout",
+      readOnly: true,
+      maxToolCalls: 20,
+    });
+    if (!("error" in resolved)) {
+      expect(resolved.instructions).toContain("Read the attached label carefully");
+      expect(resolved.instructions).toContain("Read-only subagent");
+      expect(resolved.instructions).toContain("Focus on UV filters.");
+    }
+  });
+
+  it("rejects skills that explicitly set subagent_template: false", async () => {
+    const prisma = fakePrismaForSkill(
+      "no-delegate",
+      [
+        "---",
+        "name: no-delegate",
+        "description: Main-thread only skill",
+        "subagent_template: false",
+        "---",
+        "Do not run inside a subagent.",
+      ].join("\n"),
+    );
+    const resolved = await resolveSubagentTemplate(
+      prisma as never,
+      { spaceId: "sp", userId: "u1" },
+      "no-delegate",
+      "",
+    );
+    expect(resolved).toEqual({
+      error:
+        'Skill "no-delegate" opts out of subagent templates (subagent_template: false in frontmatter).',
     });
   });
 });

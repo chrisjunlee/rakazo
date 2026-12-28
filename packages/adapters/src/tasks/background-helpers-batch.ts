@@ -36,9 +36,9 @@ export async function resolveSubagentTemplate(
   if ("error" in parsed) {
     return { error: `Subagent template "${requested}" is invalid: ${parsed.error}` };
   }
-  if (parsed.frontmatter.subagent_template !== true) {
+  if (parsed.frontmatter.subagent_template === false) {
     return {
-      error: `Skill "${requested}" is not a subagent template (missing subagent_template: true in frontmatter).`,
+      error: `Skill "${requested}" opts out of subagent templates (subagent_template: false in frontmatter).`,
     };
   }
   const modelProvider =

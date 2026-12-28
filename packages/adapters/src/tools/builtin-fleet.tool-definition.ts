@@ -156,7 +156,7 @@ export const fleetTools: ConnectorTool[] = [
         },
         template: {
           type: "string",
-          description: "subagent_template skill name.",
+          description: "Skill name to use as template.",
         },
       },
       required: ["name", "task"],
