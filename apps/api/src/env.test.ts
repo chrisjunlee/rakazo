@@ -858,3 +858,32 @@ describe("SANDBOX_COMMAND_TIMEOUT_MS", () => {
     expect(sink.events).toEqual([]);
   });
 });
+
+describe("SANDBOX_PROVIDER_OVERRIDES", () => {
+  it("loads per-homeKey overrides and Incus options when primary SANDBOX_PROVIDER is docker", () => {
+    const env = loadEnv({
+      ...base,
+      SANDBOX_PROVIDER: "docker",
+      SANDBOX_PROVIDER_OVERRIDES: "bot-private=incus",
+      INCUS_SANDBOX_URL: "https://m4.tailnet.ts.net:8443",
+      INCUS_SANDBOX_CLIENT_CERT: "cert-pem",
+      INCUS_SANDBOX_CLIENT_KEY: "key-pem",
+    });
+    expect(env.sandboxProvider).toBe("docker");
+    expect(env.sandboxOptions.providerOverrides).toEqual({ "bot-private": "incus" });
+    expect(env.sandboxOptions.incusUrl).toBe("https://m4.tailnet.ts.net:8443");
+  });
+
+  it("rejects malformed SANDBOX_PROVIDER_OVERRIDES at startup", () => {
+    expect(() =>
+      loadEnv({ ...base, SANDBOX_PROVIDER: "docker", SANDBOX_PROVIDER_OVERRIDES: "bot-private" }),
+    ).toThrow(/SANDBOX_PROVIDER_OVERRIDES/);
+    expect(() =>
+      loadEnv({
+        ...base,
+        SANDBOX_PROVIDER: "docker",
+        SANDBOX_PROVIDER_OVERRIDES: "bot-private=unknown",
+      }),
+    ).toThrow(/Unknown provider "unknown"/);
+  });
+});

@@ -662,3 +662,236 @@ it("keeps routing on the last settings read while the store is unreadable, never
     vi.useRealTimers();
   }
 });
+
+describe("ConfiguredSandbox per-homeKey providerOverrides", () => {
+  function fakeIncusProvider() {
+    const calls: string[] = [];
+    const base = new FakeSandboxProvider();
+    const provision = base.provision.bind(base);
+    const descriptor = base.describe();
+    const provider: SandboxProvider = Object.assign(base, {
+      describe: () => ({ ...descriptor, id: "incus" }),
+      provision: async (
+        request: Parameters<SandboxProvider["provision"]>[0],
+        context: Parameters<SandboxProvider["provision"]>[1],
+      ) => {
+        calls.push(`provision:${request.botId}:${request.providerRef ?? "fresh"}`);
+        return {
+          ...(await provision(request, context)),
+          kind: "incus",
+          providerRef: `incus-${request.botId}`,
+        };
+      },
+      execute: async function* (computer: ComputerRef) {
+        calls.push(`execute:${computer.providerRef}`);
+        yield { type: "exit" as const, exitCode: 0 };
+      },
+      pageBrowser: async (computer: ComputerRef) => {
+        calls.push(`pageBrowser:${computer.providerRef}`);
+        return { ok: true, url: "https://example.test", title: "Incus", tree: "", elements: [] };
+      },
+      connectScreen: async (computer: ComputerRef) => {
+        calls.push(`connectScreen:${computer.providerRef}`);
+        return {
+          url: "https://screen.incus.test",
+          protocol: "novnc" as const,
+          width: 1280,
+          height: 720,
+        };
+      },
+      configureBrowserEgress: async (computer: ComputerRef) => {
+        calls.push(`configureBrowserEgress:${computer.providerRef}`);
+        return true;
+      },
+      stop: async (computer: ComputerRef) => {
+        calls.push(`stop:${computer.providerRef}`);
+      },
+      destroy: async (computer: ComputerRef) => {
+        calls.push(`destroy:${computer.providerRef}`);
+      },
+      exportWorkspace: async function* (computer: ComputerRef) {
+        calls.push(`exportWorkspace:${computer.providerRef}`);
+        yield { path: "note.txt", content: Buffer.from("hi") };
+      },
+      importWorkspace: async (computer: ComputerRef) => {
+        calls.push(`importWorkspace:${computer.providerRef}`);
+      },
+    });
+    return { provider, calls };
+  }
+
+  it("lazily instantiates the override provider only for overridden homeKeys and keeps other bots on primary", async () => {
+    const primary = new FakeSandboxProvider();
+    const incus = fakeIncusProvider();
+    const createOverrideProvider = vi.fn(async () => incus.provider);
+    const sandbox = new ConfiguredSandbox(
+      primary,
+      async () => ({ provider: "default", settings: null }),
+      {
+        providerOverrides: { "private-bot": "incus" },
+        createOverrideProvider,
+      },
+    );
+    await sandbox.refresh();
+
+    // Non-overridden bot stays on primary; override provider is not created yet.
+    expect(await sandbox.provisionKind("other-bot")).toBe("fake");
+    const otherRef = await sandbox.provision({ botId: "other-bot", homePath: "/h/other" }, ctx);
+    expect(otherRef.kind).toBe("fake");
+    expect(createOverrideProvider).not.toHaveBeenCalled();
+
+    // Overridden bot lazily instantiates incus once and reuses it.
+    expect(await sandbox.provisionKind("private-bot")).toBe("incus");
+    expect(createOverrideProvider).toHaveBeenCalledTimes(1);
+    expect(createOverrideProvider).toHaveBeenCalledWith("incus");
+    expect(await sandbox.ownConnection("private-bot")).toBe(false);
+    expect(await sandbox.offersPageBrowser("private-bot")).toBe(true);
+
+    const incusRef = await sandbox.provision(
+      {
+        botId: "private-bot",
+        homePath: "/h/private",
+        providerKind: "fake",
+        providerRef: "old-primary-ref",
+      },
+      ctx,
+    );
+    expect(incusRef.kind).toBe("incus");
+    expect(incusRef.providerRef).toBe("incus-private-bot");
+    expect(incus.calls).toContain("provision:private-bot:fresh");
+    expect(createOverrideProvider).toHaveBeenCalledTimes(1);
+  });
+
+  it("routes all lifecycle and runtime operations for an existing incus computer to the override provider", async () => {
+    const primary = new FakeSandboxProvider();
+    const incus = fakeIncusProvider();
+    const createOverrideProvider = vi.fn(async () => incus.provider);
+    const sandbox = new ConfiguredSandbox(
+      primary,
+      async () => ({ provider: "default", settings: null }),
+      {
+        providerOverrides: { "private-bot": "incus" },
+        createOverrideProvider,
+      },
+    );
+    await sandbox.refresh();
+
+    const computer: ComputerRef = {
+      id: "c1",
+      botId: "private-bot",
+      kind: "incus",
+      providerRef: "incus-private-bot",
+    };
+
+    const events = [];
+    for await (const event of sandbox.execute(computer, { argv: ["echo", "hi"] }, ctx)) {
+      events.push(event);
+    }
+    expect(events).toEqual([{ type: "exit", exitCode: 0 }]);
+    expect(await sandbox.pageBrowser(computer, { command: "snapshot" }, ctx)).toMatchObject({
+      ok: true,
+      title: "Incus",
+    });
+    expect(
+      await sandbox.connectScreen(computer, { view: "stream", interactive: false }, ctx),
+    ).toMatchObject({
+      url: "https://screen.incus.test",
+    });
+    expect(
+      await sandbox.configureBrowserEgress(
+        computer,
+        { relay: "https://relay.test", ticket: "t1", hosts: ["example.test"] },
+        ctx,
+      ),
+    ).toBe(true);
+    const exported = [];
+    for await (const file of sandbox.exportWorkspace(computer, ctx)) {
+      exported.push(file);
+    }
+    expect(exported).toHaveLength(1);
+    await sandbox.importWorkspace(
+      computer,
+      (async function* () {
+        yield { path: "a.txt", content: Buffer.from("a") };
+      })(),
+      ctx,
+    );
+    await sandbox.stop(computer, ctx);
+    await sandbox.destroy(computer, ctx);
+    expect(sandbox.billsWhileRunning(computer)).toBe(false);
+
+    expect(incus.calls).toEqual([
+      "execute:incus-private-bot",
+      "pageBrowser:incus-private-bot",
+      "connectScreen:incus-private-bot",
+      "configureBrowserEgress:incus-private-bot",
+      "exportWorkspace:incus-private-bot",
+      "importWorkspace:incus-private-bot",
+      "stop:incus-private-bot",
+      "destroy:incus-private-bot",
+    ]);
+    expect(createOverrideProvider).toHaveBeenCalledTimes(1);
+  });
+
+  it("provisions back onto primary when an override is removed while still routing existing incus rows via hasEnvProvider", async () => {
+    const primary = new FakeSandboxProvider();
+    const primaryProvision = vi.spyOn(primary, "provision");
+    const incus = fakeIncusProvider();
+    const createOverrideProvider = vi.fn(async () => incus.provider);
+    const sandbox = new ConfiguredSandbox(
+      primary,
+      async () => ({ provider: "default", settings: null }),
+      {
+        providerOverrides: {},
+        createOverrideProvider,
+        hasEnvProvider: (kind) => kind === "incus",
+      },
+    );
+    await sandbox.refresh();
+
+    // No override active: provisionKind returns primary and never instantiates incus.
+    expect(await sandbox.provisionKind("private-bot")).toBe("fake");
+    expect(createOverrideProvider).not.toHaveBeenCalled();
+
+    // Provisioning with an old incus ref clears providerRef and provisions fresh on primary.
+    const movedRef = await sandbox.provision(
+      {
+        botId: "private-bot",
+        homePath: "/h/private",
+        providerKind: "incus",
+        providerRef: "incus-private-bot",
+      },
+      ctx,
+    );
+    expect(movedRef.kind).toBe("fake");
+    expect(primaryProvision).toHaveBeenCalledWith(
+      expect.objectContaining({ botId: "private-bot", providerRef: undefined }),
+      ctx,
+    );
+    expect(createOverrideProvider).not.toHaveBeenCalled();
+
+    // Stopping or destroying an existing incus computer row still routes to incus lazily.
+    await sandbox.stop(
+      { id: "c1", botId: "private-bot", kind: "incus", providerRef: "incus-private-bot" },
+      ctx,
+    );
+    expect(incus.calls).toContain("stop:incus-private-bot");
+    expect(createOverrideProvider).toHaveBeenCalledTimes(1);
+  });
+
+  it("reuses primary directly when an override targets primary's own kind", async () => {
+    const primary = new FakeSandboxProvider();
+    const createOverrideProvider = vi.fn();
+    const sandbox = new ConfiguredSandbox(
+      primary,
+      async () => ({ provider: "default", settings: null }),
+      {
+        providerOverrides: { "same-bot": "fake" },
+        createOverrideProvider,
+      },
+    );
+    await sandbox.refresh();
+    expect(await sandbox.provisionKind("same-bot")).toBe("fake");
+    expect(createOverrideProvider).not.toHaveBeenCalled();
+  });
+});

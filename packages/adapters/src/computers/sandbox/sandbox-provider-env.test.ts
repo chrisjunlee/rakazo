@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { resolveSandboxProvider, sandboxProviderOptionsFromEnv } from "./sandbox-provider-env.js";
+import {
+  hasConfiguredSandboxProviderOptions,
+  parseSandboxProviderOverrides,
+  resolveSandboxProvider,
+  sandboxProviderOptionsFromEnv,
+} from "./sandbox-provider-env.js";
 
 describe("resolveSandboxProvider", () => {
   it("defaults to docker", () => {
@@ -279,5 +284,77 @@ describe("sandboxProviderOptionsFromEnv", () => {
         KUBERNETES_SANDBOX_HOME_COLOCATE_LABELS: '{"app":"api"}',
       }).kubernetesHomeClaim,
     ).toBeUndefined();
+  });
+
+  it("loads SANDBOX_PROVIDER_OVERRIDES alongside INCUS_SANDBOX_* when primary is docker", () => {
+    const opts = sandboxProviderOptionsFromEnv({
+      SANDBOX_PROVIDER: "docker",
+      SANDBOX_PROVIDER_OVERRIDES: " bot-1 = incus , bot-2=incus , ",
+      INCUS_SANDBOX_URL: "https://incus.example.test:8443",
+      INCUS_SANDBOX_CLIENT_CERT: "cert",
+      INCUS_SANDBOX_CLIENT_KEY: "key",
+    });
+    expect(opts.providerOverrides).toEqual({ "bot-1": "incus", "bot-2": "incus" });
+    expect(opts.incusUrl).toBe("https://incus.example.test:8443");
+    expect(opts.incusClientCert).toBe("cert");
+    expect(opts.incusClientKey).toBe("key");
+    expect(sandboxProviderOptionsFromEnv({}).providerOverrides).toBeUndefined();
+  });
+});
+
+describe("parseSandboxProviderOverrides", () => {
+  it("returns an empty map when unset or blank", () => {
+    expect(parseSandboxProviderOverrides(undefined)).toEqual({});
+    expect(parseSandboxProviderOverrides("")).toEqual({});
+    expect(parseSandboxProviderOverrides("  ,  ")).toEqual({});
+  });
+
+  it("parses trimmed comma-separated pairs and allows trailing commas or identical duplicates", () => {
+    expect(parseSandboxProviderOverrides(" bot-1 = incus, user:42=docker , bot-1=incus, ")).toEqual(
+      {
+        "bot-1": "incus",
+        "user:42": "docker",
+      },
+    );
+  });
+
+  it("rejects malformed entries, unknown kinds, and conflicting duplicates", () => {
+    expect(() => parseSandboxProviderOverrides("bot-1")).toThrow(
+      /Invalid SANDBOX_PROVIDER_OVERRIDES entry "bot-1"/,
+    );
+    expect(() => parseSandboxProviderOverrides("bot-1=incus=extra")).toThrow(
+      /Invalid SANDBOX_PROVIDER_OVERRIDES entry "bot-1=incus=extra"/,
+    );
+    expect(() => parseSandboxProviderOverrides("=incus")).toThrow(/homeKey must not be empty/);
+    expect(() => parseSandboxProviderOverrides("bot-1=")).toThrow(
+      /provider kind must not be empty/,
+    );
+    expect(() => parseSandboxProviderOverrides("bot-1=bogus")).toThrow(
+      /Unknown provider "bogus" in SANDBOX_PROVIDER_OVERRIDES for "bot-1"/,
+    );
+    expect(() => parseSandboxProviderOverrides("bot-1=incus,bot-1=docker")).toThrow(
+      /Conflicting SANDBOX_PROVIDER_OVERRIDES for "bot-1": "incus" vs "docker"/,
+    );
+  });
+});
+
+describe("hasConfiguredSandboxProviderOptions", () => {
+  it("checks required env options for secondary providers like incus", () => {
+    expect(
+      hasConfiguredSandboxProviderOptions("incus", {
+        incusUrl: "https://incus.example.test:8443",
+        incusClientCert: "cert",
+        incusClientKey: "key",
+      }),
+    ).toBe(true);
+    expect(
+      hasConfiguredSandboxProviderOptions("incus", {
+        incusUrl: "https://incus.example.test:8443",
+        incusClientCert: "cert",
+      }),
+    ).toBe(false);
+    expect(hasConfiguredSandboxProviderOptions("docker", {})).toBe(false);
+    expect(hasConfiguredSandboxProviderOptions("desktop", {})).toBe(false);
+    expect(hasConfiguredSandboxProviderOptions("unknown", {})).toBe(false);
   });
 });

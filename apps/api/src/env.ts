@@ -18,6 +18,7 @@ import {
   messagingEnvFromProcess,
   openAiCompatAllowPublicHosts,
   parseMcpOAuthDefaultClients,
+  parseSandboxProviderOverrides,
   resolveCloudAgentProvider,
   resolveDeploymentModel,
   resolveSandboxProvider,
@@ -377,6 +378,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   const authSecret = resolveAuthSecret(source);
   const webOrigin = webOriginFromEnv(source);
   const sandboxProvider = resolveSandboxProvider(source);
+  parseSandboxProviderOverrides(source.SANDBOX_PROVIDER_OVERRIDES);
   const cloudAgentProvider = resolveCloudAgentProvider(source);
   const deploymentModel = resolveDeploymentModel(source);
   let sandboxOptions: SandboxProviderOptions | undefined;

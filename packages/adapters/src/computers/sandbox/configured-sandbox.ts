@@ -263,6 +263,14 @@ export class ConfiguredSandbox implements SandboxProvider {
       resolved?: SandboxProvider;
     }
   >();
+  private readonly overrideKinds: ReadonlySet<string>;
+  private readonly overrideProviders = new Map<
+    string,
+    {
+      provider: Promise<SandboxProvider>;
+      resolved?: SandboxProvider;
+    }
+  >();
   constructor(
     private readonly primary: SandboxProvider,
     private readonly load: () => Promise<ComputerProviderSelection>,
@@ -278,8 +286,15 @@ export class ConfiguredSandbox implements SandboxProvider {
       ) => Promise<boolean | undefined>;
       onSecretChange?: SecretStore["onChange"];
       createProvider?: (settings: StoredComputerSettings) => Promise<SandboxProvider>;
+      /** Per-homeKey provider overrides from SANDBOX_PROVIDER_OVERRIDES. */
+      providerOverrides?: Readonly<Record<string, string>>;
+      /** Lazily creates a secondary env-configured provider for an override or existing row. */
+      createOverrideProvider?: (kind: string) => Promise<SandboxProvider>;
+      /** True when a secondary provider has its required env options configured. */
+      hasEnvProvider?: (kind: string) => boolean;
     } = {},
   ) {
+    this.overrideKinds = new Set(Object.values(options.providerOverrides ?? {}));
     options.onSecretChange?.((ref) => {
       for (const [key, entry] of this.providers)
         if (entry.ciphertext === ref) this.providers.delete(key);
@@ -355,12 +370,51 @@ export class ConfiguredSandbox implements SandboxProvider {
     );
     return settings;
   }
+  private overrideKindFor(homeKey?: string): string | undefined {
+    const overrides = this.options.providerOverrides;
+    if (!homeKey || !overrides || !Object.hasOwn(overrides, homeKey)) return undefined;
+    return overrides[homeKey];
+  }
+  private canUseEnvProvider(kind: string): boolean {
+    return (
+      kind !== this.primary.describe().id &&
+      (this.overrideKinds.has(kind) || Boolean(this.options.hasEnvProvider?.(kind)))
+    );
+  }
+  private overrideProviderFor(kind: string): Promise<SandboxProvider> {
+    if (kind === this.primary.describe().id) return Promise.resolve(this.primary);
+    const cached = this.overrideProviders.get(kind);
+    if (cached) return cached.provider;
+    const provider = this.options.createOverrideProvider
+      ? this.options.createOverrideProvider(kind)
+      : createSandboxProvider(kind, {});
+    this.overrideProviders.set(kind, { provider });
+    provider.catch(() => {
+      if (this.overrideProviders.get(kind)?.provider === provider)
+        this.overrideProviders.delete(kind);
+    });
+    void provider.then(
+      (resolved) => {
+        const entry = this.overrideProviders.get(kind);
+        if (entry?.provider === provider) Object.assign(entry, { resolved });
+      },
+      () => {},
+    );
+    return provider;
+  }
   private async route(
     computer: Pick<ComputerRef, "kind" | "botId" | "providerRef">,
     { fresh = false, requireConnection = false } = {},
   ): Promise<SandboxProvider> {
-    // Kinds Settings never selects (Docker, a local host computer) can only belong to the primary.
+    // Kinds Settings never selects (Docker, a local host computer) can only belong to the primary,
+    // unless configured as a secondary env provider (e.g. Incus via SANDBOX_PROVIDER_OVERRIDES).
     const descriptor = computerProviderRegistry.find((entry) => entry.id === computer.kind);
+    if (!descriptor && this.canUseEnvProvider(computer.kind)) {
+      const provider = await this.overrideProviderFor(computer.kind);
+      if (provider.describe().id === computer.kind) return provider;
+      if (requireConnection) throw new SandboxConnectionRequiredError();
+      throw sandboxNotFoundError("The computer's provider connection is no longer configured");
+    }
     if (!descriptor && (this.primary.ownsReference?.(computer) ?? true)) return this.primary;
     // Only a provider an account can choose for itself ever runs that account's computers.
     const perAccount = descriptor?.capabilities.perAccount;
@@ -403,6 +457,11 @@ export class ConfiguredSandbox implements SandboxProvider {
     const primaryKind =
       (await this.primary.provisionKind?.(computer.botId)) ?? this.primary.describe().id;
     if (computer.kind === primaryKind && (await deploymentOwns(this.primary))) return this.primary;
+    if (descriptor && this.canUseEnvProvider(computer.kind)) {
+      const provider = await this.overrideProviderFor(computer.kind);
+      if (provider.describe().id === computer.kind && (await deploymentOwns(provider)))
+        return provider;
+    }
     if (unreadable) throw unreadable;
     // Another instance may have saved the connection since these settings were read.
     if (!fresh) return this.route(computer, { fresh: true, requireConnection });
@@ -426,6 +485,8 @@ export class ConfiguredSandbox implements SandboxProvider {
       this.createdOnOwn.delete(this.createdOnOwn.keys().next().value!);
   }
   private async target(homeKey?: string) {
+    const overrideKind = this.overrideKindFor(homeKey);
+    if (overrideKind) return this.overrideProviderFor(overrideKind);
     const own = homeKey ? await this.ownSettings(homeKey) : null;
     if (own) return this.providerFor(own, homeKey!);
     // An unreadable store must not stop every computer from starting: use the last settings read.
@@ -441,6 +502,7 @@ export class ConfiguredSandbox implements SandboxProvider {
   }
 
   async ownConnection(homeKey: string): Promise<boolean> {
+    if (this.overrideKindFor(homeKey)) return false;
     return Boolean(await this.ownSettings(homeKey));
   }
 
@@ -458,8 +520,13 @@ export class ConfiguredSandbox implements SandboxProvider {
     request: Parameters<SandboxProvider["provision"]>[0],
     context: AdapterContext,
   ): Promise<ComputerRef> {
-    const own = await this.ownSettings(request.botId);
-    const target = own ? await this.providerFor(own, request.botId) : await this.target();
+    const overrideKind = this.overrideKindFor(request.botId);
+    const own = overrideKind ? null : await this.ownSettings(request.botId);
+    const target = overrideKind
+      ? await this.overrideProviderFor(overrideKind)
+      : own
+        ? await this.providerFor(own, request.botId)
+        : await this.target();
     const kind = target.describe().id;
     // A reference from the other provider means nothing to this one.
     const expectedKind = (await target.provisionKind?.(request.botId)) ?? kind;
@@ -640,6 +707,11 @@ export class ConfiguredSandbox implements SandboxProvider {
   }
 
   billsWhileRunning(computer: ComputerRef): boolean {
+    if (this.canUseEnvProvider(computer.kind)) {
+      const cached = this.overrideProviders.get(computer.kind);
+      if (cached?.resolved) return cached.resolved.billsWhileRunning?.(computer) ?? false;
+      return computerProviderRegistry.some((entry) => entry.id === computer.kind);
+    }
     // The primary bills its own kinds, such as a local host computer behind Docker.
     if (
       computer.kind === this.primary.describe().id ||

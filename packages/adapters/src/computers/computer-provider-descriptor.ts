@@ -83,6 +83,8 @@ export interface SandboxProviderOptions {
   accessToken?: () => Promise<string>;
   /** Options saved in Settings: their URLs may only reach public addresses, never through a redirect. */
   publicUrlsOnly?: boolean;
+  /** Per-homeKey provider overrides from SANDBOX_PROVIDER_OVERRIDES (`<homeKey>=<kind>,...`). */
+  providerOverrides?: Readonly<Record<string, string>>;
 }
 
 /** Options the process wires up itself rather than reading from a provider's settings. */
@@ -96,7 +98,8 @@ type WiredOption =
   | "unreferencedMachines"
   | "dataDir"
   | "accessToken"
-  | "publicUrlsOnly";
+  | "publicUrlsOnly"
+  | "providerOverrides";
 
 export type SandboxSettingOption = Exclude<keyof SandboxProviderOptions, WiredOption>;
 

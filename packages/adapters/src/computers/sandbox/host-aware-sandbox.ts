@@ -46,6 +46,7 @@ import { RemoteDiskSandbox } from "./remote-disk-sandbox.js";
 import type { SandboxProviderOptions } from "./sandbox-factory.js";
 import { createSandboxProvider } from "./sandbox-factory.js";
 import { sandboxKindCapabilities } from "./sandbox-kind-capabilities.js";
+import { hasConfiguredSandboxProviderOptions } from "./sandbox-provider-env.js";
 
 export async function createRunSandbox(
   kind: string,
@@ -82,6 +83,9 @@ export async function createRunSandbox(
             : descriptor.verify(settings.values);
         return createBaseRunSandbox(settings.provider, { ...opts, ...connection });
       },
+      providerOverrides: opts.providerOverrides,
+      createOverrideProvider: (overrideKind) => createBaseRunSandbox(overrideKind, opts),
+      hasEnvProvider: (overrideKind) => hasConfiguredSandboxProviderOptions(overrideKind, opts),
     },
   );
   // Startup never waits on the secret store or a saved provider: routing rereads them on first use.
