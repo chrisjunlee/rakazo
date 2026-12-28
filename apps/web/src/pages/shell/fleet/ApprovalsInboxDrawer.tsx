@@ -14,6 +14,7 @@ import {
   Globe,
   Hand,
   HelpCircle,
+  MessageSquare,
   RefreshCw,
   ShieldCheck,
   X,
@@ -328,6 +329,22 @@ export function ApprovalsInboxDrawer({
                       ) : null}
                     </button>
                     <div className="relative z-10 flex shrink-0 items-center gap-1">
+                      {canOpenChat ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          data-testid={`inbox-item-chat-${item.id}`}
+                          title="Jump to Chat"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openItemChat(item);
+                          }}
+                        >
+                          <MessageSquare size={12} aria-hidden="true" />
+                          <span>Chat</span>
+                        </Button>
+                      ) : null}
                       {item.botId ? (
                         <Button
                           type="button"

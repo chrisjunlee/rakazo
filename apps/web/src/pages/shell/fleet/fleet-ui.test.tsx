@@ -367,6 +367,33 @@ describe("Fleet UI components", () => {
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(onJumpToChat).not.toHaveBeenCalled();
 
+    // Explicit Jump to Chat button renders only when the item can open a chat.
+    expect(byTestId("inbox-item-chat-vpn_switch:prompt-1")).toBeNull();
+    const firstChatBtn = byTestId("inbox-item-chat-ask:msg-1");
+    const groupChatBtn = byTestId("inbox-item-chat-ask:msg-2");
+    expect(firstChatBtn?.getAttribute("title")).toBe("Jump to Chat");
+    expect(groupChatBtn?.getAttribute("title")).toBe("Jump to Chat");
+
+    await act(async () => {
+      firstChatBtn?.click();
+    });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(onJumpToChat).toHaveBeenCalledWith("bot-needs", "space-1", undefined);
+    expect(onTakeoverBot).not.toHaveBeenCalled();
+
+    onOpenChange.mockClear();
+    onJumpToChat.mockClear();
+
+    await act(async () => {
+      groupChatBtn?.click();
+    });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(onJumpToChat).toHaveBeenCalledWith("bot-working", "space-2", "group-7");
+    expect(onTakeoverBot).not.toHaveBeenCalled();
+
+    onOpenChange.mockClear();
+    onJumpToChat.mockClear();
+
     // Action buttons (Takeover, Deny, Approve) must not trigger chat navigation.
     const firstCard = byTestId("inbox-item-ask:msg-1")!;
     const buttons = [...firstCard.querySelectorAll("button")];
