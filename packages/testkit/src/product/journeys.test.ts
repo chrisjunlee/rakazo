@@ -2595,7 +2595,7 @@ describeJourneys("required product journeys", () => {
     expect(await prisma.run.count({ where: { botId: bot.id, trigger: "helper_result" } })).toBe(0);
   });
 
-  it("13g: a replayed start starts nothing new, and one bot runs at most four helpers", async () => {
+  it("13g: a replayed start starts nothing new, and one bot runs at most eight helpers", async () => {
     const { cookie, bot } = await newChief("Background Cap");
     const key = `cap-replay-${stamp}`;
     expect(await startHelper(cookie, bot.id, "keep working on the venue list", key)).toMatchObject({
@@ -2608,11 +2608,11 @@ describeJourneys("required product journeys", () => {
     expect(await prisma.thread.count({ where: { helperBotId: bot.id } })).toBe(1);
 
     const results = await Promise.all(
-      [1, 2, 3, 4].map(() => startHelper(cookie, bot.id, "keep working on the venue list")),
+      [1, 2, 3, 4, 5, 6, 7, 8].map(() => startHelper(cookie, bot.id, "keep working on the venue list")),
     );
-    expect(results.filter((result) => "ok" in result)).toHaveLength(3);
+    expect(results.filter((result) => "ok" in result)).toHaveLength(7);
     expect(results.filter((result) => "error" in result)).toHaveLength(1);
-    expect(await prisma.run.count({ where: { botId: bot.id, trigger: "helper" } })).toBe(4);
+    expect(await prisma.run.count({ where: { botId: bot.id, trigger: "helper" } })).toBe(8);
     await rpc(app, cookie, "threads/stop", { botId: bot.id });
     expect(
       await prisma.run.count({
