@@ -1,4 +1,5 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import type { MessageBlock } from "@rakazo/contracts";
 import { meetingSummaryInstruction, recordedSpeech } from "@rakazo/contracts";
 import {
   expandSkillReferencesInPrompt,
@@ -373,7 +374,7 @@ export async function buildTurnPrompt(
   );
   const agentSkillsLine = formatSkillsCatalogInstruction(runAgentSkills);
   const missingImagesInstruction = missingTurnImagesInstruction(turnBlocks, currentTurnImages);
-  const turnAttachmentLines = turnBlocks
+  const turnAttachmentLines = (turnBlocks ?? [])
     .filter(
       (block): block is Extract<MessageBlock, { kind: "image" | "file" }> =>
         block.kind === "image" || block.kind === "file",

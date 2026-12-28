@@ -351,6 +351,19 @@ function toAgentTool(
           instructions: raw.instructions ? String(raw.instructions) : "",
           model_provider: String(raw.model_provider ?? ""),
           model_id: String(raw.model_id ?? ""),
+          ...(typeof raw.include_attachments === "boolean"
+            ? { include_attachments: raw.include_attachments }
+            : {}),
+          ...(raw.attachment_indices !== undefined
+            ? { attachment_indices: raw.attachment_indices }
+            : {}),
+          ...(raw.attachment_ids !== undefined ? { attachment_ids: raw.attachment_ids } : {}),
+          ...(typeof raw.fallback_to_parent === "boolean"
+            ? { fallback_to_parent: raw.fallback_to_parent }
+            : {}),
+          ...(raw.batch_id !== undefined ? { batch_id: String(raw.batch_id) } : {}),
+          ...(raw.wait_mode !== undefined ? { wait_mode: String(raw.wait_mode) } : {}),
+          ...(raw.template !== undefined ? { template: String(raw.template) } : {}),
         };
       }
       if (tool.name === "spawn_bot") {

@@ -235,6 +235,66 @@ describe("starting a background helper", () => {
     );
   });
 
+  it("shards attachments by 1-based attachmentIndices", async () => {
+    const h = harness();
+    h.ctx.run.sourceMessageId = "user-message";
+    const img1 = { kind: "image", artifactId: "art-1", mimeType: "image/png" };
+    const img2 = { kind: "image", artifactId: "art-2", mimeType: "image/png" };
+    const img3 = { kind: "image", artifactId: "art-3", mimeType: "image/png" };
+    h.tx.message.findMany.mockResolvedValue([
+      { id: "user-message", blocks: [{ kind: "text", text: "Check all" }, img1, img2, img3] },
+    ]);
+    await expect(
+      startBackgroundHelper(h.ctx, { ...START, attachmentIndices: [2] }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(createThreadMessageInTransaction).toHaveBeenCalledWith(
+      h.tx,
+      expect.objectContaining({
+        threadId: "helper-thread",
+        runId: "helper-run",
+        role: "user",
+        blocks: [img2],
+      }),
+    );
+  });
+
+  it("shards attachments by attachmentIds", async () => {
+    const h = harness();
+    h.ctx.run.sourceMessageId = "user-message";
+    const img1 = { kind: "image", artifactId: "art-1", mimeType: "image/png" };
+    const img2 = { kind: "image", artifactId: "art-2", mimeType: "image/png" };
+    const img3 = { kind: "image", artifactId: "art-3", mimeType: "image/png" };
+    h.tx.message.findMany.mockResolvedValue([
+      { id: "user-message", blocks: [{ kind: "text", text: "Check all" }, img1, img2, img3] },
+    ]);
+    await expect(
+      startBackgroundHelper(h.ctx, { ...START, attachmentIds: ["art-3"] }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(createThreadMessageInTransaction).toHaveBeenCalledWith(
+      h.tx,
+      expect.objectContaining({
+        threadId: "helper-thread",
+        runId: "helper-run",
+        role: "user",
+        blocks: [img3],
+      }),
+    );
+  });
+
+  it("rejects includeAttachments=false when attachment selectors are provided", async () => {
+    const h = harness();
+    await expect(
+      startBackgroundHelper(h.ctx, {
+        ...START,
+        includeAttachments: false,
+        attachmentIndices: [1],
+      }),
+    ).resolves.toEqual({
+      error: expect.stringContaining("include_attachments"),
+    });
+    expect(h.createRun).not.toHaveBeenCalled();
+  });
+
   it("keeps each source message's pictures on a message of its own, so the newest stays last", async () => {
     const h = harness();
     h.ctx.run.sourceMessageId = "user-message";

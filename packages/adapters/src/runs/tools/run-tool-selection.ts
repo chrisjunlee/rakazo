@@ -191,7 +191,7 @@ const BACKGROUND_DROPPED_TOOL_NAMES: ReadonlySet<string> = new Set([
 
 const PERSON_TRIGGERS: ReadonlySet<string> = new Set(PERSON_RUN_TRIGGERS);
 
-export const SUBAGENT_READ_ONLY_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
+const SUBAGENT_READ_ONLY_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "skill_create",
   "skill_update",
   "skill_delete",

@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     name: "Servo",
     delivered: "deploy this",
     note: "Sent",
+    targetThreadId: "thread-servo",
   })),
   handoffToGroupBot: vi.fn(async (..._args: unknown[]) => ({ ok: true as const })),
   findPostableGroup: vi.fn(

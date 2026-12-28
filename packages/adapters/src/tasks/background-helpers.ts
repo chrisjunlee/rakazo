@@ -1,12 +1,11 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { canonicalPiProviderId, MCP_APP_MIME_TYPE, ThinkingLevelSchema } from "@rakazo/contracts";
+import { canonicalPiProviderId, MCP_APP_MIME_TYPE } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   HELPER_RESULT_TRIGGER,
   isApprovalAskBlock,
   isConversationalRun,
   MODEL_CONTEXT_TOO_SMALL_ERROR,
-  parseSkillMd,
   QUEUE_HOLDING_RUN_STATUSES,
   STOPPED_HELPER_RESULT,
 } from "@rakazo/core";
@@ -44,10 +43,9 @@ import {
 } from "../runtime/pi/pi-runtime-limits.js";
 import { resolveRuntimeModel } from "../runtime/pi/pi-runtime-models.js";
 import { helperResultText, maxParallelSubagents } from "../runtime/pi/tools/pi-runtime-subagent.js";
-import { skillReadFromTool } from "../tools/skill-tools.js";
+import { resolveHelperBatchWakeup, resolveSubagentTemplate } from "./background-helpers-batch.js";
 import {
   backgroundHelperLimitNote,
-  batchResultPrompt,
   HELPER_MODEL_DECLINED,
   helperPrompt,
   resultPrompt,
@@ -286,55 +284,20 @@ export async function startBackgroundHelper(
   let templateMaxToolCalls: number | undefined;
   let effectiveInstructions = input.instructions;
   if (input.template?.trim()) {
-    const requested = input.template.trim();
-    const skill = await skillReadFromTool(
+    const resolvedTemplate = await resolveSubagentTemplate(
       deps.prisma,
       { spaceId: run.spaceId, userId: run.userId },
-      { name: requested },
+      input.template,
+      input.instructions,
     );
-    if (typeof skill.error === "string") {
-      return { error: `Subagent template "${requested}" not found.` };
-    }
-    if (typeof skill.content !== "string") {
-      return { error: `Subagent template "${requested}" has no SKILL.md content.` };
-    }
-    const parsed = parseSkillMd(skill.content);
-    if ("error" in parsed) {
-      return { error: `Subagent template "${requested}" is invalid: ${parsed.error}` };
-    }
-    if (parsed.frontmatter.subagent_template !== true) {
-      return {
-        error: `Skill "${requested}" is not a subagent template (missing subagent_template: true in frontmatter).`,
-      };
-    }
-    templateName = parsed.name;
-    if (typeof parsed.frontmatter.model_provider === "string") {
-      templateProvider = parsed.frontmatter.model_provider.trim();
-    }
-    if (typeof parsed.frontmatter.model_id === "string") {
-      templateModelId = parsed.frontmatter.model_id.trim();
-    }
-    if (typeof parsed.frontmatter.thinking_level === "string") {
-      const checked = ThinkingLevelSchema.safeParse(parsed.frontmatter.thinking_level.trim());
-      if (checked.success) templateThinkingLevel = checked.data;
-    }
-    if (typeof parsed.frontmatter.read_only === "boolean") {
-      templateReadOnly = parsed.frontmatter.read_only;
-    }
-    if (
-      typeof parsed.frontmatter.max_tool_calls === "number" &&
-      Number.isFinite(parsed.frontmatter.max_tool_calls)
-    ) {
-      templateMaxToolCalls = Math.min(120, Math.max(1, Math.round(parsed.frontmatter.max_tool_calls)));
-    }
-    const parts = [parsed.body.trim()];
-    if (templateReadOnly) {
-      parts.push(
-        "Read-only subagent: inspect, search, and analyze only. Do not modify files, send messages, or make state changes.",
-      );
-    }
-    if (input.instructions.trim()) parts.push(input.instructions.trim());
-    effectiveInstructions = parts.filter(Boolean).join("\n\n");
+    if ("error" in resolvedTemplate) return resolvedTemplate;
+    templateName = resolvedTemplate.templateName;
+    templateProvider = resolvedTemplate.modelProvider;
+    templateModelId = resolvedTemplate.modelId;
+    templateThinkingLevel = resolvedTemplate.thinkingLevel;
+    templateReadOnly = resolvedTemplate.readOnly;
+    templateMaxToolCalls = resolvedTemplate.maxToolCalls;
+    effectiveInstructions = resolvedTemplate.instructions;
   }
   const requestedProvider = input.modelProvider || (input.modelId ? "" : templateProvider);
   const requestedModelId = input.modelId || (input.modelProvider ? "" : templateModelId);
@@ -824,104 +787,19 @@ export async function returnHelperOutcome(
       },
       output,
     );
-    let wakePrompt = resultPrompt(helper.name, outcome.status, result);
-    let wakeClientNonce = `helper-result:${run.id}`;
-    let shouldWake = true;
-    const waitMode = helper.waitMode ?? "each";
-    const batchId = helper.batchId;
-    if (batchId && waitMode !== "each") {
-      const currentMeta = await tx.run.findUnique({
-        where: { id: run.id },
-        select: { delegatedFromRunId: true },
-      });
-      const delegatedFromRunId = currentMeta?.delegatedFromRunId;
-      if (delegatedFromRunId) {
-        const siblingRuns = await tx.run.findMany({
-          where: {
-            spaceId: run.spaceId,
-            delegatedFromRunId,
-            trigger: BACKGROUND_HELPER_TRIGGER,
-          },
-          orderBy: { createdAt: "asc" },
-          select: { id: true, status: true, sourceMessageId: true, botOutcomeReturnedAt: true },
-        });
-        const siblingCardIds = siblingRuns
-          .map((row) => row.sourceMessageId)
-          .filter((id): id is string => Boolean(id));
-        const siblingCards = siblingCardIds.length
-          ? await tx.message.findMany({
-              where: { id: { in: siblingCardIds }, threadId: card.threadId },
-              select: { id: true, blocks: true },
-            })
-          : [];
-        const cardById = new Map(
-          siblingCards.map((row) => [
-            row.id,
-            storedMessageBlocks(row).find((block): block is HelperBlock => block.kind === "subagent"),
-          ]),
-        );
-        const batchSiblings = siblingRuns
-          .map((row) => ({
-            row,
-            block: row.sourceMessageId ? cardById.get(row.sourceMessageId) : undefined,
-          }))
-          .filter((entry) => entry.block && entry.block.batchId === batchId);
-        if (batchSiblings.length >= 2) {
-          if (waitMode === "any") {
-            wakeClientNonce = `helper-batch-any:${delegatedFromRunId}:${batchId}`;
-            const existingWake = await tx.run.findFirst({
-              where: { spaceId: run.spaceId, clientNonce: wakeClientNonce },
-              select: { id: true },
-            });
-            if (existingWake) {
-              shouldWake = false;
-            } else {
-              wakePrompt = batchResultPrompt(batchId, [
-                { name: helper.name, status: outcome.status, result },
-              ]);
-            }
-          } else {
-            const allSettled = batchSiblings.every(
-              ({ row }) =>
-                row.id === run.id ||
-                ((row.status === "completed" ||
-                  row.status === "failed" ||
-                  row.status === "cancelled") &&
-                  row.botOutcomeReturnedAt != null),
-            );
-            if (!allSettled) {
-              shouldWake = false;
-            } else {
-              wakeClientNonce = `helper-batch:${delegatedFromRunId}:${batchId}`;
-              const existingWake = await tx.run.findFirst({
-                where: { spaceId: run.spaceId, clientNonce: wakeClientNonce },
-                select: { id: true },
-              });
-              if (existingWake) {
-                shouldWake = false;
-              } else {
-                const items = batchSiblings.flatMap(({ row, block }) => {
-                  if (!block) return [];
-                  if (row.id === run.id) {
-                    return [{ name: helper.name, status: outcome.status, result }];
-                  }
-                  if (block.result === STOPPED_HELPER_RESULT) return [];
-                  return [
-                    {
-                      name: block.name,
-                      status:
-                        block.status === "failed" ? ("failed" as const) : ("completed" as const),
-                      result: block.result ?? "done.",
-                    },
-                  ];
-                });
-                wakePrompt = batchResultPrompt(batchId, items);
-              }
-            }
-          }
-        }
-      }
-    }
+    const wakeup = await resolveHelperBatchWakeup(tx, {
+      runId: run.id,
+      spaceId: run.spaceId,
+      threadId: card.threadId,
+      helper,
+      outcomeStatus: outcome.status,
+      result,
+      defaultPrompt: resultPrompt(helper.name, outcome.status, result),
+      defaultClientNonce: `helper-result:${run.id}`,
+    });
+    const wakePrompt = wakeup.prompt;
+    const wakeClientNonce = wakeup.clientNonce;
+    const shouldWake = wakeup.shouldWake;
     if (!shouldWake) {
       let filesMessageId: string | undefined;
       if (attachments.length) {

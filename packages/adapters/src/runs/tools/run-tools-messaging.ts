@@ -445,7 +445,9 @@ export const messagingTools: ToolHandlers = {
       },
     );
     if (!sent.ok) return call.finish({ error: sent.error });
-    if (waitSeconds > 0 && sent.targetRunId) {
+    if (waitSeconds > 0 && "targetRunId" in sent && sent.targetRunId) {
+      const targetRunId = sent.targetRunId;
+      const targetThreadId = sent.targetThreadId;
       const deadline = Date.now() + waitSeconds * 1000;
       while (Date.now() < deadline) {
         if (ctx.context?.signal?.aborted) {
@@ -468,7 +470,7 @@ export const messagingTools: ToolHandlers = {
           ctx.context?.signal?.addEventListener("abort", onAbort, { once: true });
         });
         const targetRun = await deps.prisma.run.findUnique({
-          where: { id: sent.targetRunId },
+          where: { id: targetRunId },
           select: { status: true },
         });
         if (
@@ -478,7 +480,7 @@ export const messagingTools: ToolHandlers = {
             targetRun.status === "cancelled")
         ) {
           const replyRows = await deps.prisma.message.findMany({
-            where: { threadId: sent.targetThreadId, runId: sent.targetRunId, role: "bot" },
+            where: { threadId: targetThreadId, runId: targetRunId, role: "bot" },
             orderBy: { seq: "desc" },
             select: { id: true, blocks: true },
           });

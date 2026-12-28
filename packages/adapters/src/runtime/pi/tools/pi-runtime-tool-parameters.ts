@@ -95,14 +95,27 @@ function builtinParameters(tool: ConnectorTool) {
     });
   }
   if (tool.name === "run_subagent") {
+    const props = (tool.inputSchema.properties ?? {}) as Record<
+      string,
+      { description?: string }
+    >;
+    const desc = (key: string) =>
+      typeof props[key]?.description === "string" ? { description: props[key].description } : {};
     return Type.Object({
-      name: Type.String(),
-      task: Type.String(),
-      instructions: Type.Optional(Type.String()),
-      model_provider: Type.Optional(Type.String()),
-      model_id: Type.Optional(Type.String()),
-      include_attachments: Type.Optional(Type.Boolean()),
-      fallback_to_parent: Type.Optional(Type.Boolean()),
+      name: Type.String(desc("name")),
+      task: Type.String(desc("task")),
+      instructions: Type.Optional(Type.String(desc("instructions"))),
+      model_provider: Type.Optional(Type.String(desc("model_provider"))),
+      model_id: Type.Optional(Type.String(desc("model_id"))),
+      include_attachments: Type.Optional(Type.Boolean(desc("include_attachments"))),
+      attachment_indices: Type.Optional(
+        Type.Array(Type.Integer({ minimum: 1 }), desc("attachment_indices")),
+      ),
+      attachment_ids: Type.Optional(Type.Array(Type.String(), desc("attachment_ids"))),
+      fallback_to_parent: Type.Optional(Type.Boolean(desc("fallback_to_parent"))),
+      batch_id: Type.Optional(Type.String(desc("batch_id"))),
+      wait_mode: Type.Optional(stringEnum(["all", "any", "each"], desc("wait_mode"))),
+      template: Type.Optional(Type.String(desc("template"))),
     });
   }
   if (tool.name === "spawn_bot") {
