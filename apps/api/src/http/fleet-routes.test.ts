@@ -604,4 +604,230 @@ describe("mountFleetRoutes", () => {
       expect(bodyTz.summary.todayTimezone).toBe("America/New_York");
     });
   });
+
+  describe("GET /api/fleet/overview helper summaries", () => {
+    it("includes active, blocked, recent (<15m), and unseen (>15m) helpers while omitting old seen ones", async () => {
+      const now = Date.now();
+      const fiveMinAgo = new Date(now - 5 * 60 * 1000);
+      const twentyMinAgo = new Date(now - 20 * 60 * 1000);
+      const runFindMany = vi
+        .fn()
+        .mockImplementation(async (args: { where?: { trigger?: string } }) => {
+          if (args.where?.trigger === "helper") {
+            return [
+              {
+                id: "h-running",
+                botId: "bot-1",
+                spaceId: "space-1",
+                threadId: "helper-thread-1",
+                sourceMessageId: "msg-1",
+                status: "running",
+                trigger: "helper",
+                startedAt: fiveMinAgo,
+                completedAt: null,
+                createdAt: fiveMinAgo,
+                sourceMessage: {
+                  id: "msg-1",
+                  threadId: "thread-1",
+                  seq: 3,
+                  blocks: [
+                    {
+                      kind: "subagent",
+                      agentId: "agent-1",
+                      name: "Scout",
+                      task: "Check venues",
+                      status: "running",
+                      startedAt: fiveMinAgo.toISOString(),
+                    },
+                  ],
+                  thread: { reads: [{ lastReadSeq: 5, unread: false }] },
+                },
+              },
+              {
+                id: "h-blocked",
+                botId: "bot-1",
+                spaceId: "space-1",
+                threadId: "helper-thread-2",
+                sourceMessageId: "msg-2",
+                status: "waiting_input",
+                trigger: "helper",
+                startedAt: fiveMinAgo,
+                completedAt: null,
+                createdAt: fiveMinAgo,
+                sourceMessage: {
+                  id: "msg-2",
+                  threadId: "thread-1",
+                  seq: 4,
+                  blocks: [
+                    {
+                      kind: "subagent",
+                      agentId: "agent-2",
+                      name: "Approver",
+                      task: "Confirm email",
+                      status: "running",
+                    },
+                  ],
+                  thread: { reads: [{ lastReadSeq: 5, unread: false }] },
+                },
+              },
+              {
+                id: "h-recent-done",
+                botId: "bot-1",
+                spaceId: "space-1",
+                threadId: "helper-thread-3",
+                sourceMessageId: "msg-3",
+                status: "completed",
+                trigger: "helper",
+                startedAt: twentyMinAgo,
+                completedAt: fiveMinAgo,
+                createdAt: twentyMinAgo,
+                sourceMessage: {
+                  id: "msg-3",
+                  threadId: "thread-1",
+                  seq: 2,
+                  blocks: [
+                    {
+                      kind: "subagent",
+                      agentId: "agent-3",
+                      name: "Recent",
+                      task: "Summarize doc",
+                      status: "completed",
+                    },
+                  ],
+                  thread: { reads: [{ lastReadSeq: 5, unread: false }] },
+                },
+              },
+              {
+                id: "h-old-unseen",
+                botId: "bot-1",
+                spaceId: "space-1",
+                threadId: "helper-thread-4",
+                sourceMessageId: "msg-4",
+                status: "failed",
+                trigger: "helper",
+                startedAt: twentyMinAgo,
+                completedAt: twentyMinAgo,
+                createdAt: twentyMinAgo,
+                sourceMessage: {
+                  id: "msg-4",
+                  threadId: "thread-1",
+                  seq: 6,
+                  blocks: [
+                    {
+                      kind: "subagent",
+                      agentId: "agent-4",
+                      name: "OldUnseen",
+                      task: "Fetch metrics",
+                      status: "failed",
+                    },
+                  ],
+                  thread: { reads: [{ lastReadSeq: 5, unread: false }] },
+                },
+              },
+              {
+                id: "h-stopped",
+                botId: "bot-1",
+                spaceId: "space-1",
+                threadId: "helper-thread-5",
+                sourceMessageId: "msg-5",
+                status: "failed",
+                trigger: "helper",
+                startedAt: fiveMinAgo,
+                completedAt: fiveMinAgo,
+                createdAt: fiveMinAgo,
+                sourceMessage: {
+                  id: "msg-5",
+                  threadId: "thread-1",
+                  seq: 1,
+                  blocks: [
+                    {
+                      kind: "subagent",
+                      agentId: "agent-5",
+                      name: "",
+                      task: "Cancelled task",
+                      status: "failed",
+                      result: "stopped",
+                    },
+                  ],
+                  thread: { reads: [{ lastReadSeq: 5, unread: false }] },
+                },
+              },
+              {
+                id: "h-old-seen",
+                botId: "bot-1",
+                spaceId: "space-1",
+                threadId: "helper-thread-6",
+                sourceMessageId: "msg-6",
+                status: "completed",
+                trigger: "helper",
+                startedAt: twentyMinAgo,
+                completedAt: twentyMinAgo,
+                createdAt: twentyMinAgo,
+                sourceMessage: {
+                  id: "msg-6",
+                  threadId: "thread-1",
+                  seq: 1,
+                  blocks: [],
+                  thread: { reads: [{ lastReadSeq: 5, unread: false }] },
+                },
+              },
+            ];
+          }
+          return [];
+        });
+
+      const { app } = createTestApp({
+        prisma: {
+          bot: {
+            findMany: vi.fn().mockResolvedValue([
+              {
+                id: "bot-1",
+                spaceId: "space-1",
+                name: "Lead",
+                description: null,
+                color: "blue",
+                modelId: "gpt-5",
+                updatedAt: fiveMinAgo,
+                thread: { id: "thread-1", nextMessageSeq: 7 },
+                computer: null,
+              },
+            ]),
+          },
+          run: { findMany: runFindMany },
+          threadRead: {
+            findMany: vi
+              .fn()
+              .mockResolvedValue([{ threadId: "thread-1", lastReadSeq: 5, unread: false }]),
+          },
+        },
+      });
+
+      const res = await app.request("/api/fleet/overview");
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        bots: Array<{ helpers?: Array<Record<string, unknown>> }>;
+      };
+      const helpers = body.bots[0]?.helpers ?? [];
+      expect(helpers.map((h) => [h.runId, h.status, h.name, h.unseen])).toEqual([
+        ["h-running", "running", "Scout", false],
+        ["h-blocked", "blocked", "Approver", false],
+        ["h-recent-done", "done", "Recent", false],
+        ["h-old-unseen", "failed", "OldUnseen", true],
+        ["h-stopped", "stopped", "Helper", false],
+      ]);
+      expect(helpers[0]).toMatchObject({
+        botId: "bot-1",
+        spaceId: "space-1",
+        threadId: "thread-1",
+        sourceMessageId: "msg-1",
+        agentId: "agent-1",
+        task: "Check venues",
+        completedAt: null,
+      });
+      const helperCall = runFindMany.mock.calls.find(
+        (call) => (call[0] as { where?: { trigger?: string } }).where?.trigger === "helper",
+      );
+      expect(helperCall?.[0].where).toMatchObject({ userId: "user-1", trigger: "helper" });
+    });
+  });
 });

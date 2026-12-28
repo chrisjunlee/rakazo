@@ -1,6 +1,14 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Bot, BotSection, Group, Me, Space, ThreadSnapshot } from "@rakazo/contracts";
+import type {
+  Bot,
+  BotSection,
+  FleetHelperSummary,
+  Group,
+  Me,
+  Space,
+  ThreadSnapshot,
+} from "@rakazo/contracts";
 import { inboxFilterPicker } from "@rakazo/core";
 import type { RosterDropAction, RosterDropTarget } from "@rakazo/core/bot-sections";
 import {
@@ -27,7 +35,6 @@ import {
   rosterHasUndismissedRunError,
   rosterWorkStatusLabel,
 } from "../../../lib/chat/roster-status";
-import { rollupUrgency, urgencyRollupCount } from "../../../lib/chat/urgency";
 import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-density-pref";
 import type { ChatTarget } from "../../../lib/query/query";
 import { useQueryUserId, useSpaceQueries } from "../../../lib/query/query";
@@ -37,10 +44,11 @@ import { ChatMenu } from "../chat/chat-context-menu";
 import { useRedrawAtMidnight } from "../chat/use-redraw-at-midnight";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { isBotVpnBroken } from "../use-computer-vpn";
+import { SidebarRowWithHelpers } from "./sidebar-helpers";
 import { formatRosterTime } from "./sidebar-roster-time";
 import { SidebarRosterVpnChip } from "./sidebar-roster-vpn-chip";
 import { SidebarSectionMenu } from "./sidebar-section-menu";
-import { SidebarSpace } from "./sidebar-space";
+import { SidebarSpaceGroups } from "./sidebar-space";
 import {
   SidebarDoneBadge,
   SidebarUrgencyPill,
@@ -92,6 +100,8 @@ export function SidebarRoster({
   mini = false,
   vpn,
   searching = false,
+  helpersByBotId,
+  onOpenHelper,
 }: {
   inbox: ReturnType<typeof useSidebarView>["inbox"];
   setFilter: (value: string | null) => void;
@@ -157,6 +167,8 @@ export function SidebarRoster({
   mini?: boolean;
   vpn?: ComputerVpnController;
   searching?: boolean;
+  helpersByBotId?: ReadonlyMap<string, readonly FleetHelperSummary[]>;
+  onOpenHelper?: (helper: FleetHelperSummary) => void;
 }) {
   useRedrawAtMidnight();
   const { t } = useLingui();
@@ -862,9 +874,8 @@ export function SidebarRoster({
                     ) : null}
                   </ContextMenuTrigger>
                 );
-                return (
+                const rowNode = (
                   <div
-                    key={`${item.kind}:${item.chat.id}`}
                     className={`group/row relative ${tiles ? "min-w-0 max-w-24 flex-[1_1_4rem]" : ""}`}
                     style={{
                       opacity: item.kind === "bot" && draggedBotId === item.chat.id ? 0.55 : 1,
@@ -934,6 +945,21 @@ export function SidebarRoster({
                     ) : null}
                   </div>
                 );
+                return (
+                  <SidebarRowWithHelpers
+                    key={`${item.kind}:${item.chat.id}`}
+                    botId={item.chat.id}
+                    helpers={
+                      !mini && !tiles && item.kind === "bot"
+                        ? helpersByBotId?.get(item.chat.id)
+                        : undefined
+                    }
+                    compact={compact || minimal}
+                    onOpenHelper={onOpenHelper}
+                  >
+                    {rowNode}
+                  </SidebarRowWithHelpers>
+                );
               })}
             </CollapsibleContent>
           </Collapsible>
@@ -944,14 +970,6 @@ export function SidebarRoster({
   const combined = (group: (typeof sidebarGroups)[number]) =>
     inbox.labels.size > 0 && (group.key === "recent" || group.key === "pinned");
   const grouped = !mini && sidebarGroups.some((group) => group.showLock && !combined(group));
-
-  const spaceGroups = new Map<string, typeof sidebarGroups>();
-  for (const group of sidebarGroups) {
-    if (!grouped || combined(group)) continue;
-    const groups = spaceGroups.get(group.spaceId);
-    if (groups) groups.push(group);
-    else spaceGroups.set(group.spaceId, [group]);
-  }
   return (
     <>
       {!mini && inbox.options.length > 1 ? (
@@ -965,34 +983,18 @@ export function SidebarRoster({
         />
       ) : null}
       {renderGroups(grouped ? sidebarGroups.filter(combined) : sidebarGroups)}
-      {[...spaceGroups].map(([spaceId, groups]) => {
-        const first = groups[0]!;
-        const key = `space:${spaceId}`;
-        const collapsed = !searching && collapsedSidebarSections.has(key);
-        const spaceRollup = rollupUrgency(
-          groups.flatMap((group) => group.bots.map(urgencyForItem)),
-        );
-        return (
-          <SidebarSpace
-            key={spaceId}
-            spaceId={spaceId}
-            name={first.spaceName}
-            hasGuests={groups.some((group) => group.hasGuests)}
-            shared={first.shared}
-            empty={Boolean(first.emptySpaceId)}
-            collapsed={collapsed}
-            urgency={spaceRollup.urgency}
-            urgencyCount={urgencyRollupCount(spaceRollup)}
-            onToggle={() => {
-              if (!searching) toggleSidebarSection(key);
-            }}
-            onOpen={() => openSpaceChat(spaceId, "/onboarding")}
-            onSettings={() => openSpaceSettings(spaceId)}
-          >
-            {renderGroups(groups)}
-          </SidebarSpace>
-        );
-      })}
+      <SidebarSpaceGroups
+        sidebarGroups={sidebarGroups}
+        grouped={grouped}
+        combined={combined}
+        searching={searching}
+        collapsedSidebarSections={collapsedSidebarSections}
+        toggleSidebarSection={toggleSidebarSection}
+        openSpaceChat={openSpaceChat}
+        openSpaceSettings={openSpaceSettings}
+        renderGroups={renderGroups}
+        urgencyForItem={urgencyForItem}
+      />
     </>
   );
 }

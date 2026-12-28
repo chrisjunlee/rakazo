@@ -1,4 +1,7 @@
+import type { FleetHelperStatus, FleetHelperSummary } from "@rakazo/contracts";
 import { withSpaceHeaders } from "../../../lib/query/rpc";
+
+export type { FleetHelperStatus, FleetHelperSummary };
 
 export type FleetBotStatus = "working" | "needs_you" | "vpn_alert" | "idle" | "error";
 
@@ -25,6 +28,7 @@ export type FleetBotSummary = {
   todayCostComplete?: boolean;
   needsYouCount: number;
   computerState?: string | null;
+  helpers?: FleetHelperSummary[];
 };
 
 export type FleetOverview = {
@@ -108,6 +112,53 @@ function normalizeBotStatus(raw: Record<string, unknown>): FleetBotStatus {
   return "idle";
 }
 
+function normalizeHelperStatus(value: unknown): FleetHelperStatus {
+  const status = asString(value).toLowerCase();
+  if (
+    status === "running" ||
+    status === "blocked" ||
+    status === "done" ||
+    status === "failed" ||
+    status === "stopped"
+  ) {
+    return status;
+  }
+  if (status === "waiting_input" || status === "waiting_takeover") return "blocked";
+  if (status === "queued" || status === "leased") return "running";
+  if (status === "cancelled") return "stopped";
+  if (status === "completed") return "done";
+  return "running";
+}
+
+function normalizeHelpers(raw: unknown): FleetHelperSummary[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const helpers: FleetHelperSummary[] = [];
+  for (const entry of raw) {
+    const rec = asRecord(entry);
+    if (!rec) continue;
+    const runId = asString(rec.runId);
+    const botId = asString(rec.botId);
+    const spaceId = asString(rec.spaceId);
+    const threadId = asString(rec.threadId);
+    if (!runId || !botId || !spaceId || !threadId) continue;
+    helpers.push({
+      runId,
+      botId,
+      spaceId,
+      threadId,
+      sourceMessageId: asString(rec.sourceMessageId) || null,
+      agentId: asString(rec.agentId) || null,
+      name: asString(rec.name, "Helper"),
+      task: asString(rec.task),
+      status: normalizeHelperStatus(rec.status),
+      startedAt: asString(rec.startedAt) || null,
+      completedAt: asString(rec.completedAt) || null,
+      unseen: rec.unseen === true,
+    });
+  }
+  return helpers.length > 0 ? helpers : undefined;
+}
+
 function normalizeBotSummary(raw: unknown): FleetBotSummary | null {
   const rec = asRecord(raw);
   if (!rec) return null;
@@ -155,6 +206,7 @@ function normalizeBotSummary(raw: unknown): FleetBotSummary | null {
     todayCostComplete: rec.todayCostComplete !== false,
     needsYouCount,
     computerState: asString(rec.computerState) || null,
+    helpers: normalizeHelpers(rec.helpers),
   };
 }
 

@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { ComputerModeSchema } from "../computers/computer.js";
+import { FleetHelperSummarySchema } from "../fleet/fleet.js";
 import { ConversationModeSchema, Id, ReplyModeSchema, ThinkingLevelSchema } from "../ids.js";
 import { AGENT_SECRET_NAME_PATTERN } from "./agent-secret-name.js";
 import { BotAvatarSetSchema, BotAvatarValueSchema } from "./bot-avatar.js";
@@ -155,6 +156,8 @@ export const BotSchema = z.object({
   webhookConfigured: z.boolean(),
   /** Present when created with an idempotency key (e.g. onboarding:first). */
   spawnKey: z.string().nullable(),
+  /** Active or recently finished background helpers for sidebar nesting. */
+  helpers: z.array(FleetHelperSummarySchema).optional(),
   /** The bot is ringing the user right now. */
   incomingCall: z
     .object({

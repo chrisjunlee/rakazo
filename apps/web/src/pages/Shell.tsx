@@ -1,4 +1,4 @@
-import type { Bot } from "@rakazo/contracts";
+import type { Bot, FleetHelperSummary } from "@rakazo/contracts";
 import { alertSoundsFromPreferences } from "@rakazo/contracts";
 import { chatSnoozed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -8,6 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useParams } from "react-router-dom";
 import { PageLoading } from "../components/PageLoading";
 import { authClient } from "../lib/auth/auth";
+import { buildHelpersByBotId } from "../lib/chat/helper-tree";
 import { toolActivityPreference } from "../lib/chat/tool-activity-preference";
 import {
   computeBotUrgency,
@@ -527,7 +528,13 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     editRoutine,
     resetRoutineTarget,
   });
-  const helper = useHelperDetails(activeSnapshot?.messages, panel, setPanel, jumpToReplyMessage);
+  const helper = useHelperDetails(activeSnapshot?.messages, panel, setPanel, jumpToReplyMessage, {
+    botId: inGroup ? undefined : active?.id,
+    groupId: inGroup ? groupId : undefined,
+    rpc,
+    searchParams,
+    setSearchParams,
+  });
   const computerControls = useComputerControls({
     rpc,
     state: computerState,
@@ -715,6 +722,21 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
       document.title = baseTitleRef.current;
     };
   }, [urgencyRollup]);
+  const helpersByBotId = useMemo(
+    () => buildHelpersByBotId(fleetShell.fleet.overview),
+    [fleetShell.fleet.overview],
+  );
+  const openHelper = useCallback(
+    (item: FleetHelperSummary) => {
+      multiviewOpenPreference.set(false);
+      const params = new URLSearchParams();
+      if (item.sourceMessageId) params.set("helper", item.sourceMessageId);
+      if (item.agentId) params.set("agent", item.agentId);
+      const query = params.size > 0 ? `?${params.toString()}` : "";
+      openSpaceChat(item.spaceId, `/app/${item.botId}${query}`);
+    },
+    [openSpaceChat],
+  );
   const { replyToMessage, quoteMessage, markMessageUnread } = useMessageActions({
     activeId: active?.id,
     groupId,
@@ -854,6 +876,8 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
       multiviewOpen={multiviewOpen}
       toggleMultiview={toggleMultiview}
       fleetShell={fleetShell}
+      helpersByBotId={helpersByBotId}
+      onOpenHelper={openHelper}
       multiviewSpaceId={multiviewSpaceId}
       botsRef={botsRef}
       queries={queries}

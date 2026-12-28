@@ -75,6 +75,8 @@ export function ShellBody({
   multiviewOpen,
   toggleMultiview,
   fleetShell,
+  helpersByBotId,
+  onOpenHelper,
   multiviewSpaceId,
   botsRef,
   queries,
@@ -246,6 +248,8 @@ export function ShellBody({
   fleetShell: ComponentProps<typeof ShellOverlaysHost>["fleetOverlaysProps"]["fleetShell"] & {
     ticker: ComponentProps<typeof ShellSidebarHost>["fleetTicker"];
   };
+  helpersByBotId?: ComponentProps<typeof ShellSidebarHost>["helpersByBotId"];
+  onOpenHelper?: ComponentProps<typeof ShellSidebarHost>["onOpenHelper"];
   multiviewSpaceId: string;
   botsRef: ComponentProps<typeof ShellWorkspaceBody>["multiviewProps"]["botsRef"];
   queries: ComponentProps<typeof ShellWorkspaceBody>["multiviewProps"]["queries"];
@@ -630,6 +634,8 @@ export function ShellBody({
         multiviewOpen={multiviewOpen}
         onToggleMultiview={toggleMultiview}
         fleetTicker={fleetShell.ticker}
+        helpersByBotId={helpersByBotId}
+        onOpenHelper={onOpenHelper}
       />
 
       <ShellWorkspaceBody

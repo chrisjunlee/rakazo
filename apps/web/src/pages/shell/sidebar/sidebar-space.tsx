@@ -3,7 +3,7 @@ import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger } from "@ra
 import { ChevronDown, Globe, Lock, Settings, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
-import type { AgentUrgency } from "../../../lib/chat/urgency";
+import { type AgentUrgency, rollupUrgency, urgencyRollupCount } from "../../../lib/chat/urgency";
 import { SidebarUrgencyPill, useUrgencyAriaLabel } from "./sidebar-urgency-pill";
 
 export function SidebarSpace({
@@ -93,5 +93,76 @@ export function SidebarSpace({
       </div>
       <CollapsibleContent className="flex flex-col gap-0.5 ps-2">{children}</CollapsibleContent>
     </Collapsible>
+  );
+}
+
+type SpaceGroupEntry = {
+  spaceId: string;
+  spaceName: string;
+  hasGuests?: boolean;
+  shared?: boolean;
+  emptySpaceId?: string;
+  bots: readonly unknown[];
+};
+
+export function SidebarSpaceGroups<T extends SpaceGroupEntry>({
+  sidebarGroups,
+  grouped,
+  combined,
+  searching,
+  collapsedSidebarSections,
+  toggleSidebarSection,
+  openSpaceChat,
+  openSpaceSettings,
+  renderGroups,
+  urgencyForItem,
+}: {
+  sidebarGroups: T[];
+  grouped: boolean;
+  combined: (group: T) => boolean;
+  searching: boolean;
+  collapsedSidebarSections: ReadonlySet<string>;
+  toggleSidebarSection: (key: string) => void;
+  openSpaceChat: (spaceId: string, path: string) => void;
+  openSpaceSettings: (spaceId: string) => void;
+  renderGroups: (groups: T[]) => ReactNode;
+  urgencyForItem: (item: T["bots"][number]) => AgentUrgency;
+}) {
+  const spaceGroups = new Map<string, T[]>();
+  for (const group of sidebarGroups) {
+    if (!grouped || combined(group)) continue;
+    const groups = spaceGroups.get(group.spaceId);
+    if (groups) groups.push(group);
+    else spaceGroups.set(group.spaceId, [group]);
+  }
+  return (
+    <>
+      {[...spaceGroups].map(([spaceId, groups]) => {
+        const first = groups[0]!;
+        const key = `space:${spaceId}`;
+        const collapsed = !searching && collapsedSidebarSections.has(key);
+        const rollup = rollupUrgency(groups.flatMap((group) => group.bots.map(urgencyForItem)));
+        return (
+          <SidebarSpace
+            key={spaceId}
+            spaceId={spaceId}
+            name={first.spaceName}
+            hasGuests={groups.some((group) => group.hasGuests)}
+            shared={Boolean(first.shared)}
+            empty={Boolean(first.emptySpaceId)}
+            collapsed={collapsed}
+            urgency={rollup.urgency}
+            urgencyCount={urgencyRollupCount(rollup)}
+            onToggle={() => {
+              if (!searching) toggleSidebarSection(key);
+            }}
+            onOpen={() => openSpaceChat(spaceId, "/onboarding")}
+            onSettings={() => openSpaceSettings(spaceId)}
+          >
+            {renderGroups(groups)}
+          </SidebarSpace>
+        );
+      })}
+    </>
   );
 }

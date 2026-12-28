@@ -68,6 +68,8 @@ export function ShellSidebarHost({
   multiviewOpen,
   onToggleMultiview,
   fleetTicker,
+  helpersByBotId,
+  onOpenHelper,
 }: {
   scrollRef: SidebarProps["scrollRef"];
   isMobile: boolean;
@@ -156,6 +158,8 @@ export function ShellSidebarHost({
   multiviewOpen: boolean;
   onToggleMultiview: () => void;
   fleetTicker: SidebarProps["fleetTicker"];
+  helpersByBotId?: RosterProps["helpersByBotId"];
+  onOpenHelper?: RosterProps["onOpenHelper"];
 }) {
   return (
     <ShellSidebar
@@ -225,6 +229,8 @@ export function ShellSidebarHost({
           activeSnapshot={activeSnapshot}
           bulk={bulk}
           vpn={vpn}
+          helpersByBotId={helpersByBotId}
+          onOpenHelper={onOpenHelper}
         />
       }
       archived={

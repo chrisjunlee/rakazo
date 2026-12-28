@@ -13,6 +13,26 @@ export type FleetRunStatus = z.infer<typeof FleetRunStatusSchema>;
 
 const FleetVpnStateSchema = z.enum(["off", "vpn", "blocked", "fallback"]);
 
+const FleetHelperStatusSchema = z.enum(["running", "blocked", "done", "failed", "stopped"]);
+export type FleetHelperStatus = z.infer<typeof FleetHelperStatusSchema>;
+
+export const FleetHelperSummarySchema = z.object({
+  runId: Id,
+  botId: Id,
+  spaceId: Id,
+  threadId: Id,
+  sourceMessageId: Id.nullable(),
+  agentId: z.string().nullable(),
+  name: z.string(),
+  task: z.string(),
+  status: FleetHelperStatusSchema,
+  startedAt: z.string().nullable(),
+  completedAt: z.string().nullable(),
+  unseen: z.boolean(),
+});
+export type FleetHelperSummary = z.infer<typeof FleetHelperSummarySchema>;
+export type SidebarHelperSummary = FleetHelperSummary;
+
 const FleetBotSummarySchema = z.object({
   botId: Id,
   spaceId: Id,
@@ -41,6 +61,7 @@ const FleetBotSummarySchema = z.object({
   vpnCountry: z.string().nullable().optional(),
   vpnExitIp: z.string().nullable().optional(),
   vpnLocked: z.boolean().optional(),
+  helpers: z.array(FleetHelperSummarySchema).optional(),
   updatedAt: z.string(),
 });
 export type FleetBotSummary = z.infer<typeof FleetBotSummarySchema>;
