@@ -7,8 +7,10 @@ Decide how much a bot can do without asking you first.
 Open **Settings → Approvals** and pick a **Mode**:
 
 - **Ask**: the bot asks before any action that changes something, costs money or sends something
-  out, such as sending an email or editing a document, and before reading a site you didn't name.
-  Other reading doesn't ask.
+  out, such as sending an email or editing a document, before writing git config, hooks, or a
+  `.git` pointer file (`.git/config`, `.git/hooks/`, `~/.gitconfig`, `.git`), and before reading a
+  site you didn't name. Other reading doesn't ask. Shell commands also run with git's file-system
+  monitor program switched off.
 - **Auto**: an approval model checks those actions against what you asked for. Actions that fit go
   ahead; the bot asks when one is off-task, or can't be undone and you didn't ask for it. Once the
   bot has read a page, an email, a file or another bot's message, the model also checks memory and

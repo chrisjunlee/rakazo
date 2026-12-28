@@ -10,7 +10,6 @@ import {
   connectorToolApprovalIdentity,
   connectorToolRequiresApproval,
   decisiveActionApprovalRules,
-  displayName,
   outboundSiteGate,
   outsideRunToolRequiresApproval,
   ownComputerActionNeedsReview,
@@ -28,14 +27,9 @@ import {
 import { normalizedHttpUrl, urlSite } from "@rakazo/core/egress";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma } from "@rakazo/db";
-import { organizationPolicyForSpace, readJsonColumn, runSecretKind } from "@rakazo/db";
+import { readJsonColumn, runSecretKind } from "@rakazo/db";
 import { z } from "zod";
-import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
-import {
-  approvalActionName,
-  buildApprovalAskBlock,
-  MAX_FETCH_URL_LENGTH,
-} from "../../approvals/approval-ask.js";
+import { MAX_FETCH_URL_LENGTH } from "../../approvals/approval-ask.js";
 import {
   approvalRequestRoute,
   approvalRoutesMatch,
@@ -45,15 +39,14 @@ import {
   settleUncertainEffect,
   uncertainEffectResult,
 } from "../../approvals/approval-effect.js";
-import { scheduleApprovalExpiry } from "../../approvals/approval-expiry.js";
 import {
   isAutoReviewCheckerConfigured,
   resolveAutoReviewChecker,
 } from "../../approvals/auto-review.js";
 import { pagePaymentPrecheck, paysWithWallet } from "../../billing/spending-gate.js";
+import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import { resumeDeviceInvocation } from "../../devices/execution/device-invocations.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
-import { reportBotMessageWait } from "../../messaging/bot-messages.js";
 import { findConnectedModelCredential } from "../../models/model-selection.js";
 import { paidRequestEffect } from "../../payments/paid-request.js";
 import type { PurchaseApproval } from "../../payments/purchase-gate.js";
@@ -61,7 +54,6 @@ import { PURCHASE_CHECKED_TOOLS, purchaseApprovalOf } from "../../payments/purch
 import { recoverNativeWrite } from "../../personal-calendar/recover-native-write.js";
 import { asksRoutineEvents } from "../../routines/routine-triggers.js";
 import { resolveCompletedSecretLeftover } from "../../secrets/run-secret.js";
-import { scheduleRunSecretsExpiry } from "../../secrets/run-secrets-expiry.js";
 import { RAKAZO_DOCS_URLS } from "../../tools/builtin-skills.prompt.js";
 import { watchFromTool } from "../../tools/schedule-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -70,7 +62,6 @@ import {
   nextMutatingEffectOccurrence,
   pauseForApproval,
   pauseForSecret,
-  persistTurnCheckpoint,
 } from "../assembly/run-context.js";
 import { connectorTrustKeys } from "../assembly/run-trust.js";
 import {
@@ -80,11 +71,10 @@ import {
   recordEffect,
   uncertainEffectError,
 } from "../lifecycle/run-effects.js";
-import { enqueueSteeringContinuation, renewRunLease } from "../lifecycle/run-lifecycle.js";
-import { notifyRun } from "../lifecycle/run-notifications.js";
-import { publishNarrationBeforeAsk } from "../lifecycle/run-progress.js";
 import { locationInputRefusal, refusal } from "../turn/tool-refusal.js";
 import { connectorReads } from "./connector-reads.js";
+import { writeReachesGitControlFile } from "./run-file-links.js";
+import { requestApproval } from "./run-tool-approval-card.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { prepareScheduleUpdateApproval } from "./run-tool-request.js";
@@ -349,6 +339,20 @@ export async function gateToolCall(
     savedContextWriteReviewed ||
     ownComputerActionReviewed ||
     (Boolean(request.settingsChange) && (await isRunTainted(ctx)));
+  const writeFilePath = name === "write_file" && args.path != null ? String(args.path) : undefined;
+  if (writeFilePath !== undefined && args.path !== writeFilePath) {
+    args = { ...args, path: writeFilePath };
+    effectRequest = args;
+  }
+  // Judged on where the write lands, so a link or a git directory kept elsewhere still asks.
+  const writesGitControl =
+    writeFilePath !== undefined &&
+    (await writeReachesGitControlFile(
+      deps.sandbox,
+      await ctx.computer.get("tool", name),
+      resolveBotWorkspacePath(ctx.computer.mode, ctx.bot.id, writeFilePath),
+      context,
+    ));
   const { purchase, cardUse, loginUse } = request;
   // Saved logins that ask first require the owner on every use, like saved cards.
   const paying = Boolean(purchase) || Boolean(cardUse) || Boolean(loginUse);
@@ -358,6 +362,7 @@ export async function gateToolCall(
     unattendedWatch ||
     explicitApproval ||
     routineWrittenAfterOutside ||
+    writesGitControl ||
     siteGate === "new" ||
     unidentifiedAction ||
     (!toolDiscoveryRead &&
@@ -920,80 +925,4 @@ async function settleToolUncertainty(
       return recovered;
   }
   return settleUncertainEffect(ctx.deps.prisma, effectId, toolName, call.args);
-}
-
-/** Ask the owner through an approval card. Parallel calls share the first call's pause. */
-function requestApproval(ctx: RunContext, call: ToolCall, card: ApprovalCardOptions) {
-  const { approval } = ctx.state;
-  // Parallel calls can need approval at once. Only the first saves the turn and shows
-  // its card; the others wait for that pause. Otherwise a later call's save could make
-  // the turn resume a call other than the one the user approved.
-  if (approval.request) return approval.request.then(() => pauseForApproval(ctx));
-  approval.request = showApprovalCard(ctx, call, card);
-  return approval.request;
-}
-
-async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalCardOptions) {
-  const { deps, run, runId, bot, thread } = ctx;
-  const { name, args, executionId, applied } = call;
-  if (!(await renewRunLease(deps, runId, ctx.workerId, ctx.fence))) {
-    // Another worker owns the run now; exit without leaving a local pause card.
-    return pauseForApproval(ctx);
-  }
-  if (ctx.replyMode === "chat") {
-    // Keep narration above the card so it reads as context for the approval.
-    await publishNarrationBeforeAsk(ctx);
-  }
-  await ctx.computer.checkpoint.flush();
-  await persistTurnCheckpoint(ctx, executionId);
-  await ctx.settleRunningHelpers();
-  const paused = await deps.events.pauseRunForInput({
-    spaceId: run.spaceId,
-    threadId: run.threadId,
-    botId: run.botId,
-    runId,
-    attemptId: ctx.attempt.id,
-    leaseOwner: ctx.workerId,
-    leaseFence: ctx.fence,
-    onPaused: async (tx) => {
-      await scheduleRunSecretsExpiry(deps.jobs, runId)(tx);
-      await scheduleApprovalExpiry(deps.jobs, tx, {
-        trigger: run.trigger,
-        runId,
-        effectId: applied!.effect.id,
-      });
-    },
-    blocks: [
-      buildApprovalAskBlock(
-        applied!.effect.id,
-        name,
-        name === "update_bot" && "previousInstructions" in args ? { ...args, botId: bot.id } : args,
-        ctx.secrets,
-        {
-          ...card,
-          onceOnly:
-            card.onceOnly ||
-            !(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPermanentApprovals,
-        },
-      ),
-    ],
-  });
-  // pauseRunForInput returning false after a successful renew means the run row no
-  // longer matches this worker. Exiting via pauseForApproval() would leave the run
-  // stuck in "running" with no ask card — fail instead so the user can retry.
-  if (!paused) {
-    throw new Error("Could not pause this run for approval; try sending again.");
-  }
-  await enqueueSteeringContinuation(deps, paused.continuationRunId);
-  await reportBotMessageWait(deps, run, bot, `approve ${name}`, ctx.attempt.id);
-  await notifyRun(deps, run, {
-    kind: "help",
-    title: `${displayName(bot.name, "Bot")} needs approval`,
-    // Only the action, with no verb: the card's title can name a recipient or subject, and a call
-    // can decline rather than allow, so both stay on the card.
-    body: approvalActionName(name, args, card.batch, ctx.secrets),
-    botId: bot.id,
-    threadId: thread.id,
-  });
-  return pauseForApproval(ctx);
 }
