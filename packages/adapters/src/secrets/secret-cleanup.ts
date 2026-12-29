@@ -28,6 +28,7 @@ export interface SecretCleanupDeps {
     | "integrationProviderConfig"
     | "messagingInstallation"
     | "deploymentSettings"
+    | "deploymentComputerMachine"
     | "purchase"
     | "paymentWallet"
     | "$queryRaw"
@@ -55,6 +56,11 @@ const PURCHASE_REQUEST_RECORD = "purchase-request:";
 const PURCHASE_CARD_RECORD = "purchase-card:";
 const PURCHASE_TOKEN_RECORD = "purchase-token:";
 const PAYMENT_WALLET_RECORD = "payment-wallet:";
+const DEPLOYMENT_COMPUTER_MACHINE_RECORD = "deployment-computer-machine:";
+
+export function deploymentComputerMachineRecordId(machineId: string): string {
+  return DEPLOYMENT_COMPUTER_MACHINE_RECORD + machineId;
+}
 
 export function purchaseRequestRecordId(operationKey: string): string {
   return PURCHASE_REQUEST_RECORD + operationKey;
@@ -126,6 +132,13 @@ const heldRef: Record<
         select: { computerProviderCipher: true },
       })
     )?.computerProviderCipher,
+  deployment_computer_machine: async (prisma, recordId) =>
+    (
+      await prisma.deploymentComputerMachine.findUnique({
+        where: { id: recordId.slice(DEPLOYMENT_COMPUTER_MACHINE_RECORD.length) },
+        select: { configCipher: true },
+      })
+    )?.configCipher,
   deployment_model: async (prisma) =>
     (
       await prisma.deploymentSettings.findUnique({

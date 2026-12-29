@@ -1,4 +1,13 @@
 import {
+  createComputerMachine,
+  deleteComputerMachine,
+  getComputerMachine,
+  listComputerMachines,
+  setDefaultComputerMachine,
+  testComputerMachine,
+  updateComputerMachine,
+} from "../computers/computer-machines.js";
+import {
   beginAccountComputerSignIn,
   completeAccountComputerSignIn,
   getAccountComputerSettings,
@@ -34,6 +43,29 @@ export function computerProviderRoutes(ctx: RouterContext) {
           ),
         },
       },
+    },
+    computerMachines: {
+      list: authed.computerMachines.list.handler(({ context }) =>
+        listComputerMachines(deps, context.actor),
+      ),
+      get: authed.computerMachines.get.handler(({ context, input }) =>
+        getComputerMachine(deps, context.actor, input.id),
+      ),
+      test: authed.computerMachines.test.handler(({ context, input }) =>
+        testComputerMachine(deps, context.actor, input),
+      ),
+      create: authed.computerMachines.create.handler(({ context, input }) =>
+        createComputerMachine(deps, context.actor, input),
+      ),
+      update: authed.computerMachines.update.handler(({ context, input }) =>
+        updateComputerMachine(deps, context.actor, input),
+      ),
+      setDefault: authed.computerMachines.setDefault.handler(({ context, input }) =>
+        setDefaultComputerMachine(deps, context.actor, input),
+      ),
+      delete: authed.computerMachines.delete.handler(({ context, input }) =>
+        deleteComputerMachine(deps, context.actor, input),
+      ),
     },
   };
 }

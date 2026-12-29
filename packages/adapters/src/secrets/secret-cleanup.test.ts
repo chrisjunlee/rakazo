@@ -43,6 +43,7 @@ function fixture(held: string | null = null, remote = true) {
     integrationProviderConfig: { count: count() },
     messagingInstallation: { findUnique: row("ciphertext") },
     deploymentSettings: { findUnique: purchase },
+    deploymentComputerMachine: { findUnique: row("configCipher") },
     purchase: { findUnique: purchase },
     paymentWallet: { findUnique: row("ciphertext") },
     /** Whether any holder column has the reference, as a written entry's backup asks. */
@@ -207,6 +208,13 @@ describe("secret cleanup", () => {
       "deploymentSettings",
       { id: "default" },
       "computerProviderCipher",
+    ],
+    [
+      "deployment_computer_machine",
+      "deployment-computer-machine:machine-1",
+      "deploymentComputerMachine",
+      { id: "machine-1" },
+      "configCipher",
     ],
     [
       "deployment_model",

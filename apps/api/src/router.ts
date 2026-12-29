@@ -20,6 +20,7 @@ import type {
   createPageRevisions,
   DeploymentMessagingSettings,
   EncryptedSecretStore,
+  EnvSandboxMachineEntry,
   Experiments,
   FaviconResolver,
   IntegrationProviderSettings,
@@ -54,6 +55,7 @@ import type {
 import {
   computerProviderRegistry,
   computerSignInClient,
+  envSandboxMachineEntriesFromOptions,
   sandboxHostAddressesFromOptions,
 } from "@rakazo/adapters";
 import type { Auth } from "@rakazo/auth";
@@ -239,6 +241,8 @@ export interface RouterDeps {
     sandboxProvider: string;
     /** Non-secret host addresses (hostname/IP only) by provider kind. */
     sandboxHostAddresses?: Readonly<Record<string, string>>;
+    /** Non-secret virtual env machine entries derived from configured sandbox env vars. */
+    envSandboxMachines?: readonly EnvSandboxMachineEntry[];
     sandboxSupervisorUrl?: string;
     sandboxSupervisorToken?: string;
     gitSha?: string;
@@ -335,6 +339,10 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
       .digest("hex"),
     sandboxProvider: env.sandboxProvider,
     sandboxHostAddresses: sandboxHostAddressesFromOptions(env.sandboxOptions),
+    envSandboxMachines: envSandboxMachineEntriesFromOptions(
+      env.sandboxProvider,
+      env.sandboxOptions,
+    ),
     sandboxSupervisorUrl: env.sandboxSupervisorUrl,
     sandboxSupervisorToken: env.sandboxSupervisorToken,
     gitSha: env.gitSha,

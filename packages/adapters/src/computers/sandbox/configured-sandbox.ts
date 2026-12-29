@@ -25,6 +25,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { credentialDigest } from "../../secrets/credential-digest.js";
 import { cancelComputerRunWork, probeBackgroundWork, providerKeepsHome } from "../computer-idle.js";
+import type { ComputerSettingsVerifyOptions } from "../computer-provider-descriptor.js";
 import {
   computerProviderDescriptor,
   computerProviderRegistry,
@@ -56,7 +57,10 @@ export interface ComputerProviderSelection {
   provider: string;
   settings: StoredComputerSettings | null;
 }
-export function parseStoredComputerSettings(plaintext: string): StoredComputerSettings | null {
+export function parseStoredComputerSettings(
+  plaintext: string,
+  verifyOptions?: ComputerSettingsVerifyOptions,
+): StoredComputerSettings | null {
   try {
     const value = JSON.parse(plaintext);
     if (
@@ -71,7 +75,7 @@ export function parseStoredComputerSettings(plaintext: string): StoredComputerSe
     if (grant === null) return null;
     const descriptor = computerProviderDescriptor(value.provider);
     if (grant && !descriptor.signIn) return null;
-    if (!grant) descriptor.verify(value.values);
+    if (!grant) descriptor.verify(value.values, verifyOptions);
     const connections: Record<string, Record<string, string>> = {};
     if (value.connections) {
       for (const [id, values] of Object.entries(value.connections)) {
@@ -82,7 +86,7 @@ export function parseStoredComputerSettings(plaintext: string): StoredComputerSe
           Object.values(values).some((entry) => typeof entry !== "string")
         )
           return null;
-        computerProviderDescriptor(id).verify(values as Record<string, string>);
+        computerProviderDescriptor(id).verify(values as Record<string, string>, verifyOptions);
         connections[id] = values as Record<string, string>;
       }
     }

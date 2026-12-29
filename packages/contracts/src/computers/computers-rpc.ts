@@ -29,6 +29,16 @@ import {
   VpnTestResultSchema,
 } from "./computer.js";
 import { ComputerCommandSchema } from "./computer-command.js";
+import {
+  ComputerMachineCreateInputSchema,
+  ComputerMachineDeleteInputSchema,
+  ComputerMachineDetailSchema,
+  ComputerMachineListResultSchema,
+  ComputerMachineSetDefaultInputSchema,
+  ComputerMachineTestInputSchema,
+  ComputerMachineTestResultSchema,
+  ComputerMachineUpdateInputSchema,
+} from "./computer-machines.js";
 
 const repairTarget = botId.extend({ expectedComputerId: Id.optional() });
 const restartTarget = botId.extend({ expectedComputerId: Id });
@@ -50,6 +60,20 @@ export const computersRpc = {
         complete: oc.input(ComputerSignInCompleteSchema).output(ComputerProviderSettingsSchema),
       },
     },
+  },
+  /** Deployment-wide computer machine pool (read-only env entries + admin-managed UI machines). */
+  computerMachines: {
+    list: oc.output(ComputerMachineListResultSchema),
+    get: oc
+      .input(z.object({ id: z.string().trim().min(1).max(128) }))
+      .output(ComputerMachineDetailSchema),
+    test: oc.input(ComputerMachineTestInputSchema).output(ComputerMachineTestResultSchema),
+    create: oc.input(ComputerMachineCreateInputSchema).output(ComputerMachineDetailSchema),
+    update: oc.input(ComputerMachineUpdateInputSchema).output(ComputerMachineDetailSchema),
+    setDefault: oc
+      .input(ComputerMachineSetDefaultInputSchema)
+      .output(ComputerMachineListResultSchema),
+    delete: oc.input(ComputerMachineDeleteInputSchema).output(ComputerMachineListResultSchema),
   },
   /** Null where sizes cannot be chosen: no plan prices them or the provider has one size. */
   cloudComputers: {

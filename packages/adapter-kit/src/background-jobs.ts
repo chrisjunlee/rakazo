@@ -212,6 +212,7 @@ export type SecretCleanupKind =
   | "secret_tables"
   | "messaging_installation"
   | "deployment_computer_provider"
+  | "deployment_computer_machine"
   | "deployment_model"
   | "purchase_request"
   | "purchase_card"
@@ -376,6 +377,7 @@ const payloadSchemas = {
       "secret_tables",
       "messaging_installation",
       "deployment_computer_provider",
+      "deployment_computer_machine",
       "deployment_model",
       "purchase_request",
       "purchase_card",
