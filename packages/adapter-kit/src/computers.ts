@@ -96,6 +96,8 @@ export interface ComputerRef {
   ownConnection?: boolean;
   /** Pool machine id that provisioned `providerRef` (e.g. DeploymentComputerMachine.id or "env:<provider>"). */
   machineId?: string;
+  /** Digest of the per-bot resource overrides applied when `providerRef` was provisioned. */
+  overridesDigest?: string;
 }
 
 export type WorkspaceDirectoryRequest =

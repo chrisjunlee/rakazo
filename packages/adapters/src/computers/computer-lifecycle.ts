@@ -690,7 +690,7 @@ export async function provisionComputer(
           ...(applyBrowser && !browser ? { hasOptionalBrowser: false } : {}),
           providerRef: ref.providerRef,
           kind: ref.kind,
-          ...(ref.machineId !== undefined ? { machineId: ref.machineId } : {}),
+          ...(ref.machineId !== undefined ? { machineId: ref.machineId } : {}), ...(ref.overridesDigest !== undefined ? { appliedOverridesDigest: ref.overridesDigest } : {}),
           ownConnection: ref.ownConnection === true,
           restorePending: false,
           restoreRetryAt: null,

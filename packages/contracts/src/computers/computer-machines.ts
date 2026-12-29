@@ -1,9 +1,14 @@
 import * as z from "zod";
 import { Id } from "../ids.js";
-import { ComputerProviderDescriptorSchema } from "./computer.js";
+import { ComputerProviderDescriptorSchema, ComputerStatusSchema } from "./computer.js";
 
 /** Error code returned when deleting a machine that still has bots assigned without reassignment. */
 export const COMPUTER_MACHINE_IN_USE_ERROR = "MACHINE_IN_USE";
+
+/** Error code returned when a team-mode bot selects a specific machine without promoting to dedicated. */
+export const COMPUTER_TEAM_REQUIRES_DEDICATED_ERROR = "TEAM_REQUIRES_DEDICATED";
+
+const ComputerMachineSwitchModeSchema = z.enum(["switch_now", "next_start"]);
 
 /** Per-bot non-secret resource overrides. Absent fields inherit the machine's defaults. */
 export const ComputerResourceOverridesSchema = z.object({
@@ -113,15 +118,45 @@ export const SwitchBotComputerMachineInputSchema = z.object({
   botId: Id,
   machineId: z.string().trim().min(1).max(128).nullable(),
   overrides: ComputerResourceOverridesSchema.nullable().optional(),
+  mode: ComputerMachineSwitchModeSchema.default("switch_now"),
+  enableDedicatedIfTeam: z.boolean().optional(),
+  allowLastSavedFallback: z.boolean().optional(),
 });
 export type SwitchBotComputerMachineInput = z.infer<typeof SwitchBotComputerMachineInputSchema>;
 
 /** Result of a lossless /home switch to a target computer machine. */
-export const SwitchBotComputerMachineResultSchema = z.object({
-  botId: Id,
-  computerId: Id,
-  machineId: z.string().min(1).max(128).nullable(),
-  overrides: ComputerResourceOverridesSchema.nullable(),
-  homeRevision: z.string().nullable(),
-});
+export const SwitchBotComputerMachineResultSchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("saved"),
+    botId: Id,
+    machineId: z.string().min(1).max(128).nullable(),
+    overrides: ComputerResourceOverridesSchema.nullable(),
+    promotedToDedicated: z.boolean().optional(),
+  }),
+  z.object({
+    status: z.literal("pending_restart"),
+    botId: Id,
+    computerId: Id,
+    machineId: z.string().min(1).max(128).nullable(),
+    overrides: ComputerResourceOverridesSchema.nullable(),
+  }),
+  z.object({
+    status: z.literal("save_failed"),
+    botId: Id,
+    computerId: Id,
+    reason: z.string().min(1),
+    lastSavedAt: z.string().nullable(),
+    canFallbackToLastSaved: z.boolean(),
+  }),
+  z.object({
+    status: z.literal("switched"),
+    botId: Id,
+    computerId: Id,
+    machineId: z.string().min(1).max(128).nullable(),
+    overrides: ComputerResourceOverridesSchema.nullable(),
+    homeRevision: z.string().nullable(),
+    computerStatus: ComputerStatusSchema,
+    usedLastSavedFallback: z.boolean().optional(),
+  }),
+]);
 export type SwitchBotComputerMachineResult = z.infer<typeof SwitchBotComputerMachineResultSchema>;

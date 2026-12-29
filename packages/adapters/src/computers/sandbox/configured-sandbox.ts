@@ -67,6 +67,8 @@ export {
   loadComputerOwnerSettings,
   loadComputerProviderSelection,
   loadDeploymentComputerMachines,
+  normalizeComputerOverrides,
+  overridesDigestOf,
   parseStoredComputerSettings,
 } from "./configured-sandbox-settings.js";
 
@@ -614,6 +616,7 @@ export class ConfiguredSandbox implements SandboxProvider {
       ...ref,
       ...(own ? { ownConnection: true } : {}),
       ...(targetMachineId ? { machineId: targetMachineId } : {}),
+      overridesDigest: resolved.overridesDigest,
     };
   }
 

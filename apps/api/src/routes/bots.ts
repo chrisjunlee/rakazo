@@ -83,7 +83,7 @@ import { enqueueBotIntroRun } from "../bots/bot-intro.js";
 import { validateBotModelUpdate } from "../bots/bot-model-update.js";
 import { loadBotForRemoval, memberComputersOnModeSwitch } from "../bots/bot-removal.js";
 import { anySharedAsTemplate } from "../bots/bot-template-shares.js";
-import { clearOrphanDedicatedVpn } from "../computer-vpn.js";
+import { clearOrphanDedicatedVpn } from "../computer-vpn.js"; import { switchBotComputerMachine } from "../computers/computer-machine-switch.js";
 import {
   botEmailAddress,
   botEmailAddresses,
@@ -612,6 +612,7 @@ export function botsRoutes(ctx: RouterContext) {
         }
         return bot;
       }),
+      switchComputerMachine: authed.bots.switchComputerMachine.handler(({ context, input }) => switchBotComputerMachine(deps, context.actor, input)),
       archive: authed.bots.archive.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
         await assertCanChangeBot(deps.prisma, context.actor, bot, { manageAccess: true });

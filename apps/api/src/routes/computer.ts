@@ -80,6 +80,7 @@ import {
   holdsExpectedComputerControl,
   keepComputerAwake,
   otherActiveRunOnComputer,
+  prepareComputerBootForTargetDrift,
   recordUnavailableSandbox,
   releaseComputerControl,
   renewComputerControl,
@@ -204,12 +205,8 @@ export function computerRoutes(ctx: RouterContext) {
     });
     const computerId = bot.computer.id;
     try {
-      await getLogger().withContext({ reason: "manual" }, () =>
-        provisionComputer(deps, computerId, {
-          ...ctx,
-          screenLeaseId: screenLeaseIdForRun(lease, manualRunId),
-        }),
-      );
+      await prepareComputerBootForTargetDrift(deps, actor, bot);
+      await getLogger().withContext({ reason: "manual" }, () => provisionComputer(deps, computerId, { ...ctx, screenLeaseId: screenLeaseIdForRun(lease, manualRunId) }));
       scheduleComputerSleep(deps.jobs, bot.computer.id);
     } catch (error) {
       // The bot was deleted or moved to another computer while this boot waited.

@@ -18,6 +18,9 @@ import {
   isSandboxGoneError,
   isSandboxPausedError,
   memberComputerFor,
+  normalizeComputerOverrides,
+  overridesDigestOf,
+  refreshComputerProvider,
   RemoteDiskAgentHomeStore,
   releaseComputerControlLease,
   releaseComputerExecutionLease,
@@ -32,7 +35,10 @@ import {
   toComputerRef,
 } from "@rakazo/adapters";
 import type { Actor, AwakeHours, ComputerStatus } from "@rakazo/contracts";
-import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
+import {
+  COMPUTER_CONTROL_ALREADY_HELD,
+  ComputerResourceOverridesSchema,
+} from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   ClientError,
@@ -50,6 +56,7 @@ import {
   PrivateChatComputerOffError,
   parseComputerMode,
   recordComputerRunEnd,
+  runAsSystem,
   runsOnComputer,
   spaceIsShared,
 } from "@rakazo/db";
@@ -713,6 +720,120 @@ export async function setComputerWake(
   }
   await deps.events.publishSpaceChange?.(actor.spaceId, "computerUpdates");
   return computerStatus(deps, actor, input.botId);
+}
+
+/**
+ * Detects `machineId` or resource override drift on a stopped/non-running computer before boot
+ * (for example after a `mode='next_start'` switch followed by stop). When drift is found, best-effort
+ * destroys the stale container, clears `providerRef`, updates `kind`/`machineId`, and refreshes
+ * `ConfiguredSandbox`'s target cache so `provisionComputer` recreates on the new host and restores
+ * `/home` via `restoreComputerWorkspace`.
+ */
+export async function prepareComputerBootForTargetDrift(
+  deps: Pick<RouterDeps, "prisma" | "env" | "sandbox">,
+  actor: Actor,
+  bot: {
+    id: string;
+    computerMachineId?: string | null;
+    computerOverrides?: unknown;
+    computer: {
+      id: string;
+      kind: string;
+      homeKey: string;
+      state: string;
+      providerRef: string | null;
+      machineId?: string | null;
+      appliedOverridesDigest?: string | null;
+    } | null;
+  },
+): Promise<boolean> {
+  const { computer } = bot;
+  if (!computer) return false;
+  if (computer.state === "running" || computer.state === "booting" || computer.state === "suspending") {
+    return false;
+  }
+
+  const parsedOverrides = bot.computerOverrides
+    ? ComputerResourceOverridesSchema.safeParse(bot.computerOverrides)
+    : null;
+  const targetOverrides = parsedOverrides?.success
+    ? normalizeComputerOverrides(parsedOverrides.data)
+    : null;
+  const targetDigest = overridesDigestOf(targetOverrides);
+  const appliedDigest = computer.appliedOverridesDigest ?? "none";
+  const hasAnyMachineOrOverrideState =
+    bot.computerMachineId != null ||
+    computer.machineId != null ||
+    targetDigest !== "none" ||
+    appliedDigest !== "none";
+  if (!hasAnyMachineOrOverrideState) return false;
+
+  const targetMachineId = bot.computerMachineId ?? null;
+  let resolvedMachineId: string;
+  let targetKind: string;
+  if (targetMachineId === null) {
+    const defaultRow = await runAsSystem("read default computer machine for boot drift", () =>
+      deps.prisma.deploymentComputerMachine.findFirst({
+        where: { isDefault: true },
+        select: { id: true, providerKind: true },
+      }),
+    );
+    if (defaultRow) {
+      resolvedMachineId = defaultRow.id;
+      targetKind = defaultRow.providerKind;
+    } else {
+      const primaryKind = deps.env.sandboxProvider?.trim() || deps.sandbox.describe().id;
+      resolvedMachineId = `env:${primaryKind}`;
+      targetKind = primaryKind;
+    }
+  } else if (targetMachineId.startsWith("env:")) {
+    resolvedMachineId = targetMachineId;
+    targetKind = targetMachineId.slice("env:".length);
+  } else {
+    const row = await runAsSystem("read assigned computer machine for boot drift", () =>
+      deps.prisma.deploymentComputerMachine.findUnique({
+        where: { id: targetMachineId },
+        select: { id: true, providerKind: true },
+      }),
+    );
+    if (!row) return false;
+    resolvedMachineId = row.id;
+    targetKind = row.providerKind;
+  }
+
+  const machineDrift = computer.machineId !== resolvedMachineId;
+  const kindDrift = computer.kind !== targetKind;
+  const overridesDrift = appliedDigest !== targetDigest;
+  if (!machineDrift && !kindDrift && !overridesDrift) return false;
+
+  const oldRef = computer.providerRef
+    ? toComputerRef({ ...computer, providerRef: computer.providerRef })
+    : null;
+  if (oldRef) {
+    const ctx = computerContext(actor, bot.id, "computer.boot_drift_cleanup");
+    await bestEffort(
+      "release screen before drift cleanup",
+      deps.sandbox.releaseScreen?.(oldRef, ctx),
+    );
+    await bestEffort("destroy stale container on boot drift", deps.sandbox.destroy(oldRef, ctx));
+  }
+
+  await deps.prisma.computer.update({
+    where: { id: computer.id },
+    data: {
+      providerRef: null,
+      kind: targetKind,
+      machineId: resolvedMachineId,
+      appliedOverridesDigest: null,
+      autoRecoveredAt: null,
+      restoreRetryAt: null,
+      diskUsedBytes: null,
+      diskFreeBytes: null,
+      diskDismissedPercent: null,
+    },
+  });
+  await refreshComputerProvider(deps.sandbox);
+  return true;
 }
 
 /** The first active run of another bot using this computer, when there is one. */

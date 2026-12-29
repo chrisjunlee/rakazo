@@ -356,11 +356,13 @@ export async function resolveMachineTarget(input: {
 }): Promise<{
   provider: SandboxProvider;
   machineId?: string;
+  overridesDigest: string;
   ownConnection: boolean;
   envPinned: boolean;
 }> {
   const botTarget = input.homeKey ? await input.loadBotTarget(input.homeKey) : null;
   const overrides = botTarget?.computerOverrides ?? null;
+  const overridesDigest = overridesDigestOf(overrides);
   if (botTarget?.computerMachineId) {
     const assignedId = botTarget.computerMachineId;
     if (assignedId.startsWith(ENV_MACHINE_PREFIX)) {
@@ -371,6 +373,7 @@ export async function resolveMachineTarget(input: {
       return {
         provider: await input.overrideProviderFor(envKind, overrides),
         machineId: assignedId,
+        overridesDigest,
         ownConnection: false,
         envPinned: false,
       };
@@ -387,6 +390,7 @@ export async function resolveMachineTarget(input: {
     return {
       provider: await input.machineProviderFor(machine, overrides),
       machineId: machine.id,
+      overridesDigest,
       ownConnection: false,
       envPinned: false,
     };
@@ -396,6 +400,7 @@ export async function resolveMachineTarget(input: {
     return {
       provider: await input.overrideProviderFor(overrideKind, overrides),
       machineId: `${ENV_MACHINE_PREFIX}${overrideKind}`,
+      overridesDigest,
       ownConnection: false,
       envPinned: true,
     };
@@ -404,6 +409,7 @@ export async function resolveMachineTarget(input: {
   if (own) {
     return {
       provider: await input.ownProviderFor(own, input.homeKey!, overrides),
+      overridesDigest,
       ownConnection: true,
       envPinned: false,
     };
@@ -420,6 +426,7 @@ export async function resolveMachineTarget(input: {
         return {
           provider: await input.machineProviderFor(defaultMachine, overrides),
           machineId: defaultMachine.id,
+          overridesDigest,
           ownConnection: false,
           envPinned: false,
         };
@@ -436,7 +443,7 @@ export async function resolveMachineTarget(input: {
       overrides && selection.settings
         ? await input.ownProviderFor(selection.settings, "deployment", overrides)
         : selected;
-    return { provider, ownConnection: false, envPinned: false };
+    return { provider, overridesDigest, ownConnection: false, envPinned: false };
   }
   const primaryKind = input.primary.describe().id;
   const provider = overrides
@@ -445,6 +452,7 @@ export async function resolveMachineTarget(input: {
   return {
     provider,
     ...(input.hasLoadMachines ? { machineId: `${ENV_MACHINE_PREFIX}${primaryKind}` } : {}),
+    overridesDigest,
     ownConnection: false,
     envPinned: false,
   };

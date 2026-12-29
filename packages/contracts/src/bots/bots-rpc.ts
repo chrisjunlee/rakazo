@@ -2,6 +2,10 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { BrowserEgressSettings } from "../computers/browser-egress.js";
 import { ComputerModeSchema } from "../computers/computer.js";
+import {
+  SwitchBotComputerMachineInputSchema,
+  SwitchBotComputerMachineResultSchema,
+} from "../computers/computer-machines.js";
 import { Id, MemoryScope } from "../ids.js";
 import {
   AgentImportCreateInput,
@@ -135,6 +139,9 @@ export const botsRpc = {
       )
       .output(BotSchema),
     setComputer: oc.input(z.object({ botId: Id, mode: ComputerModeSchema })).output(BotSchema),
+    switchComputerMachine: oc
+      .input(SwitchBotComputerMachineInputSchema)
+      .output(SwitchBotComputerMachineResultSchema),
     browserEgress: oc
       .input(botId)
       .output(z.object({ available: z.boolean(), setting: BrowserEgressSettings.nullable() })),

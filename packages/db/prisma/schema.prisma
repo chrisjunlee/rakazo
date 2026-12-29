@@ -2703,6 +2703,8 @@ model Computer {
   kind                    String
   /// Pool machine id that provisioned `providerRef` (e.g. CUID or "env:<provider>").
   machineId               String?                  @map("machine_id")
+  /// Digest of the per-bot resource overrides applied when `providerRef` was provisioned.
+  appliedOverridesDigest  String?                  @map("applied_overrides_digest")
   providerRef             String?
   state                   String                   @default("stopped")
   controlHolder           String                   @default("none")

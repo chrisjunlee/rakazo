@@ -201,16 +201,79 @@ describe("computer machine contracts", () => {
       overrides: null,
     });
     expect(switchInput.machineId).toBe("env:docker");
+    expect(switchInput.mode).toBe("switch_now");
+
+    const nextStartInput = SwitchBotComputerMachineInputSchema.parse({
+      botId: "bot-1",
+      machineId: "cm_m4",
+      overrides: { cpuLimit: "4" },
+      mode: "next_start",
+      enableDedicatedIfTeam: true,
+      allowLastSavedFallback: false,
+    });
+    expect(nextStartInput.mode).toBe("next_start");
+    expect(nextStartInput.enableDedicatedIfTeam).toBe(true);
+
+    const savedResult: SwitchBotComputerMachineResult = SwitchBotComputerMachineResultSchema.parse({
+      status: "saved",
+      botId: "bot-1",
+      machineId: "cm_m4",
+      overrides: null,
+      promotedToDedicated: true,
+    });
+    expect(savedResult.status).toBe("saved");
+
+    const pendingResult: SwitchBotComputerMachineResult =
+      SwitchBotComputerMachineResultSchema.parse({
+        status: "pending_restart",
+        botId: "bot-1",
+        computerId: "cmp-1",
+        machineId: "cm_m4",
+        overrides: { cpuLimit: "4" },
+      });
+    expect(pendingResult.status).toBe("pending_restart");
+
+    const failedResult: SwitchBotComputerMachineResult = SwitchBotComputerMachineResultSchema.parse(
+      {
+        status: "save_failed",
+        botId: "bot-1",
+        computerId: "cmp-1",
+        reason: "unavailable",
+        lastSavedAt: "2026-12-30T00:00:00.000Z",
+        canFallbackToLastSaved: true,
+      },
+    );
+    expect(failedResult.status).toBe("save_failed");
 
     const switchResult: SwitchBotComputerMachineResult = SwitchBotComputerMachineResultSchema.parse(
       {
+        status: "switched",
         botId: "bot-1",
         computerId: "cmp-1",
         machineId: "env:docker",
         overrides: null,
         homeRevision: "rev-2",
+        computerStatus: {
+          botId: "bot-1",
+          kind: "docker",
+          mode: "dedicated",
+          state: "running",
+          controlHolder: "none",
+          controlBotId: null,
+          screenAvailable: true,
+          screenWidth: 1280,
+          screenHeight: 720,
+          canUpdate: false,
+          terminalAvailable: true,
+          takeoverRequested: false,
+          busyBotName: null,
+          homeRevision: "rev-2",
+        },
       },
     );
-    expect(switchResult.homeRevision).toBe("rev-2");
+    expect(switchResult.status).toBe("switched");
+    if (switchResult.status === "switched") {
+      expect(switchResult.homeRevision).toBe("rev-2");
+    }
   });
 });
