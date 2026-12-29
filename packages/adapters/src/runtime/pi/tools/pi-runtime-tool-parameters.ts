@@ -1,6 +1,7 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
+  BrowserProfileModeSchema,
   ComputerModeSchema,
   MemoryScopeSchema,
   ReplyModeSchema,
@@ -95,10 +96,7 @@ function builtinParameters(tool: ConnectorTool) {
     });
   }
   if (tool.name === "run_subagent") {
-    const props = (tool.inputSchema.properties ?? {}) as Record<
-      string,
-      { description?: string }
-    >;
+    const props = (tool.inputSchema.properties ?? {}) as Record<string, { description?: string }>;
     const desc = (key: string) =>
       typeof props[key]?.description === "string" ? { description: props[key].description } : {};
     return Type.Object({
@@ -146,6 +144,12 @@ function builtinParameters(tool: ConnectorTool) {
       teamChatAmbientEnabled: Type.Optional(Type.Boolean()),
       teamChatRules: Type.Optional(Type.String()),
       memoryScope: Type.Optional(stringEnum(MemoryScopeSchema.options, {})),
+      browserProfile: Type.Optional(
+        stringEnum(BrowserProfileModeSchema.options, {
+          description:
+            'Browser profile on a Team Computer: "shared" (default, shares logins/cookies across bots) or "isolated" (dedicated Chrome instance). Private computers always use an isolated profile.',
+        }),
+      ),
       disableTools: Type.Optional(Type.Array(Type.String())),
       computer: Type.Optional(stringEnum(ComputerModeSchema.options, {})),
       bot_id: Type.Optional(Type.String()),
@@ -439,6 +443,7 @@ const FLEET_STRING_ARGS = [
   "replyMode",
   "teamChatRules",
   "memoryScope",
+  "browserProfile",
   "computer",
 ] as const;
 const FLEET_LIST_ARGS = [

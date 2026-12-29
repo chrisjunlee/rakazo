@@ -456,31 +456,22 @@ export async function computerScreenContext(
   computerId: string,
   botId: string,
   operationId: string,
+  screen?: { computerScope?: string | null; browserProfileMode?: string | null },
 ): Promise<AdapterContext> {
   const context = computerContext(actor, botId, operationId);
-  const [lease, botRow, computerRow] = await Promise.all([
-    prisma.computerExecutionLease.findUnique({
-      where: { computerId_botId: { computerId, botId } },
-      select: { runId: true, fence: true, expiresAt: true },
-    }),
-    prisma.bot.findUnique({
-      where: { id: botId },
-      select: { browserProfileMode: true },
-    }),
-    prisma.computer.findUnique({
-      where: { id: computerId },
-      select: { scope: true },
-    }),
-  ]);
-  const screenId = computerRow
+  const lease = await prisma.computerExecutionLease.findUnique({
+    where: { computerId_botId: { computerId, botId } },
+    select: { runId: true, fence: true, expiresAt: true },
+  });
+  const screenId = screen?.computerScope
     ? resolveBotScreenId({
-        computerMode: parseComputerMode(computerRow.scope),
+        computerMode: parseComputerMode(screen.computerScope),
         spaceId: actor.spaceId,
         botId,
-        browserProfileMode: botRow?.browserProfileMode,
+        browserProfileMode: screen.browserProfileMode,
       })
-    : botId;
-  const withScreen = { ...context, screenId };
+    : undefined;
+  const withScreen = screenId ? { ...context, screenId } : context;
   if (!lease || lease.expiresAt.getTime() <= Date.now()) return withScreen;
   return { ...withScreen, screenLeaseId: screenLeaseIdForRun(lease, lease.runId) };
 }

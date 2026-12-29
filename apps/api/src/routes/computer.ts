@@ -811,6 +811,11 @@ export function computerRoutes(ctx: RouterContext) {
               computer.id,
               bot.id,
               "terminal",
+              {
+                computerScope: computer.scope,
+                browserProfileMode: (bot as { browserProfileMode?: string | null })
+                  .browserProfileMode,
+              },
             ),
           )
           .catch(async (error: unknown) => {
@@ -865,7 +870,11 @@ export function computerRoutes(ctx: RouterContext) {
               interactive,
               controlToken: interactive ? (computer.controlLeaseId ?? undefined) : undefined,
             },
-            await computerScreenContext(deps.prisma, context.actor, computer.id, bot.id, "screen"),
+            await computerScreenContext(deps.prisma, context.actor, computer.id, bot.id, "screen", {
+              computerScope: computer.scope,
+              browserProfileMode: (bot as { browserProfileMode?: string | null })
+                .browserProfileMode,
+            }),
           )
           .catch(async (error: unknown) => {
             if (error instanceof ComputerScreenUnavailableError) {
@@ -930,7 +939,11 @@ export function computerRoutes(ctx: RouterContext) {
         const observation = await deps.sandbox
           .observe(
             await wakeableComputerRef(deps.prisma, computer),
-            await computerScreenContext(deps.prisma, context.actor, computer.id, bot.id, "screen"),
+            await computerScreenContext(deps.prisma, context.actor, computer.id, bot.id, "screen", {
+              computerScope: computer.scope,
+              browserProfileMode: (bot as { browserProfileMode?: string | null })
+                .browserProfileMode,
+            }),
           )
           .catch(async (error: unknown) => {
             if (isSandboxGoneError(error) || isSandboxPausedError(error))
