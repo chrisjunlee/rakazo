@@ -137,6 +137,9 @@ export function connectionContext(
     spaceId: actor.spaceId,
     userId: actor.userId,
     ...(actor.organizationId ? { organizationId: actor.organizationId } : {}),
+    ...(actor.connectionSpaceId !== undefined
+      ? { connectionSpaceId: actor.connectionSpaceId }
+      : {}),
     signal: signal ?? new AbortController().signal,
   };
 }
@@ -144,8 +147,16 @@ export function connectionContext(
 export function connectionFlowOwner(
   { spaceId, userId }: Actor,
   organizationId?: string,
+  connectionSpaceId?: string | null,
 ): ConnectionOwner {
-  return { spaceId, userId, ...(organizationId ? { organizationId } : {}) };
+  return {
+    spaceId,
+    userId,
+    ...(organizationId ? { organizationId } : {}),
+    ...(!organizationId && connectionSpaceId !== undefined && connectionSpaceId !== spaceId
+      ? { connectionSpaceId }
+      : {}),
+  };
 }
 
 /**
@@ -222,13 +233,23 @@ type ReconnectingConnection = {
 export async function beginConnection(
   deps: RouterDeps,
   context: { actor: Actor; signal?: AbortSignal },
-  request: { connectorId?: string; provider: string; displayName: string },
+  request: {
+    connectorId?: string;
+    provider: string;
+    displayName: string;
+    scope?: "account" | "space";
+  },
   organizationId?: string,
   reconnecting?: ReconnectingConnection,
 ) {
   // Every connect and reconnect, a member's own or an organization's, starts here.
   await assertToolAllowed(deps.prisma, context.actor, [spaceToolKey("app", request.provider)]);
-  const owner = connectionFlowOwner(context.actor, organizationId);
+  const connectionSpaceId = organizationId
+    ? undefined
+    : request.scope === "space"
+      ? context.actor.spaceId
+      : null;
+  const owner = connectionFlowOwner(context.actor, organizationId, connectionSpaceId);
   const owned = connectionOwnerWhere(owner);
   const input = {
     ...request,
@@ -565,7 +586,11 @@ export async function revokeConnection(
 ) {
   const snapshot = await findManagedConnection(deps.prisma, context.actor, input.connectionId);
   const organizationId = snapshot?.organizationId ?? undefined;
-  const owner = connectionFlowOwner(context.actor, organizationId);
+  const owner = connectionFlowOwner(
+    context.actor,
+    organizationId,
+    snapshot ? snapshot.spaceId : undefined,
+  );
   const owned = connectionOwnerWhere(owner);
   // Prepared before the transaction, so the provider call inside it reads nothing from the pool.
   const active = snapshot && ["connected", "pending", "error"].includes(snapshot.status);
@@ -603,15 +628,19 @@ export async function revokeConnection(
           FOR UPDATE`;
       } else {
         await lockProviderConnectionScope(tx, owner, row.connectorId, row.provider);
-        await tx.$queryRaw`
-        SELECT id
-        FROM connections
-        WHERE "spaceId" = ${context.actor.spaceId}
-          AND "userId" = ${context.actor.userId}
-          AND "connectorId" = ${row.connectorId}
-          AND provider = ${row.provider}
-          AND status IN ('connected', 'pending', 'error')
-        FOR UPDATE`;
+        await (row.spaceId === null
+          ? tx.$queryRaw`
+            SELECT id FROM connections
+            WHERE "spaceId" IS NULL AND "userId" = ${context.actor.userId}
+              AND "connectorId" = ${row.connectorId} AND provider = ${row.provider}
+              AND status IN ('connected', 'pending', 'error')
+            FOR UPDATE`
+          : tx.$queryRaw`
+            SELECT id FROM connections
+            WHERE "spaceId" = ${row.spaceId} AND "userId" = ${context.actor.userId}
+              AND "connectorId" = ${row.connectorId} AND provider = ${row.provider}
+              AND status IN ('connected', 'pending', 'error')
+            FOR UPDATE`);
       }
 
       const updated = await tx.connection.updateMany({

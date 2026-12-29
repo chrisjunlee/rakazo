@@ -45,6 +45,7 @@ export function connectedContext(
     displayName: string;
     providerRef: string | null;
     organizationId?: string | null;
+    spaceId?: string | null;
   }>,
 ): Pick<AdapterContext, "connectedConnections"> {
   return {
@@ -57,6 +58,7 @@ export function connectedContext(
         displayName: row.displayName,
         providerRef: row.providerRef ?? undefined,
         ...(row.organizationId ? { organizationId: row.organizationId } : {}),
+        ...(!row.organizationId && row.spaceId !== undefined ? { spaceId: row.spaceId } : {}),
       })),
   };
 }
@@ -75,6 +77,7 @@ export async function connectedContextFor(
       id: true,
       connectorId: true,
       organizationId: true,
+      spaceId: true,
       provider: true,
       providerRef: true,
       displayName: true,
@@ -149,7 +152,7 @@ export async function persistLivePluginConnections(
       where: {
         id: { in: sync.connectIds },
         userId: owner.userId,
-        spaceId: owner.spaceId,
+        OR: [{ spaceId: null }, { spaceId: owner.spaceId }],
         // A row revoked since the run read it stays revoked.
         status: { in: ["pending", "error"] },
       },
@@ -164,7 +167,7 @@ export async function persistLivePluginConnections(
       where: {
         id: { in: sync.revokeIds },
         userId: owner.userId,
-        spaceId: owner.spaceId,
+        OR: [{ spaceId: null }, { spaceId: owner.spaceId }],
         status: { in: ["pending", "error"] },
       },
       data: { status: "revoked" },

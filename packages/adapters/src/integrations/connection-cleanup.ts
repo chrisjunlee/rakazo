@@ -26,14 +26,21 @@ import { sanitizeIntegrationError } from "../providers/integration/composio/comp
 import type { ConnectorRegistry } from "./connector-registry.js";
 import { prepareManagedConnectorForTransaction } from "./integration-provider-settings.js";
 
-export type ConnectionOwner = { spaceId: string; userId: string; organizationId?: string };
+export type ConnectionOwner = {
+  spaceId: string;
+  userId: string;
+  organizationId?: string;
+  connectionSpaceId?: string | null;
+};
 type ConnectionScope = ConnectionOwner & { connectorId: string; provider: string };
 type ConnectionCleanup = BackgroundJobPayloads["connection.cleanup"] & { organizationId?: string };
 
 export function connectionOwnerWhere(owner: ConnectionOwner) {
-  return owner.organizationId
-    ? { organizationId: owner.organizationId, userId: null, spaceId: null }
-    : { userId: owner.userId, spaceId: owner.spaceId };
+  if (owner.organizationId) {
+    return { organizationId: owner.organizationId, userId: null, spaceId: null };
+  }
+  const spaceId = owner.connectionSpaceId === undefined ? owner.spaceId : owner.connectionSpaceId;
+  return { userId: owner.userId, spaceId };
 }
 
 export function connectionProviderWhere(owner: ConnectionOwner, provider: string) {
@@ -100,7 +107,10 @@ export function providerScopeKey(
   // Avoid NUL separators in the lock key; text params may truncate at a zero byte and break begin.
   if (owner.organizationId)
     return `organization:${owner.organizationId}|provider:${provider.toLowerCase()}`;
-  return `space:${owner.spaceId}|user:${owner.userId}|connector:${connectorId}|provider:${provider}`;
+  const spaceId = owner.connectionSpaceId === undefined ? owner.spaceId : owner.connectionSpaceId;
+  if (spaceId === null)
+    return `account:${owner.userId}|connector:${connectorId}|provider:${provider}`;
+  return `space:${spaceId}|user:${owner.userId}|connector:${connectorId}|provider:${provider}`;
 }
 
 export async function lockProviderConnectionScope(
@@ -174,8 +184,13 @@ export function leftoverAuthorization(
 ): ConnectionCleanup | undefined {
   const ref = state?.trim();
   if (!ref) return undefined;
-  const { spaceId, userId, organizationId, connectorId, provider } = scope;
-  const owner = { spaceId, userId, ...(organizationId ? { organizationId } : {}) };
+  const { spaceId, userId, organizationId, connectionSpaceId, connectorId, provider } = scope;
+  const owner = {
+    spaceId,
+    userId,
+    ...(organizationId ? { organizationId } : {}),
+    ...(connectionSpaceId !== undefined ? { connectionSpaceId } : {}),
+  };
   // A request or account id is removed by id; an app slug names no single account.
   if (ref !== provider) return { ...owner, connectorId, provider, ref };
   return connector.revokeUnreferencedAccounts ? { ...owner, connectorId, provider } : undefined;
@@ -229,7 +244,7 @@ async function dropAuthorization(
         target.provider,
         target.ref,
         [],
-        target.spaceId,
+        target.connectionSpaceId !== undefined ? target.connectionSpaceId : target.spaceId,
         ...(target.organizationId ? [target.organizationId] : []),
       )
     : target.ref;
@@ -369,6 +384,9 @@ function cleanupContext(owner: ConnectionOwner, operationId: string): AdapterCon
     spaceId: owner.spaceId,
     userId: owner.userId,
     ...(owner.organizationId ? { organizationId: owner.organizationId } : {}),
+    ...(owner.connectionSpaceId !== undefined
+      ? { connectionSpaceId: owner.connectionSpaceId }
+      : {}),
     signal: AbortSignal.timeout(CONNECTION_CLEANUP_ATTEMPT_MS),
   };
 }

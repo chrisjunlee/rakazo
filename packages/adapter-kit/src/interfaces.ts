@@ -371,7 +371,7 @@ export interface ManagedConnectorProvider
     slug: string,
     currentRef: string | null | undefined,
     excludeIds?: string[],
-    spaceId?: string,
+    spaceId?: string | null,
     organizationId?: string,
   ): Promise<string | undefined>;
   /** Maximum lifetime of hosted links issued before expiration was stored locally. */

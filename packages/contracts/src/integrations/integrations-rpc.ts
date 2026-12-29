@@ -104,6 +104,7 @@ const ConnectionBeginInput = z.object({
   connectorId: z.string().optional(),
   provider: z.string(),
   displayName: ConnectionLabelSchema,
+  scope: z.enum(["account", "space"]).optional(),
 });
 const ConnectionBeginOutput = z.object({
   connectionId: Id,

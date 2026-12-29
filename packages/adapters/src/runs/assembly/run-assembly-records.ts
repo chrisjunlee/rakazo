@@ -307,6 +307,7 @@ export async function loadRunRecords(
         select: {
           id: true,
           organizationId: true,
+          spaceId: true,
           connectorId: true,
           provider: true,
           providerRef: true,

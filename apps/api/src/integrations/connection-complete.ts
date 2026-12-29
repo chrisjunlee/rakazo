@@ -53,7 +53,7 @@ export async function completeConnection(
   const existing = await findManagedConnection(deps.prisma, context.actor, input.connectionId);
   if (!existing) throw new IsolationError();
   const organizationId = existing.organizationId ?? undefined;
-  const owner = connectionFlowOwner(context.actor, organizationId);
+  const owner = connectionFlowOwner(context.actor, organizationId, existing.spaceId);
   const owned = connectionOwnerWhere(owner);
   const connector = deps.connectors.managed(existing.connectorId);
   if (!connector) {
@@ -196,7 +196,7 @@ export async function completeConnection(
             existing.provider,
             ref,
             excludeIds,
-            context.actor.spaceId,
+            existing.spaceId,
             ...(organizationId ? [organizationId] : []),
           );
         let resolvedAccountId: string | undefined;

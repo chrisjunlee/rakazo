@@ -1,7 +1,12 @@
+import { createHmac } from "node:crypto";
 import type { ConnectedConnector, ConnectorTool } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
 import { catalogEntries, resolveCatalogCall } from "../tools/lazy-tool-catalog.js";
-import { resolveAccountToolCall, scopeConnectorTools } from "./connector-accounts.js";
+import {
+  connectorActorId,
+  resolveAccountToolCall,
+  scopeConnectorTools,
+} from "./connector-accounts.js";
 
 const first: ConnectedConnector = {
   id: "connection-work",
@@ -83,5 +88,52 @@ describe("account-scoped connector tools", () => {
     );
     expect(new Set(tools.map(({ name }) => name)).size).toBe(3);
     expect(tools[1]?.name).toContain(`${tool.name}${"x".repeat(60)}`);
+  });
+});
+
+describe("connectorActorId", () => {
+  const secret = "test-identity-secret";
+  const expected = (input: string) =>
+    `rkz_${createHmac("sha256", secret).update(input).digest("hex")}`;
+
+  it("uses account:<userId> for account-scoped personal connections across Spaces", () => {
+    const fromSpaceA = connectorActorId(secret, {
+      spaceId: "space-a",
+      connectionSpaceId: null,
+      userId: "user-1",
+    });
+    const fromSpaceB = connectorActorId(secret, {
+      spaceId: "space-b",
+      connectionSpaceId: null,
+      userId: "user-1",
+    });
+    const withoutSpace = connectorActorId(secret, { spaceId: null, userId: "user-1" });
+    expect(fromSpaceA).toBe(expected("account:user-1"));
+    expect(fromSpaceB).toBe(fromSpaceA);
+    expect(withoutSpace).toBe(fromSpaceA);
+  });
+
+  it("falls back to <spaceId>:<userId> for legacy Space-scoped personal rows", () => {
+    expect(connectorActorId(secret, { spaceId: "space-1", userId: "user-1" })).toBe(
+      expected("space-1:user-1"),
+    );
+    expect(
+      connectorActorId(secret, {
+        spaceId: "space-2",
+        connectionSpaceId: "space-1",
+        userId: "user-1",
+      }),
+    ).toBe(expected("space-1:user-1"));
+  });
+
+  it("uses organization:<organizationId> for organization connections", () => {
+    expect(
+      connectorActorId(secret, {
+        organizationId: "org-1",
+        spaceId: "space-1",
+        connectionSpaceId: null,
+        userId: "user-1",
+      }),
+    ).toBe(expected("organization:org-1"));
   });
 });

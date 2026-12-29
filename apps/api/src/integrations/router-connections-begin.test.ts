@@ -230,6 +230,7 @@ describe("connections.begin", () => {
   const LEFTOVER_REQUEST = {
     spaceId: "workspace-1",
     userId: "user-1",
+    connectionSpaceId: null,
     connectorId: "composio",
     provider: "gmail",
     ref: "request-1",
@@ -1068,5 +1069,64 @@ describe("connection tool listing", () => {
     expect(sink.events).toContainEqual(
       expect.objectContaining({ level: "warn", message: "connections.tools cancelled" }),
     );
+  });
+
+  it("defaults new personal connections to account-scoped (spaceId: null) and preserves explicit space opt-in", async () => {
+    const create = vi.fn().mockResolvedValue({ id: "conn-new", status: "pending" });
+    const begin = vi
+      .fn()
+      .mockResolvedValue({ state: "req-1", authorizationUrl: "https://provider.test/auth" });
+    const prisma = {
+      spacePolicy: { findUnique: async () => null },
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn({
+          $executeRaw: vi.fn().mockResolvedValue(undefined),
+          $queryRaw: vi.fn().mockResolvedValue([]),
+          spacePolicy: { findUnique: async () => null },
+          connection: {
+            findMany: vi.fn().mockResolvedValue([]),
+            create,
+            updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          },
+        }),
+      ),
+    } as unknown as PrismaClient;
+    const deps = {
+      prisma,
+      connectors: { managed: () => ({ begin }) },
+      env: { webOrigin: "http://127.0.0.1:5173" },
+    } as unknown as RouterDeps;
+    const context = { actor: { spaceId: "workspace-1", userId: "user-1" } as Actor };
+
+    await beginConnection(deps, context, {
+      connectorId: "pipedream",
+      provider: "google_drive",
+      displayName: "Google Drive",
+    });
+    expect(create).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        data: expect.objectContaining({ userId: "user-1", spaceId: null }),
+      }),
+    );
+    expect(begin).toHaveBeenNthCalledWith(
+      1,
+      expect.anything(),
+      expect.objectContaining({ userId: "user-1", connectionSpaceId: null }),
+    );
+
+    await beginConnection(deps, context, {
+      connectorId: "pipedream",
+      provider: "google_drive",
+      displayName: "Google Drive",
+      scope: "space",
+    });
+    expect(create).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        data: expect.objectContaining({ userId: "user-1", spaceId: "workspace-1" }),
+      }),
+    );
+    expect(begin.mock.calls[1]?.[1]).not.toHaveProperty("connectionSpaceId");
   });
 });

@@ -211,16 +211,17 @@ export class DigitalOceanConnector implements ManagedConnectorProvider {
     slug: string,
     currentRef: string | null | undefined,
     excludeIds: string[] = [],
-    spaceId?: string,
+    spaceId?: string | null,
     organizationId?: string,
   ): Promise<string | undefined> {
     const excluded = new Set(excludeIds.filter(Boolean));
     const current = currentRef?.trim() || undefined;
     if (current && current !== slug) return excluded.has(current) ? undefined : current;
-    if (!spaceId) return undefined;
+    if (spaceId === undefined) return undefined;
     const context = {
       userId,
-      spaceId,
+      spaceId: spaceId ?? "",
+      connectionSpaceId: spaceId,
       organizationId,
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     } as AdapterContext;
@@ -320,7 +321,11 @@ export class DigitalOceanConnector implements ManagedConnectorProvider {
     }
     try {
       const result = await this.invoke(
-        { ...context, organizationId: account.organizationId },
+        {
+          ...context,
+          organizationId: account.organizationId,
+          ...(account.spaceId !== undefined ? { connectionSpaceId: account.spaceId } : {}),
+        },
         call.route?.toolName ?? call.tool,
         call.args,
       );

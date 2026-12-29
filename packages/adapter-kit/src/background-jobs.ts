@@ -130,6 +130,7 @@ export interface BackgroundJobPayloads {
     connectorId: string;
     provider: string;
     ref?: string;
+    connectionSpaceId?: string | null;
   };
   "connection.hosted-sign-in-cleanup": {
     organizationId: string;
@@ -395,6 +396,7 @@ const payloadSchemas = {
     connectorId: z.string().min(1),
     provider: z.string().min(1),
     ref: z.string().min(1).optional(),
+    connectionSpaceId: z.string().min(1).nullable().optional(),
   }),
   "connection.hosted-sign-in-cleanup": z.object({
     organizationId: z.string().min(1),
@@ -816,7 +818,11 @@ type ConnectionCleanupPayload = BackgroundJobPayloads["connection.cleanup"] & {
 export function connectionCleanupJobKey(payload: ConnectionCleanupPayload): string {
   if (payload.organizationId)
     return `connection.organization-cleanup:${JSON.stringify([payload.organizationId, payload.connectorId, payload.provider, payload.ref ?? null])}`;
-  return `connection.cleanup:${JSON.stringify([payload.spaceId, payload.userId, payload.connectorId, payload.provider, payload.ref ?? null])}`;
+  const scopeSpace =
+    payload.connectionSpaceId === undefined
+      ? payload.spaceId
+      : (payload.connectionSpaceId ?? "account");
+  return `connection.cleanup:${JSON.stringify([scopeSpace, payload.userId, payload.connectorId, payload.provider, payload.ref ?? null])}`;
 }
 
 /**

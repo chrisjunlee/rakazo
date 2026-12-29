@@ -2,6 +2,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { mergeConnectedPlugins } from "../providers/integration/composio/composio-connector.js";
 import {
+  connectedContextFor,
   persistLivePluginConnections,
   selectRunConnections,
   withAllowedConnections,
@@ -173,4 +174,65 @@ it("drops apps the Space stopped allowing from a call's connections", async () =
   });
   policy.restrictTools = false;
   await expect(withAllowedConnections(prisma, context)).resolves.toBe(context);
+});
+
+it("loads account-scoped (spaceId: null) and legacy Space-scoped connections in connectedContextFor", async () => {
+  const findMany = vi.fn().mockResolvedValue([
+    {
+      id: "conn-account",
+      connectorId: "pipedream",
+      organizationId: null,
+      spaceId: null,
+      provider: "google_drive",
+      providerRef: "apn_account",
+      displayName: "Google Drive",
+      status: "connected",
+    },
+    {
+      id: "conn-legacy",
+      connectorId: "pipedream",
+      organizationId: null,
+      spaceId: "space-1",
+      provider: "google_calendar",
+      providerRef: "apn_legacy",
+      displayName: "Google Calendar",
+      status: "connected",
+    },
+  ]);
+  const prisma = {
+    space: { findFirst: vi.fn().mockResolvedValue(null) },
+    spacePolicy: { findUnique: vi.fn().mockResolvedValue(null) },
+    connection: { findMany },
+  } as unknown as PrismaClient;
+
+  const result = await connectedContextFor(prisma, { spaceId: "space-1", userId: "user-1" });
+
+  expect(findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: {
+        OR: [
+          { spaceId: null, userId: "user-1" },
+          { spaceId: "space-1", userId: "user-1" },
+        ],
+      },
+    }),
+  );
+  expect(result.connectedConnections).toEqual([
+    {
+      id: "conn-account",
+      connectorId: "pipedream",
+      externalId: "google_drive",
+      displayName: "Google Drive",
+      providerRef: "apn_account",
+      spaceId: null,
+    },
+    {
+      id: "conn-legacy",
+      connectorId: "pipedream",
+      externalId: "google_calendar",
+      displayName: "Google Calendar",
+      providerRef: "apn_legacy",
+      spaceId: "space-1",
+    },
+  ]);
 });

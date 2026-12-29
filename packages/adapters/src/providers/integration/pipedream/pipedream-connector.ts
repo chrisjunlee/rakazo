@@ -216,7 +216,13 @@ export class PipedreamConnector implements ManagedConnectorProvider {
               const tools = await listRemoteMcpTools({
                 endpoint: MCP_ENDPOINT,
                 headers: this.mcpHeaders(
-                  { ...context, organizationId: account.organizationId },
+                  {
+                    ...context,
+                    organizationId: account.organizationId,
+                    ...(account.spaceId !== undefined
+                      ? { connectionSpaceId: account.spaceId }
+                      : {}),
+                  },
                   app,
                   account.id,
                   token,
@@ -343,7 +349,11 @@ export class PipedreamConnector implements ManagedConnectorProvider {
         {
           endpoint: MCP_ENDPOINT,
           headers: this.mcpHeaders(
-            { ...context, organizationId: account.organizationId },
+            {
+              ...context,
+              organizationId: account.organizationId,
+              ...(account.spaceId !== undefined ? { connectionSpaceId: account.spaceId } : {}),
+            },
             app,
             account.id,
             token,
@@ -419,12 +429,12 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     slug: string,
     currentRef: string | null | undefined,
     excludeIds: string[] = [],
-    spaceId?: string,
+    spaceId?: string | null,
     organizationId?: string,
   ): Promise<string | undefined> {
     const excluded = new Set(excludeIds.filter(Boolean));
     const current = currentRef?.trim() || undefined;
-    if (!spaceId) {
+    if (spaceId === undefined) {
       return current && current !== slug && !excluded.has(current) ? current : undefined;
     }
     // Concrete account ids are already authoritative; do not reassign them.
@@ -433,7 +443,8 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     }
     const context = {
       userId,
-      spaceId,
+      spaceId: spaceId ?? "",
+      connectionSpaceId: spaceId,
       organizationId,
       signal: AbortSignal.timeout(30_000),
     } as AdapterContext;

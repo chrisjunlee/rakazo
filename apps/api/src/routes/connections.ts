@@ -59,11 +59,14 @@ async function reconcileConnections(
   const connectedProviderKeys = new Set(
     connectedProviders.map((provider) => provider.trim().toLowerCase()),
   );
+  const personalScope = {
+    OR: [{ spaceId: null }, { spaceId: owner.spaceId }],
+    userId: owner.userId,
+  };
   const rows = (
     await prisma.connection.findMany({
       where: {
-        spaceId: owner.spaceId,
-        userId: owner.userId,
+        ...personalScope,
         connectorId,
         status: { in: ["pending", "connected"] },
       },
@@ -107,7 +110,7 @@ async function reconcileConnections(
         throw error;
       }
       const updated = await tx.connection.updateMany({
-        where: { id, spaceId: owner.spaceId, userId: owner.userId, status: "pending" },
+        where: { id, ...personalScope, status: "pending" },
         data: { status: "connected" },
       });
       if (updated.count > 0) {
@@ -121,8 +124,7 @@ async function reconcileConnections(
             const updated = await tx.connection.updateMany({
               where: {
                 id: { in: sync.revokeIds },
-                spaceId: owner.spaceId,
-                userId: owner.userId,
+                ...personalScope,
                 status: "pending",
               },
               data: { status: "revoked" },
@@ -137,8 +139,7 @@ async function reconcileConnections(
           async (tx: Prisma.TransactionClient) => {
             const updated = await tx.connection.updateMany({
               where: {
-                spaceId: owner.spaceId,
-                userId: owner.userId,
+                ...personalScope,
                 connectorId,
                 status: "connected",
                 providerRef: { in: reconnectRefs },

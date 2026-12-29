@@ -29,6 +29,8 @@ export interface AdapterContext {
   readComputerFile?: (path: string) => Promise<ComputerFile>;
   /** Organization identity for a managed connector authorization. */
   organizationId?: string;
+  /** Owning Space of a personal connection (`null` when account/box-scoped). */
+  connectionSpaceId?: string | null;
   /** Connected external accounts available to this run, including their owning connector. */
   connectedConnections?: ConnectedConnector[];
 }
@@ -48,6 +50,8 @@ export interface ConnectedConnector {
   displayName: string;
   providerRef?: string;
   organizationId?: string;
+  /** `null` for account/box-scoped personal connections; Space id for legacy Space-scoped rows. */
+  spaceId?: string | null;
 }
 
 export interface AdapterDescriptor<TCapabilities> {

@@ -66,10 +66,22 @@ export function approvedAccounts(
   context: Pick<AdapterContext, "connectedConnections">,
   connectorId: string,
   app: string,
-): Array<{ id: string; label: string; connectionId: string; organizationId?: string }> {
+): Array<{
+  id: string;
+  label: string;
+  connectionId: string;
+  organizationId?: string;
+  spaceId?: string | null;
+}> {
   const approved = new Map<
     string,
-    { id: string; label: string; connectionId: string; organizationId?: string }
+    {
+      id: string;
+      label: string;
+      connectionId: string;
+      organizationId?: string;
+      spaceId?: string | null;
+    }
   >();
   for (const connection of context.connectedConnections ?? []) {
     if (connection.connectorId !== connectorId || connection.externalId !== app) continue;
@@ -80,6 +92,7 @@ export function approvedAccounts(
         label: connection.displayName,
         connectionId: connection.id,
         organizationId: connection.organizationId,
+        spaceId: connection.spaceId,
       });
     }
   }
@@ -89,13 +102,19 @@ export function approvedAccounts(
 /** A provider keys a person's connections by this stateless id; changing it orphans them. */
 export function connectorActorId(
   identitySecret: string,
-  context: Pick<AdapterContext, "organizationId" | "spaceId" | "userId">,
+  context: Pick<AdapterContext, "organizationId" | "connectionSpaceId" | "userId"> & {
+    spaceId?: string | null;
+  },
 ): string {
+  const effectiveSpaceId =
+    context.connectionSpaceId !== undefined ? context.connectionSpaceId : context.spaceId;
   return `rkz_${createHmac("sha256", identitySecret)
     .update(
       context.organizationId
         ? `organization:${context.organizationId}`
-        : `${context.spaceId}:${context.userId}`,
+        : effectiveSpaceId
+          ? `${effectiveSpaceId}:${context.userId}`
+          : `account:${context.userId}`,
     )
     .digest("hex")}`;
 }

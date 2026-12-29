@@ -54,7 +54,13 @@ export function organizationModelConnectionIn(scope: Scope, selectedId?: string)
 
 /** The managed app connections available to a member in this Space. */
 export function connectionIn(scope: Scope) {
-  return { OR: [{ spaceId: scope.spaceId, userId: scope.userId }, organizationItemIn(scope)] };
+  return {
+    OR: [
+      { spaceId: null, userId: scope.userId },
+      { spaceId: scope.spaceId, userId: scope.userId },
+      organizationItemIn(scope),
+    ],
+  };
 }
 
 // The plugin policy also applies to guests, even though they cannot use shared items.
@@ -97,6 +103,7 @@ export async function connectionListIn(db: Pick<PrismaClient, "space">, scope: S
   const organizationId = await sharingOrganizationId(db, scope);
   return {
     OR: [
+      { spaceId: null, userId: scope.userId },
       { spaceId: scope.spaceId, userId: scope.userId },
       ...(organizationId ? [{ organizationId }] : []),
     ],
