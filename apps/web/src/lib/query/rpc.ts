@@ -165,7 +165,8 @@ export function leaveUnavailableSpace(
   return leavingSpace;
 }
 
-export type RpcClient = ContractRouterClient<AppContract, RpcClientContext>;
+type SpaceRpcContract = ContractRouterClient<AppContract, RpcClientContext>;
+export interface RpcClient extends SpaceRpcContract {}
 
 const displayLink = {
   call: async (...args: Parameters<typeof link.call>) => {
@@ -186,7 +187,7 @@ const displayLink = {
 export const rpc: RpcClient = createORPCClient(displayLink);
 
 /** Keep late async follow-up requests in the shell's original auth boundary. */
-export function createSpaceRpc(spaceId: string | null, expectedUserId?: string): typeof rpc {
+export function createSpaceRpc(spaceId: string | null, expectedUserId?: string): RpcClient {
   return createORPCClient({
     call: (path, input, options) =>
       displayLink.call(path, input, {
