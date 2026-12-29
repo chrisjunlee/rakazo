@@ -1,6 +1,7 @@
 import { ComputerProviderDescriptorSchema } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  assertComputerProviderUrl,
   computerProviderDescriptor,
   computerProviderDescriptors,
   computerProviderRegistry,
@@ -99,4 +100,112 @@ it("returns only the options a provider's fields set, so other environment optio
   });
   // A blank region means the provider's default, not the environment's region.
   expect(wuying).toHaveProperty("wuyingRegionId", undefined);
+});
+
+describe("incus settings and allowPrivateUrls policy", () => {
+  const baseValues = {
+    url: "https://100.71.218.115:8443",
+    clientCert: "-----BEGIN CERTIFICATE-----\\nCERT\\n-----END CERTIFICATE-----",
+    clientKey: "-----BEGIN PRIVATE KEY-----\\nKEY\\n-----END PRIVATE KEY-----",
+  };
+
+  it("exposes incus as a deployment-only provider with allowPrivateUrls and PEM fields", () => {
+    const incus = computerProviderDescriptor("incus");
+    expect(incus.displayName).toBe("Incus");
+    expect(incus.capabilities).toEqual({
+      perAccount: false,
+      signIn: false,
+      allowPrivateUrls: true,
+    });
+    expect(computerProviderDescriptors(true).some((entry) => entry.id === "incus")).toBe(false);
+    expect(incus.fields.map((field) => field.key)).toEqual([
+      "url",
+      "clientCert",
+      "clientKey",
+      "serverCert",
+      "project",
+      "computerImage",
+      "cpuLimit",
+      "memoryLimit",
+      "processLimit",
+    ]);
+    for (const key of ["clientCert", "clientKey", "serverCert"]) {
+      const field = incus.fields.find((entry) => entry.key === key)!;
+      expect(field.kind).toBe("secret");
+      expect(field.format).toBe("pem");
+      expect(field.destination).toBe("url");
+    }
+    expect(incus.fields.find((entry) => entry.key === "serverCert")?.required).toBe(false);
+  });
+
+  it("allows private/LAN/Tailscale HTTPS URLs only for admin deployment scope + allowPrivateUrls", () => {
+    const incus = computerProviderDescriptor("incus");
+    for (const url of [
+      "https://100.71.218.115:8443",
+      "https://192.168.1.50:8443",
+      "https://10.0.0.5:8443",
+      "https://incus.internal:8443",
+    ]) {
+      const verified = incus.verify({ ...baseValues, url }, { scope: "deployment" });
+      expect(verified.publicUrlsOnly).toBe(false);
+      expect(verified.incusUrl).toBe(url);
+      expect(() => incus.verify({ ...baseValues, url })).toThrow();
+      expect(() => incus.verify({ ...baseValues, url }, { scope: "account" })).toThrow();
+    }
+
+    for (const bad of [
+      "http://192.168.1.50:8443",
+      "https://user:pass@192.168.1.50:8443",
+      "https://192.168.1.50:8443/#fragment",
+      "https://169.254.169.254:8443",
+      "https://metadata.google.internal:8443",
+      "https://[::ffff:169.254.169.254]:8443",
+    ]) {
+      expect(() => incus.verify({ ...baseValues, url: bad }, { scope: "deployment" })).toThrow();
+      expect(() =>
+        assertComputerProviderUrl(bad, "Incus API URL", { allowPrivateUrls: true }),
+      ).toThrow();
+    }
+
+    // Providers without allowPrivateUrls remain strictly public-HTTPS-only even in deployment scope.
+    const wuying = computerProviderDescriptor("wuying");
+    expect(() =>
+      wuying.verify(
+        {
+          desktopId: "ecd-test",
+          endUserId: "test-user",
+          accessKeyId: "test-id",
+          accessKeySecret: "test-secret",
+          mcpUrl: "https://192.168.1.50:8443/mcp",
+          mcpToken: "test-token",
+        },
+        { scope: "deployment" },
+      ),
+    ).toThrow();
+  });
+
+  it("allows up to 16384 chars for PEM fields and normalizes escaped newlines", () => {
+    const incus = computerProviderDescriptor("incus");
+    const longPem = "A".repeat(16_384);
+    const verified = incus.verify(
+      {
+        ...baseValues,
+        serverCert: longPem,
+      },
+      { scope: "deployment" },
+    );
+    expect(verified.incusClientCert).toBe(
+      "-----BEGIN CERTIFICATE-----\nCERT\n-----END CERTIFICATE-----",
+    );
+    expect(verified.incusClientKey).toBe(
+      "-----BEGIN PRIVATE KEY-----\nKEY\n-----END PRIVATE KEY-----",
+    );
+    expect(verified.incusServerCert).toBe(longPem);
+    expect(() =>
+      incus.verify({ ...baseValues, serverCert: "A".repeat(16_385) }, { scope: "deployment" }),
+    ).toThrow(/too long/);
+    expect(() =>
+      incus.verify({ ...baseValues, computerImage: "A".repeat(4097) }, { scope: "deployment" }),
+    ).toThrow(/too long/);
+  });
 });

@@ -12,10 +12,13 @@ import type {
   UnreferencedMachineRecords,
 } from "@rakazo/adapter-kit";
 import { SandboxUnavailableError } from "@rakazo/adapter-kit";
+import { type ComputerMachineTestResult, isCloudMetadataHost } from "@rakazo/contracts";
+import { isAbortError, isTimeoutError } from "@rakazo/core";
 import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
 import { getLogger } from "@rakazo/logging";
 import { Agent, request as httpRequest } from "undici";
 import WebSocket from "ws";
+import { extractHostAddress, pem } from "../../../computers/computer-provider-descriptor.js";
 import type { RawExecEvent } from "../../../computers/sandbox/exec-computer.js";
 import {
   COMMAND_KILL_AFTER_MS,
@@ -748,6 +751,123 @@ class IncusHttpClient implements IncusClient {
       });
     });
   }
+
+  async close(): Promise<void> {
+    await this.agent?.close();
+    this.agent = undefined;
+    this.socketAgent?.destroy();
+    this.socketAgent = undefined;
+  }
+}
+
+const SERVER_CERT_MISMATCH_MESSAGE =
+  "the Incus server presented a different certificate than the configured one";
+const UNTRUSTED_CLIENT_CERT_MESSAGE = "Incus client certificate is not trusted";
+
+/**
+ * Verifies mTLS connectivity (`GET /1.0`) and project access (`GET /1.0/projects/<project>`).
+ * Normalizes escaped `\n` PEM strings and never includes credentials in errors or diagnostics.
+ */
+export async function verifyIncusConnection(
+  options: Pick<
+    IncusSandboxOptions,
+    "url" | "clientCert" | "clientKey" | "serverCert" | "project"
+  >,
+  signal: AbortSignal,
+  clientFactory?: (opts: IncusSandboxOptions) => IncusClient & { close?(): Promise<void> },
+): Promise<ComputerMachineTestResult> {
+  const url = options.url?.trim() ?? "";
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error("Incus API URL must be a valid HTTPS URL");
+  }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.hash) {
+    throw new Error("Incus API URL must be an HTTPS URL without credentials or fragment");
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/g, "");
+  if (isCloudMetadataHost(host)) {
+    throw new Error("Incus API URL must not target a metadata address");
+  }
+  const clientCert = pem(options.clientCert);
+  const clientKey = pem(options.clientKey);
+  if (!clientCert || !clientKey) {
+    throw new Error("Incus client certificate and private key are required");
+  }
+  const serverCert = pem(options.serverCert);
+  const project = options.project?.trim() || DEFAULT_PROJECT;
+  const startedAt = performance.now();
+  const normalizedOptions: IncusSandboxOptions = {
+    url,
+    clientCert,
+    clientKey,
+    ...(serverCert ? { serverCert } : {}),
+    project,
+  };
+  let client: IncusClient & { close?(): Promise<void> };
+  try {
+    client = clientFactory
+      ? clientFactory(normalizedOptions)
+      : new IncusHttpClient(normalizedOptions);
+  } catch {
+    throw new Error("Invalid Incus TLS configuration");
+  }
+  try {
+    const server = await client.request("GET", "/1.0", undefined, signal);
+    const serverMeta = server.metadata as { auth?: unknown } | null;
+    if (serverMeta?.auth === "untrusted") {
+      throw new Error(UNTRUSTED_CLIENT_CERT_MESSAGE);
+    }
+    const projectResponse = await client.request(
+      "GET",
+      `/1.0/projects/${encodeURIComponent(project)}`,
+      undefined,
+      signal,
+    );
+    const usedBy = (projectResponse.metadata as { used_by?: unknown } | null)?.used_by;
+    const instanceCount = Array.isArray(usedBy)
+      ? usedBy.filter(
+          (entry): entry is string =>
+            typeof entry === "string" && entry.startsWith("/1.0/instances/"),
+        ).length
+      : undefined;
+    const latencyMs = Math.max(0, Math.round(performance.now() - startedAt));
+    return {
+      ok: true,
+      latencyMs,
+      hostAddress: extractHostAddress(url) ?? null,
+      details: {
+        project,
+        ...(instanceCount !== undefined ? { instanceCount } : {}),
+      },
+    };
+  } catch (error) {
+    if (error instanceof IncusError) {
+      throw new IncusError(`Incus API error (${error.status})`, error.status);
+    }
+    if (
+      error instanceof Error &&
+      (error.message === UNTRUSTED_CLIENT_CERT_MESSAGE ||
+        error.message === SERVER_CERT_MISMATCH_MESSAGE)
+    ) {
+      throw error;
+    }
+    const rawCode =
+      error && typeof error === "object" && "code" in error && typeof error.code === "string"
+        ? error.code
+        : undefined;
+    const code = rawCode && /^[A-Z0-9_]+$/.test(rawCode) ? rawCode : undefined;
+    throw new Error(
+      code
+        ? `Failed to connect to Incus API (${code})`
+        : isAbortError(error) || isTimeoutError(error)
+          ? "Incus connection timed out"
+          : "Failed to connect to Incus API",
+    );
+  } finally {
+    await client.close?.();
+  }
 }
 
 /** Client certificate authentication, and an exact pin of the server certificate when given. */
@@ -764,9 +884,7 @@ export function incusTlsOptions(
     key: options.clientKey,
     ca: serverCert,
     checkServerIdentity: (_host, peer) =>
-      peer.raw?.equals(pinned)
-        ? undefined
-        : new Error("the Incus server presented a different certificate than the configured one"),
+      peer.raw?.equals(pinned) ? undefined : new Error(SERVER_CERT_MISMATCH_MESSAGE),
   };
 }
 

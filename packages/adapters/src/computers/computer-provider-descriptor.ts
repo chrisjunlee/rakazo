@@ -4,7 +4,11 @@ import type {
   SandboxProvider,
   UnreferencedMachineRecords,
 } from "@rakazo/adapter-kit";
-import type { ComputerProviderDescriptor, ComputerProviderField } from "@rakazo/contracts";
+import type {
+  ComputerMachineTestResult,
+  ComputerProviderDescriptor,
+  ComputerProviderField,
+} from "@rakazo/contracts";
 import type { KubernetesSandboxOptions } from "../providers/computer/kubernetes/kubernetes-sandbox.js";
 
 export { linuxComputerBrowsers } from "@rakazo/core";
@@ -135,6 +139,14 @@ export interface ComputerSignInDefinition {
   credential: SandboxSettingOption;
 }
 
+export interface ComputerSettingsVerifyOptions {
+  /**
+   * Only `"deployment"` (admin-managed deployment machines) may relax public-IP URL checks
+   * when the provider descriptor explicitly declares `allowPrivateUrls: true`.
+   */
+  scope?: "account" | "deployment";
+}
+
 /** One computer provider: everything the factory, environment, Settings and tests read about it. */
 export interface ComputerProviderDefinition {
   capabilities: SandboxKindCapabilities;
@@ -143,12 +155,17 @@ export interface ComputerProviderDefinition {
   settings?: {
     displayName: string;
     perAccount?: boolean;
+    /** Permits private/LAN/Tailscale HTTPS URLs strictly for admin-managed deployment machines. */
+    allowPrivateUrls?: boolean;
     fields: readonly ComputerSettingsField[];
     /** Only for a provider an account can connect itself. */
     signIn?: ComputerSignInDefinition;
     /** Checks beyond each field's own. */
     validate?(values: Record<string, string>): void;
-    verifyConnection?(values: Record<string, string>, signal: AbortSignal): Promise<void>;
+    verifyConnection?(
+      values: Record<string, string>,
+      signal: AbortSignal,
+    ): Promise<ComputerMachineTestResult | void>;
   };
   /** Whether the environment leaves the provider unable to run beyond a missing required option. */
   unavailable?(source: NodeJS.ProcessEnv): boolean;
@@ -160,10 +177,16 @@ export interface ComputerProviderDefinition {
 
 export interface SettingsComputerProvider extends ComputerProviderDescriptor {
   signIn?: ComputerSignInDefinition;
-  verify(values: Record<string, string>): SandboxProviderOptions;
+  verify(
+    values: Record<string, string>,
+    options?: ComputerSettingsVerifyOptions,
+  ): SandboxProviderOptions;
   /** Options for an account's signed-in connection: every setting cleared, the token instead. */
   signedInOptions(accessToken: () => Promise<string>): SandboxProviderOptions;
-  verifyConnection?(values: Record<string, string>, signal: AbortSignal): Promise<void>;
+  verifyConnection?(
+    values: Record<string, string>,
+    signal: AbortSignal,
+  ): Promise<ComputerMachineTestResult | void>;
 }
 
 export function envBindings({ env = {} }: ComputerProviderDefinition) {

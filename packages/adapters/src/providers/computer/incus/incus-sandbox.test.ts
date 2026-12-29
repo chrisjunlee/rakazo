@@ -1,7 +1,11 @@
+import { execFileSync } from "node:child_process";
 import { X509Certificate } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer as createHttpsServer } from "node:https";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import type { PeerCertificate } from "node:tls";
+import type { PeerCertificate, TLSSocket } from "node:tls";
 import { rootCertificates } from "node:tls";
 import type { AdapterContext, ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
 import { SandboxUnavailableError } from "@rakazo/adapter-kit";
@@ -13,7 +17,12 @@ import {
   untilAborted,
 } from "../../../computers/sandbox/sandbox-test-support.js";
 import { ComputerBrowserProvider } from "../../../computers/screens/computer-browser.js";
-import { IncusError, incusTlsOptions, ociImageSource } from "./incus-sandbox.js";
+import {
+  IncusError,
+  incusTlsOptions,
+  ociImageSource,
+  verifyIncusConnection,
+} from "./incus-sandbox.js";
 import { FakeIncus, providerFor, running } from "./incus-sandbox.test-support.js";
 
 const context: AdapterContext = {
@@ -922,5 +931,188 @@ describe("incusTlsOptions", () => {
     expect(() =>
       incusTlsOptions({ clientCert: "cert", clientKey: "key", serverCert: "not a certificate" }),
     ).toThrow();
+  });
+});
+
+function createSelfSignedPem(dir: string, name: string, cn: string) {
+  const keyPath = path.join(dir, `${name}-key.pem`);
+  const certPath = path.join(dir, `${name}-cert.pem`);
+  execFileSync(
+    "openssl",
+    [
+      "req",
+      "-x509",
+      "-newkey",
+      "ec",
+      "-pkeyopt",
+      "ec_paramgen_curve:P-256",
+      "-nodes",
+      "-batch",
+      "-keyout",
+      keyPath,
+      "-out",
+      certPath,
+      "-days",
+      "2",
+      "-subj",
+      `/CN=${cn}`,
+    ],
+    { stdio: "ignore" },
+  );
+  return {
+    key: readFileSync(keyPath, "utf8"),
+    cert: readFileSync(certPath, "utf8"),
+  };
+}
+
+describe("verifyIncusConnection", () => {
+  it("verifies mTLS GET /1.0 and GET /1.0/projects/<project> with pinned self-signed serverCert", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "incus-mtls-test-"));
+    const serverPem = createSelfSignedPem(dir, "server", "incus-m4.internal");
+    const otherServerPem = createSelfSignedPem(dir, "other", "other.internal");
+    const clientPem = createSelfSignedPem(dir, "client", "rakazo-client");
+    const server = createHttpsServer(
+      {
+        key: serverPem.key,
+        cert: serverPem.cert,
+        ca: clientPem.cert,
+        requestCert: true,
+        rejectUnauthorized: false,
+      },
+      (req, res) => {
+        const socket = req.socket as TLSSocket;
+        const authorized = socket.authorized;
+        res.setHeader("content-type", "application/json");
+        if (req.url === "/1.0") {
+          res.end(
+            JSON.stringify({
+              type: "sync",
+              status: "Success",
+              status_code: 200,
+              metadata: { auth: authorized ? "trusted" : "untrusted" },
+            }),
+          );
+          return;
+        }
+        if (!authorized) {
+          res.statusCode = 403;
+          res.end(JSON.stringify({ type: "error", error: "not authorized", error_code: 403 }));
+          return;
+        }
+        if (req.url === "/1.0/projects/rakazo") {
+          res.end(
+            JSON.stringify({
+              type: "sync",
+              status: "Success",
+              status_code: 200,
+              metadata: {
+                name: "rakazo",
+                used_by: [
+                  "/1.0/instances/rakazo-1?project=rakazo",
+                  "/1.0/instances/rakazo-2?project=rakazo",
+                  "/1.0/profiles/default?project=rakazo",
+                ],
+              },
+            }),
+          );
+          return;
+        }
+        res.statusCode = 404;
+        res.end(JSON.stringify({ type: "error", error: "Project not found", error_code: 404 }));
+      },
+    );
+
+    try {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const { port } = server.address() as AddressInfo;
+      const url = `https://127.0.0.1:${port}`;
+      const signal = AbortSignal.timeout(5_000);
+
+      // Escaped \n PEM values normalize via pem() and pin the self-signed cert even when CN != IP.
+      const result = await verifyIncusConnection(
+        {
+          url,
+          clientCert: clientPem.cert.replace(/\n/g, "\\n"),
+          clientKey: clientPem.key.replace(/\n/g, "\\n"),
+          serverCert: serverPem.cert.replace(/\n/g, "\\n"),
+          project: "rakazo",
+        },
+        signal,
+      );
+      expect(result).toMatchObject({
+        ok: true,
+        hostAddress: "127.0.0.1",
+        details: { project: "rakazo", instanceCount: 2 },
+      });
+      expect(Number.isInteger(result.latencyMs) && result.latencyMs >= 0).toBe(true);
+      expect(JSON.stringify(result)).not.toContain("PRIVATE KEY");
+      expect(JSON.stringify(result)).not.toContain("CERTIFICATE");
+
+      // Wrong pinned server cert fails TLS verification cleanly without leaking key material.
+      await expect(
+        verifyIncusConnection(
+          {
+            url,
+            clientCert: clientPem.cert,
+            clientKey: clientPem.key,
+            serverCert: otherServerPem.cert,
+            project: "rakazo",
+          },
+          signal,
+        ),
+      ).rejects.toThrow(/different certificate|DEPTH_ZERO_SELF_SIGNED_CERT|UNABLE_TO_VERIFY_LEAF_SIGNATURE/);
+
+      // Missing project fails with sanitized Incus status error.
+      await expect(
+        verifyIncusConnection(
+          {
+            url,
+            clientCert: clientPem.cert,
+            clientKey: clientPem.key,
+            serverCert: serverPem.cert,
+            project: "missing",
+          },
+          signal,
+        ),
+      ).rejects.toThrow("Incus API error (404)");
+
+      // Untrusted client cert fails cleanly.
+      await expect(
+        verifyIncusConnection(
+          {
+            url,
+            clientCert: otherServerPem.cert,
+            clientKey: otherServerPem.key,
+            serverCert: serverPem.cert,
+            project: "rakazo",
+          },
+          signal,
+        ),
+      ).rejects.toThrow("Incus client certificate is not trusted");
+
+      // Invalid URL / metadata hosts are rejected before dialing.
+      for (const bad of [
+        "http://127.0.0.1:8443",
+        "https://user:secret@127.0.0.1:8443",
+        "https://169.254.169.254:8443",
+        "https://metadata.google.internal:8443",
+      ]) {
+        await expect(
+          verifyIncusConnection(
+            {
+              url: bad,
+              clientCert: clientPem.cert,
+              clientKey: clientPem.key,
+              serverCert: serverPem.cert,
+              project: "rakazo",
+            },
+            signal,
+          ),
+        ).rejects.toThrow();
+      }
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
