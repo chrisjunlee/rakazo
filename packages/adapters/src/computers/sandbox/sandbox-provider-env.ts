@@ -94,3 +94,24 @@ export function sandboxProviderOptionsFromEnv(
   }
   return options;
 }
+
+const LOCAL_SANDBOX_KINDS = new Set(["docker", "local-vm", "desktop"]);
+const NON_HOST_SANDBOX_KINDS = new Set(["fake", "none"]);
+
+/** Whether a sandbox kind runs locally or on a remote host (omitted for test/none kinds). */
+export function sandboxHostLocality(kind: string | null | undefined): "local" | "remote" | undefined {
+  if (!kind || NON_HOST_SANDBOX_KINDS.has(kind)) return undefined;
+  return LOCAL_SANDBOX_KINDS.has(kind) ? "local" : "remote";
+}
+
+/** Non-secret host addresses (hostname/IP only) declared by configured providers. */
+export function sandboxHostAddressesFromOptions(
+  opts: SandboxProviderOptions,
+): Record<string, string> | undefined {
+  const addresses: Record<string, string> = {};
+  for (const [kind, provider] of Object.entries(computerProviders)) {
+    const address = provider.hostAddress?.(opts);
+    if (address) addresses[kind] = address;
+  }
+  return Object.keys(addresses).length > 0 ? addresses : undefined;
+}

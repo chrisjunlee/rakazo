@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  extractHostAddress,
+} from "../computer-provider-descriptor.js";
+import {
   hasConfiguredSandboxProviderOptions,
   parseSandboxProviderOverrides,
   resolveSandboxProvider,
+  sandboxHostAddressesFromOptions,
+  sandboxHostLocality,
   sandboxProviderOptionsFromEnv,
 } from "./sandbox-provider-env.js";
 
@@ -356,5 +361,35 @@ describe("hasConfiguredSandboxProviderOptions", () => {
     expect(hasConfiguredSandboxProviderOptions("docker", {})).toBe(false);
     expect(hasConfiguredSandboxProviderOptions("desktop", {})).toBe(false);
     expect(hasConfiguredSandboxProviderOptions("unknown", {})).toBe(false);
+  });
+});
+
+describe("sandbox host metadata helpers", () => {
+  it("extracts only the hostname or IP from provider URLs", () => {
+    expect(extractHostAddress("https://100.71.218.115:8443")).toBe("100.71.218.115");
+    expect(extractHostAddress("https://user:secret@100.71.218.115:8443/1.0?token=abc")).toBe(
+      "100.71.218.115",
+    );
+    expect(extractHostAddress("https://[::1]:8443")).toBe("::1");
+    expect(extractHostAddress("not-a-url")).toBeUndefined();
+    expect(extractHostAddress("   ")).toBeUndefined();
+  });
+
+  it("classifies locality and collects non-secret host addresses from options", () => {
+    expect(sandboxHostLocality("docker")).toBe("local");
+    expect(sandboxHostLocality("local-vm")).toBe("local");
+    expect(sandboxHostLocality("desktop")).toBe("local");
+    expect(sandboxHostLocality("incus")).toBe("remote");
+    expect(sandboxHostLocality("e2b")).toBe("remote");
+    expect(sandboxHostLocality("fake")).toBeUndefined();
+    expect(sandboxHostLocality("none")).toBeUndefined();
+    expect(
+      sandboxHostAddressesFromOptions({
+        incusUrl: "https://user:pass@100.71.218.115:8443/1.0",
+        incusClientCert: "secret-cert",
+        incusClientKey: "secret-key",
+      }),
+    ).toEqual({ incus: "100.71.218.115" });
+    expect(sandboxHostAddressesFromOptions({})).toBeUndefined();
   });
 });

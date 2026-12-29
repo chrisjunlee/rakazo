@@ -45,3 +45,6 @@ export function changedBotSettings(bot: Bot) {
     replyMode: bot.replyMode === "messages",
   };
 }
+
+export const NO_CREDENTIALS: never[] = [];
+export const NO_CATALOG: never[] = [];

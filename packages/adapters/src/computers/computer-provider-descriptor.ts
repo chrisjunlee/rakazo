@@ -152,6 +152,8 @@ export interface ComputerProviderDefinition {
   };
   /** Whether the environment leaves the provider unable to run beyond a missing required option. */
   unavailable?(source: NodeJS.ProcessEnv): boolean;
+  /** Extracts a non-secret host address (hostname/IP only) from the provider options. */
+  hostAddress?(options: SandboxProviderOptions): string | undefined;
   /** Loads the provider's module only when it is used. */
   create(options: SandboxProviderOptions): Promise<SandboxProvider>;
 }
@@ -181,6 +183,18 @@ export function raw(value: string | undefined): string | undefined {
 /** PEM text, with `\n` escapes allowed so it fits on one line of an env file. */
 export function pem(value: string | undefined): string | undefined {
   return optional(value)?.replace(/\\n/g, "\n");
+}
+
+/** Extracts only the hostname/IP from a URL (no scheme, userinfo, port, path, or query). */
+export function extractHostAddress(rawUrl: string | undefined): string | undefined {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) return undefined;
+  try {
+    const hostname = new URL(trimmed).hostname.replace(/^\[(.*)\]$/, "$1").trim();
+    return hostname || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function stringMap(name: string): EnvBinding<Record<string, string> | undefined> {

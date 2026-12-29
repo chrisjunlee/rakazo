@@ -1,6 +1,10 @@
 import { DEFAULT_COMPUTER_SCREEN } from "@rakazo/core";
 import type { ComputerProviderDefinition } from "../../../computers/computer-provider-descriptor.js";
-import { linuxComputerBrowsers, pem } from "../../../computers/computer-provider-descriptor.js";
+import {
+  extractHostAddress,
+  linuxComputerBrowsers,
+  pem,
+} from "../../../computers/computer-provider-descriptor.js";
 
 export const incusComputer: ComputerProviderDefinition = {
   capabilities: {
@@ -26,6 +30,7 @@ export const incusComputer: ComputerProviderDefinition = {
     incusMemoryLimit: { name: "INCUS_SANDBOX_MEMORY_LIMIT" },
     incusProcessLimit: { name: "INCUS_SANDBOX_PROCESS_LIMIT" },
   },
+  hostAddress: (opts) => extractHostAddress(opts.incusUrl),
   async create(opts) {
     const { IncusSandboxProvider } = await import("./incus-sandbox.js");
     return new IncusSandboxProvider({

@@ -367,3 +367,33 @@ it("shows inventory only for the published backup, even while asleep", () => {
   expect(status("restored").backup).toBeUndefined();
   expect(status(null).backup).toBeUndefined();
 });
+
+describe("host metadata", () => {
+  it("reports non-secret host locality and address on computer status", () => {
+    const base = {
+      state: "running",
+      scope: "dedicated",
+      controlHolder: "none",
+      homeRevision: "saved",
+    };
+    expect(
+      ComputerStatusSchema.parse(
+        toComputerStatus("bot", { ...base, kind: "incus" }, undefined, false, undefined, {
+          incus: "100.71.218.115",
+        }),
+      ).host,
+    ).toEqual({ locality: "remote", address: "100.71.218.115" });
+    expect(
+      ComputerStatusSchema.parse(toComputerStatus("bot", { ...base, kind: "incus" })).host,
+    ).toEqual({ locality: "remote" });
+    expect(
+      ComputerStatusSchema.parse(toComputerStatus("bot", { ...base, kind: "docker" })).host,
+    ).toEqual({ locality: "local" });
+    expect(
+      ComputerStatusSchema.parse(toComputerStatus("bot", { ...base, kind: "fake" })).host,
+    ).toBeUndefined();
+    expect(
+      ComputerStatusSchema.parse(toComputerStatus("bot", { ...base, kind: "none" })).host,
+    ).toBeUndefined();
+  });
+});

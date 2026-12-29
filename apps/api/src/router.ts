@@ -51,7 +51,11 @@ import type {
   verifyModelServesAgents,
   WorkActivities,
 } from "@rakazo/adapters";
-import { computerProviderRegistry, computerSignInClient } from "@rakazo/adapters";
+import {
+  computerProviderRegistry,
+  computerSignInClient,
+  sandboxHostAddressesFromOptions,
+} from "@rakazo/adapters";
 import type { Auth } from "@rakazo/auth";
 import type { LabFeature, ModelCredential, NavLink } from "@rakazo/contracts";
 import type { BoardEvents, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -233,6 +237,8 @@ export interface RouterDeps {
     /** Keys the hash that names an invited address in the security log, so it can't be guessed. */
     invitationRecipientKey: string;
     sandboxProvider: string;
+    /** Non-secret host addresses (hostname/IP only) by provider kind. */
+    sandboxHostAddresses?: Readonly<Record<string, string>>;
     sandboxSupervisorUrl?: string;
     sandboxSupervisorToken?: string;
     gitSha?: string;
@@ -328,6 +334,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
       .update("organization-invitation-recipient")
       .digest("hex"),
     sandboxProvider: env.sandboxProvider,
+    sandboxHostAddresses: sandboxHostAddressesFromOptions(env.sandboxOptions),
     sandboxSupervisorUrl: env.sandboxSupervisorUrl,
     sandboxSupervisorToken: env.sandboxSupervisorToken,
     gitSha: env.gitSha,

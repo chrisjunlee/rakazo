@@ -174,7 +174,14 @@ export async function computerStatus(
         sandboxKindCapabilities(bot.computer.kind).inPlaceUpdate,
       ),
   ]);
-  const status = toComputerStatus(botId, computer, work, shared, actor.userId);
+  const status = toComputerStatus(
+    botId,
+    computer,
+    work,
+    shared,
+    actor.userId,
+    deps.env.sandboxHostAddresses,
+  );
   if (
     bot.computer?.state === "running" &&
     bot.computer.providerRef &&

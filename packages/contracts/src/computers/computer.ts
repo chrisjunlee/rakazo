@@ -110,6 +110,13 @@ export const ComputerStatusSchema = z.object({
   terminalAvailable: z.boolean(),
   /** True when the computer is the person's own machine, which has no remote screen to show. */
   runsOnUserMachine: z.boolean().optional(),
+  /** Non-secret host locality and address (hostname/IP only, never credentials or paths). */
+  host: z
+    .object({
+      locality: z.enum(["local", "remote"]),
+      address: z.string().min(1).optional(),
+    })
+    .optional(),
   /** Set only while the user should see that the disk is nearly full. */
   diskFullPercent: z.number().int().min(0).max(100).optional(),
   backup: ComputerBackupSchema.optional(),

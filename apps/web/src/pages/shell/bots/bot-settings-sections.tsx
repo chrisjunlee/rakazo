@@ -1,5 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ComputerMode, ConversationMode, ThinkingLevel } from "@rakazo/contracts";
+import type {
+  ComputerMode,
+  ComputerStatus,
+  ConversationMode,
+  ThinkingLevel,
+} from "@rakazo/contracts";
 import {
   BOT_COMPUTER_MODES,
   BOT_DESCRIPTION_MAX_LENGTH,
@@ -47,6 +52,18 @@ export function ComputerModePicker({
       ))}
     </div>
   );
+}
+
+export function computerSectionLabel(host?: ComputerStatus["host"]) {
+  if (host?.locality === "remote") {
+    return host.address ? (
+      <Trans>Computer: Remote {host.address}</Trans>
+    ) : (
+      <Trans>Computer: Remote</Trans>
+    );
+  }
+  if (host?.locality === "local") return <Trans>Computer: Local</Trans>;
+  return <Trans>Computer</Trans>;
 }
 
 /** A panel section: its label, an optional control beside it, then its content. */

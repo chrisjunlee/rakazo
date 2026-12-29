@@ -102,6 +102,7 @@ export function ShellSidePanelHost({
       onOverlays={onOverlays}
       computerOpen={computerOpen}
       vpn={vpn}
+      computerHost={active && computer?.botId === active.id ? computer.host : undefined}
       computerUsage={active ? <BotUsageLine botId={active.id} computer={computer} /> : null}
       computerPanel={
         active ? (

@@ -3,6 +3,7 @@ import {
   DISK_WARNING_PERCENT,
   diskUsedPercent,
   holdsUserControl,
+  sandboxHostLocality,
   sandboxKindCapabilities,
 } from "@rakazo/adapters";
 import type { ComputerStatus } from "@rakazo/contracts";
@@ -75,6 +76,17 @@ const inventorySchema = ComputerBackupSchema.extend({
   revision: Id,
 });
 
+function resolveComputerHost(
+  kind: string | null | undefined,
+  hostAddresses?: Readonly<Record<string, string>>,
+): ComputerStatus["host"] {
+  const locality = sandboxHostLocality(kind);
+  if (!locality || !kind) return undefined;
+  const address =
+    hostAddresses && Object.hasOwn(hostAddresses, kind) ? hostAddresses[kind] : undefined;
+  return address ? { locality, address } : { locality };
+}
+
 export function toComputerStatus(
   botId: string,
   computer: {
@@ -102,6 +114,7 @@ export function toComputerStatus(
   work: ComputerWork = { busyBotName: null, takeoverRequested: false },
   shared = false,
   viewerId?: string,
+  hostAddresses?: Readonly<Record<string, string>>,
 ): ComputerStatus {
   const controlledByOther = Boolean(
     viewerId && computer?.controlHolder === "user" && !holdsUserControl(computer, viewerId),
@@ -154,6 +167,7 @@ export function toComputerStatus(
     !providerAllowsForceRestart(computer) ||
     computer.state === "quarantined" ||
     Boolean(computer.maintenanceId);
+  const host = resolveComputerHost(kind, hostAddresses);
   return {
     botId,
     ...(computer?.id ? { computerId: computer.id } : {}),
@@ -162,6 +176,7 @@ export function toComputerStatus(
     ...(ownLeaseId ? { controlLeaseId: ownLeaseId } : {}),
     mode: computer && computer.scope !== "team" ? "dedicated" : "team",
     kind,
+    ...(host ? { host } : {}),
     state,
     controlHolder: (computer?.controlHolder ?? "none") as ComputerStatus["controlHolder"],
     controlBotId: computer?.controlBotId ?? null,

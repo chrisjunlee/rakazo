@@ -52,7 +52,7 @@ function loadLiveEvents(tx: Prisma.TransactionClient, threadId: string, runs: { 
 }
 
 export async function threadSnapshot(
-  deps: { prisma: PrismaClient },
+  deps: { prisma: PrismaClient; env?: { sandboxHostAddresses?: Readonly<Record<string, string>> } },
   target: ThreadTarget,
   viewerId?: string,
 ): Promise<ThreadSnapshot> {
@@ -168,7 +168,14 @@ export async function threadSnapshot(
       olderCursor: core.messagePage.olderCursor,
       run: core.run,
       activeRuns: core.activeRuns.map(mapRun),
-      computer: toComputerStatus(target.botId, core.computer, core.work, core.shared, viewerId),
+      computer: toComputerStatus(
+        target.botId,
+        core.computer,
+        core.work,
+        core.shared,
+        viewerId,
+        deps.env?.sandboxHostAddresses,
+      ),
     };
   }
 

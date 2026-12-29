@@ -3,8 +3,8 @@ import type {
   Bot,
   BotAvatarSet,
   ComputerMode,
+  ComputerStatus,
   ConversationMode,
-  ModelCatalogEntry,
   ReplyMode,
   ThinkingLevel,
 } from "@rakazo/contracts";
@@ -51,9 +51,12 @@ import {
   botValuesSnapshot,
   changedBotSettings,
   DIRECT_SAVE_KEYS,
+  NO_CATALOG,
+  NO_CREDENTIALS,
   sameStringList,
 } from "./bot-panel-state";
 import {
+  computerSectionLabel,
   ConversationModeRow,
   DescriptionGroup,
   ModelRow,
@@ -95,6 +98,7 @@ export function BotSettings({
   onViewChange,
   onClose,
   computer,
+  computerHost,
   usage,
   vpn,
   routines,
@@ -109,6 +113,7 @@ export function BotSettings({
   onViewChange?: (view: BotPanelView) => void;
   onClose?: () => void;
   computer?: ReactNode;
+  computerHost?: ComputerStatus["host"];
   /** The computer's resource reading, shown as compact chips beside the name. */
   usage?: ReactNode;
   vpn?: ComputerVpnController;
@@ -728,9 +733,7 @@ export function BotSettings({
               </div>
             </div>
           ) : null}
-          {computer ? (
-            <PanelSection label={<Trans>Computer</Trans>}>{computer}</PanelSection>
-          ) : null}
+          {computer ? <PanelSection label={computerSectionLabel(computerHost)}>{computer}</PanelSection> : null}
           {vpn && botVpn ? (
             <PanelSection label="Network">
               <BotNetworkCard
@@ -996,6 +999,3 @@ export function BotSettings({
     </div>
   );
 }
-
-const NO_CREDENTIALS: never[] = [];
-const NO_CATALOG: ModelCatalogEntry[] = [];

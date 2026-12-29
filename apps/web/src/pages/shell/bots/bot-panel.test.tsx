@@ -1147,4 +1147,30 @@ describe("BotSettings cached data", () => {
     await act(flush);
     expect(descriptionField().value).toBe("Billing");
   });
+
+  it.each([
+    [{ locality: "remote" as const, address: "100.71.218.115" }, "Computer: Remote 100.71.218.115"],
+    [{ locality: "remote" as const }, "Computer: Remote"],
+    [{ locality: "local" as const }, "Computer: Local"],
+    [undefined, "Computer"],
+  ])("labels the computer section heading for host %j as %s", async (computerHost, expected) => {
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <BotSettings
+            bot={bot("Billing")}
+            computer={<div data-testid="preview" />}
+            computerHost={computerHost}
+            onSave={onSave}
+            onExport={onExport}
+            onClear={() => undefined}
+          />
+        </QueryClientProvider>,
+      );
+    });
+    await act(flush);
+    const preview = container.querySelector('[data-testid="preview"]');
+    const heading = preview?.parentElement?.querySelector("h3");
+    expect(heading?.textContent).toBe(expected);
+  });
 });
