@@ -91,6 +91,7 @@ import {
 } from "../computers/computer-control.js";
 import { restartComputer } from "../computers/computer-force-restart.js";
 import { scrollPoint } from "../computers/computer-input.js";
+import { clearSharedBrowserSessions } from "../computers/shared-browser-sessions.js";
 import { computerVpnRoutes } from "./computer-vpn-routes.js";
 import type { RouterContext } from "./context.js";
 import { computerContext } from "./shared.js";
@@ -479,6 +480,9 @@ export function computerRoutes(ctx: RouterContext) {
           await deps.events.publishSpaceChange?.(context.actor.spaceId, "computerUpdates");
         return { ok: true as const };
       }),
+      clearSharedBrowserSessions: authed.computer.clearSharedBrowserSessions.handler(
+        ({ context, input }) => clearSharedBrowserSessions(deps, context.actor, input.botId),
+      ),
       dismissDiskWarning: authed.computer.dismissDiskWarning.handler(async ({ context, input }) => {
         const computer = (await getComputerBot(deps, context.actor, input.botId)).computer;
         const percent = computer ? diskUsedPercent(computer) : null;

@@ -728,6 +728,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["computer/updates"],
       ["computer/releaseInterrupted"],
       ["computer/dismissUpdate"],
+      ["computer/clearSharedBrowserSessions", { botId: "missing-bot" }],
       ["computer/dismissDiskWarning", { botId: "missing-bot" }],
       ["computer/homeVersions", { botId: "missing-bot" }],
       ["computer/restoreHomeVersion", { botId: "missing-bot", versionId: "missing-version" }],

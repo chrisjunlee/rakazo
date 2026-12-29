@@ -46,6 +46,7 @@ import { isBotVpnBroken, vpnOutageLabel } from "../use-computer-vpn";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 import { BotAccessSection } from "./bot-access-section";
 import { BotModelLabel, InlineProfileField } from "./bot-inline-profile-field";
+import { advancedValues, changedBotSettings, DIRECT_SAVE_KEYS } from "./bot-panel-state";
 import {
   ConversationModeRow,
   DescriptionGroup,
@@ -56,6 +57,7 @@ import {
   ToolsGroup,
   VoiceRow,
 } from "./bot-settings-sections";
+import { BrowserProfileSetting } from "./browser-profile-setting";
 import { BrowserRoutingSetting } from "./browser-routing-setting";
 import { InstructionSettings } from "./instruction-settings";
 import { MeetingSpeechSettings } from "./meeting-speech-settings";
@@ -73,17 +75,6 @@ const ShareBotTemplateDialog = lazyOverlay(() =>
     (module) => module.ShareBotTemplateDialog,
   ),
 );
-
-/** The fields saved together as soon as one changes, in the order their saved snapshot keeps them. */
-function advancedValues(bot: Bot) {
-  return [
-    botModelKey(bot),
-    bot.thinkingLevel ?? "",
-    bot.computerMode,
-    bot.autoSpeak,
-    bot.voiceId ?? "",
-  ] as const;
-}
 
 /** The panel itself, or one of its whole lists. */
 export type BotPanelView = "settings" | "routines" | "pages";
@@ -125,6 +116,7 @@ export function BotSettings({
     avatarSet?: BotAvatarSet;
     notifyOnFinish?: boolean;
     computerMode?: ComputerMode;
+    browserProfileMode?: "shared" | "isolated";
     autoSpeak?: boolean;
     fleetManagement?: boolean;
     crossSpaceCommunication?: boolean;
@@ -187,17 +179,18 @@ export function BotSettings({
   const briefUpdatesLab = useLab("brief_updates");
   const [replyMode, setReplyMode] = useState(bot.replyMode);
   useEffect(() => setReplyMode(bot.replyMode), [bot.replyMode]);
+  const [browserProfileMode, setBrowserProfileMode] = useState<"shared" | "isolated">(
+    bot.browserProfileMode ?? "shared",
+  );
+  useEffect(
+    () => setBrowserProfileMode(bot.browserProfileMode ?? "shared"),
+    [bot.browserProfileMode],
+  );
   const [conversationMode, setConversationMode] = useState(bot.conversationMode);
   useEffect(() => setConversationMode(bot.conversationMode), [bot.conversationMode]);
   // A setting this panel no longer offers still shows while the bot has it changed from the
   // default, so it can be put back. Decided once, so the row stays to undo a change.
-  const changedNow = {
-    readAloud: bot.autoSpeak || Boolean(bot.voiceId),
-    dailyCheckIns: bot.dailyCheckIns === false,
-    crossSpaceCommunication: bot.crossSpaceCommunication === false,
-    tools: (bot.disabledBuiltinTools ?? []).length > 0,
-    replyMode: bot.replyMode === "messages",
-  };
+  const changedNow = changedBotSettings(bot);
   // Once shown, a row stays, so newer bot data can reveal one but never hide one mid-edit.
   const [changedBefore, setChangedBefore] = useState(changedNow);
   const changed = {
@@ -354,6 +347,7 @@ export function BotSettings({
       dailyCheckIns?: boolean;
       replyMode?: ReplyMode;
       conversationMode?: ConversationMode;
+      browserProfileMode?: "shared" | "isolated";
       disabledBuiltinTools?: string[];
       baseDisabledBuiltinTools?: string[];
     },
@@ -362,25 +356,11 @@ export function BotSettings({
     try {
       setSaving(true);
       setError(null);
-      if (patchOverrides?.crossSpaceCommunication !== undefined) {
-        await onSave({ crossSpaceCommunication: patchOverrides.crossSpaceCommunication });
-        return;
-      }
-      if (patchOverrides?.dailyCheckIns !== undefined) {
-        await onSave({ dailyCheckIns: patchOverrides.dailyCheckIns });
-        return;
-      }
-      if (patchOverrides?.fleetManagement !== undefined) {
-        await onSave({ fleetManagement: patchOverrides.fleetManagement });
-        return;
-      }
-      if (patchOverrides?.replyMode !== undefined) {
-        await onSave({ replyMode: patchOverrides.replyMode });
-        return;
-      }
-      if (patchOverrides?.conversationMode !== undefined) {
-        await onSave({ conversationMode: patchOverrides.conversationMode });
-        return;
+      for (const key of DIRECT_SAVE_KEYS) {
+        if (patchOverrides?.[key] !== undefined) {
+          await onSave({ [key]: patchOverrides[key] });
+          return;
+        }
       }
       const selected = selectedModel;
       const nextName = (patchOverrides?.name !== undefined ? patchOverrides.name : name).trim();
@@ -496,6 +476,10 @@ export function BotSettings({
         setReplyMode(patchOverrides.replyMode === "messages" ? "chat" : "messages");
       if (patchOverrides?.conversationMode !== undefined)
         setConversationMode(patchOverrides.conversationMode === "private" ? "shared" : "private");
+      if (patchOverrides?.browserProfileMode !== undefined)
+        setBrowserProfileMode(
+          patchOverrides.browserProfileMode === "isolated" ? "shared" : "isolated",
+        );
       // A refused model, computer or voice change goes back to what the server still holds.
       if (!patchOverrides) {
         const saved = JSON.parse(savedAdvanced) as ReturnType<typeof advancedValues>;
@@ -538,6 +522,7 @@ export function BotSettings({
     dailyCheckIns?: boolean;
     replyMode?: ReplyMode;
     conversationMode?: ConversationMode;
+    browserProfileMode?: "shared" | "isolated";
     disabledBuiltinTools?: string[];
   }) {
     // Serialize full-object auto-saves so an older in-flight request cannot
@@ -862,6 +847,19 @@ export function BotSettings({
                 disabled={saving || !canEdit || bot.access === "selected"}
                 onChange={(checked) => setComputerMode(checked ? "dedicated" : "team")}
               />
+              {computerMode === "team" ? (
+                <BrowserProfileSetting
+                  id={ids}
+                  botId={bot.id}
+                  mode={browserProfileMode}
+                  disabled={saving || !canEdit}
+                  canEdit={canEdit}
+                  onChange={(next) => {
+                    setBrowserProfileMode(next);
+                    void enqueueSave({ browserProfileMode: next });
+                  }}
+                />
+              ) : null}
               {/* Read only once the settings are open: listing versions reads object storage. */}
               {settingsOpen && canEdit ? <ComputerAwake botId={bot.id} /> : null}
               {settingsOpen ? <ComputerHomeVersions botId={bot.id} /> : null}

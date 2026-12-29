@@ -107,6 +107,10 @@ export const computersRpc = {
       .output(z.object({ ok: z.literal(true) })),
     dismissUpdate: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
     dismissDiskWarning: oc.input(botId).output(z.object({ ok: z.literal(true) })),
+    /** Clears the Space's shared Team Computer browser profile (cookies, logins, cache). */
+    clearSharedBrowserSessions: oc
+      .input(botId)
+      .output(z.object({ ok: z.literal(true), cleared: z.boolean() })),
     /** Earlier saved copies of the computer's home, newest first. */
     homeVersions: oc.input(botId).output(z.array(ComputerHomeVersionSchema)),
     /** Makes an earlier copy current; the stopped computer gets it on its next start. */

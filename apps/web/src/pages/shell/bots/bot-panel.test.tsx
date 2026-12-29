@@ -353,7 +353,29 @@ it("shows the profile and folds the settings away", async () => {
     [...card.querySelectorAll('label, button[id$="-model"]')].map(
       (node) => node.firstChild?.textContent,
     ),
-  ).toEqual(["Model", "Notifications", "Own computer", "Manage other bots"]);
+  ).toEqual([
+    "Model",
+    "Notifications",
+    "Own computer",
+    "Separate browser profile",
+    "Manage other bots",
+  ]);
+});
+
+it("saves the browser profile mode toggle on Team Computer", async () => {
+  await render("Ops", { computerMode: "team", browserProfileMode: "shared" });
+  await openSettings();
+  const toggle = container.querySelector<HTMLButtonElement>('button[id$="-isolated-browser"]');
+  expect(toggle).not.toBeNull();
+  await act(async () => toggle?.click());
+  await act(flush);
+  expect(onSave).toHaveBeenCalledWith({ browserProfileMode: "isolated" });
+});
+
+it("hides the browser profile mode toggle on Own computer", async () => {
+  await render("Ops", { computerMode: "dedicated", browserProfileMode: "shared" });
+  await openSettings();
+  expect(container.querySelector('button[id$="-isolated-browser"]')).toBeNull();
 });
 
 it.each([
@@ -399,7 +421,13 @@ it("asks once before switching who sees the bot's chats", async () => {
 describe("BotSettings model choices", () => {
   it("shows the current model label under the bot name without opening settings", async () => {
     vi.mocked(rpc.models.credentials).mockResolvedValueOnce([
-      { id: "cred-1", provider: "example", auth: "api_key", label: "Example", verified: true } as never,
+      {
+        id: "cred-1",
+        provider: "example",
+        auth: "api_key",
+        label: "Example",
+        verified: true,
+      } as never,
     ]);
     vi.mocked(rpc.models.list).mockResolvedValueOnce([
       {
