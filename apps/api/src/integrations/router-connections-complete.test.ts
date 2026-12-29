@@ -71,6 +71,7 @@ describe("connections.complete", () => {
       };
       const prisma = {
         ...client,
+        run: { findMany: vi.fn(async () => []) },
         $transaction: vi.fn(async (fn: (tx: typeof client) => Promise<unknown>) => {
           const started = elapsed;
           if (changed) ref = "replacement-ref";
@@ -155,6 +156,7 @@ describe("connections.complete", () => {
       createdAt: new Date("2026-08-26T00:00:00.000Z"),
     });
     const prisma = {
+      run: { findMany: vi.fn(async () => []) },
       connection: {
         findFirst: vi.fn().mockResolvedValue({
           id: "conn-1",
@@ -259,6 +261,7 @@ describe("connections.complete", () => {
         connection: { findFirst: vi.fn().mockResolvedValue(row) },
       };
       const prisma = {
+        run: { findMany: vi.fn(async () => []) },
         connection: { findFirst: vi.fn().mockResolvedValue(row) },
         $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(tx)),
       } as unknown as PrismaClient;
@@ -377,6 +380,7 @@ describe("connections.complete", () => {
       },
     };
     const prisma = {
+      run: { findMany: vi.fn(async () => []) },
       connection: {
         findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
           where.id === slowRow.id ? { ...slowRow } : { ...otherRow },
@@ -482,6 +486,7 @@ describe("connections.complete", () => {
     const transaction = { open: false };
     const prisma = {
       ...client,
+      run: { findMany: vi.fn(async () => []) },
       // A transaction that rejects leaves the row as it found it.
       $transaction: vi.fn(async (fn: (tx: typeof client) => Promise<unknown>) => {
         const before = { ...row };
@@ -980,6 +985,7 @@ describe("connections.complete", () => {
     };
     const prisma = {
       connection,
+      run: { findMany: vi.fn(async () => []) },
       $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
         fn({
           connection,

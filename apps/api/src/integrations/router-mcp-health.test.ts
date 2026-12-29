@@ -82,6 +82,7 @@ describe("MCP server health", () => {
         return current === value;
       });
     const prisma = {
+      run: { findMany: vi.fn(async () => []) },
       spacePolicy: { findUnique: async () => null, findMany: async () => [] },
       space: {
         findUnique: async () => (options.organizationRole ? { organizationId: "org-1" } : null),
