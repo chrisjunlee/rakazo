@@ -1149,9 +1149,9 @@ describe("BotSettings cached data", () => {
   });
 
   it.each([
-    [{ locality: "remote" as const, address: "100.71.218.115" }, "Computer: Remote 100.71.218.115"],
-    [{ locality: "remote" as const }, "Computer: Remote"],
-    [{ locality: "local" as const }, "Computer: Local"],
+    [{ locality: "remote" as const, address: "100.71.218.115" }, "Remote 100.71.218.115"],
+    [{ locality: "remote" as const }, "Remote"],
+    [{ locality: "local" as const }, "Local"],
     [undefined, "Computer"],
   ])("labels the computer section heading for host %j as %s", async (computerHost, expected) => {
     await act(async () => {
