@@ -172,12 +172,10 @@ export async function openBotPanel(page: Page) {
   }).toPass({ timeout: 20_000 });
 }
 
-/** Opens the bot panel and unfolds its Settings (model, switches, instructions, memory). */
+/** Opens the bot panel and waits for its Settings section (model, switches, instructions, memory). */
 export async function openBotSettings(page: Page) {
   await openBotPanel(page);
-  const toggle = page.getByTestId("bot-settings-advanced").locator("button[aria-expanded]").first();
-  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("bot-settings-advanced")).toBeVisible();
 }
 
 /** Waits for fold-outs to settle before clicking or dragging their contents. */

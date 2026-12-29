@@ -20,7 +20,7 @@ import {
   SectionHeading,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Plus, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, MoreHorizontal, Plus, X } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
@@ -56,8 +56,8 @@ import {
   sameStringList,
 } from "./bot-panel-state";
 import {
-  computerSectionLabel,
   ConversationModeRow,
+  computerSectionLabel,
   DescriptionGroup,
   ModelRow,
   PanelSection,
@@ -150,12 +150,10 @@ export function BotSettings({
   const modelRef = useRef<HTMLDivElement>(null);
   // A model deep link opens Settings, then focuses the model once Settings is shown: a control
   // inside a hidden section cannot take focus.
-  const modelFocusPending = useRef(false);
   useEffect(() => {
-    if (focusModel && view === "settings") {
-      modelFocusPending.current = true;
-      setSettingsOpen(true);
-    }
+    if (!focusModel || view !== "settings") return;
+    modelRef.current?.scrollIntoView?.({ block: "nearest" });
+    modelRef.current?.querySelector<HTMLElement>('[id$="-model"]')?.focus();
   }, [view, focusModel]);
   const [name, setName] = useState(bot.name);
   const savedNameRef = useRef(bot.name);
@@ -216,14 +214,7 @@ export function BotSettings({
     Object.entries(changed).some(([key, on]) => on !== changedBefore[key as keyof typeof changed])
   )
     setChangedBefore(changed);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
-  useEffect(() => {
-    if (!settingsOpen || !modelFocusPending.current) return;
-    modelFocusPending.current = false;
-    modelRef.current?.scrollIntoView?.({ block: "nearest" });
-    modelRef.current?.querySelector<HTMLElement>('[id$="-model"]')?.focus();
-  }, [settingsOpen, view, focusModel]);
   const [claimingEmail, setClaimingEmail] = useState(false);
   const [voiceId, setVoiceId] = useState(bot.voiceId ?? "");
   const [modelKey, setModelKey] = useState(botModelKey(bot));
@@ -733,7 +724,9 @@ export function BotSettings({
               </div>
             </div>
           ) : null}
-          {computer ? <PanelSection label={computerSectionLabel(computerHost)}>{computer}</PanelSection> : null}
+          {computer ? (
+            <PanelSection label={computerSectionLabel(computerHost)}>{computer}</PanelSection>
+          ) : null}
           {vpn && botVpn ? (
             <PanelSection label="Network">
               <BotNetworkCard
@@ -799,22 +792,9 @@ export function BotSettings({
         <MemorySuggestionsSection key={bot.id} botId={bot.id} />
         <div className="mt-6" data-testid="bot-settings-advanced">
           <SectionHeading variant="label" className="flex min-h-6 items-center">
-            <button
-              type="button"
-              aria-expanded={settingsOpen}
-              aria-controls={`${ids}-settings`}
-              onClick={() => setSettingsOpen((open) => !open)}
-              className="-my-2 flex min-h-10 w-full items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Trans>Settings</Trans>
-              <ChevronDown
-                aria-hidden="true"
-                className={`size-3.5 transition-transform ${settingsOpen ? "rotate-180" : ""}`}
-              />
-            </button>
+            <Trans>Settings</Trans>
           </SectionHeading>
-          {/* Stays mounted so an instructions or description draft survives folding it away. */}
-          <div id={`${ids}-settings`} hidden={!settingsOpen} className="space-y-6 pt-2">
+          <div id={`${ids}-settings`} className="space-y-6 pt-2">
             <SettingsCard>
               <ModelRow
                 ids={ids}
@@ -867,10 +847,9 @@ export function BotSettings({
                   }}
                 />
               ) : null}
-              {/* Read only once the settings are open: listing versions reads object storage. */}
-              {settingsOpen && canEdit ? <ComputerAwake botId={bot.id} /> : null}
-              {settingsOpen ? <ComputerHomeVersions botId={bot.id} /> : null}
-              {settingsOpen ? <BrowserRoutingSetting key={bot.id} botId={bot.id} /> : null}
+              {canEdit ? <ComputerAwake botId={bot.id} /> : null}
+              <ComputerHomeVersions botId={bot.id} />
+              <BrowserRoutingSetting key={bot.id} botId={bot.id} />
               {changed.readAloud ? (
                 <SwitchRow
                   id={`${ids}-auto-speak`}
@@ -949,8 +928,8 @@ export function BotSettings({
                 />
               ) : null}
             </SettingsCard>
-            {settingsOpen ? <MeetingSpeechSettings botId={bot.id} canEdit={canEdit} /> : null}
-            {canManageAccess && settingsOpen ? (
+            <MeetingSpeechSettings botId={bot.id} canEdit={canEdit} />
+            {canManageAccess ? (
               <BotAccessSection
                 botId={bot.id}
                 refreshKey={`${bot.computerMode ?? ""}:${bot.updatedAt}`}

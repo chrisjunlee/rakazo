@@ -280,13 +280,9 @@ async function saveProfile() {
   });
 }
 
-async function openSettings() {
-  await act(async () => settingsButton().click());
-}
-
-function settingsButton() {
-  return container.querySelector<HTMLButtonElement>(
-    '[data-testid="bot-settings-advanced"] button',
+function settingsSection() {
+  return container.querySelector<HTMLElement>(
+    '[data-testid="bot-settings-advanced"] [id$="-settings"]',
   )!;
 }
 
@@ -330,7 +326,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("shows the profile and folds the settings away", async () => {
+it("shows the profile with settings always expanded", async () => {
   await render("Billing");
   expect(container.querySelector('[data-testid="bot-profile-header"]')?.textContent).toContain(
     "Ada",
@@ -340,12 +336,11 @@ it("shows the profile and folds the settings away", async () => {
   expect(
     [...container.querySelectorAll("button")].some((button) => button.textContent === "Save"),
   ).toBe(false);
-  const settings = document.getElementById(settingsButton().getAttribute("aria-controls")!)!;
-  expect(settingsButton().getAttribute("aria-expanded")).toBe("false");
-  expect(settings.hidden).toBe(true);
-  await openSettings();
-  expect(settingsButton().getAttribute("aria-expanded")).toBe("true");
+  const settings = settingsSection();
   expect(settings.hidden).toBe(false);
+  expect(
+    container.querySelector('[data-testid="bot-settings-advanced"] button[aria-expanded]'),
+  ).toBeNull();
   expect(settings.querySelector('textarea[id$="-instructions"]')).not.toBeNull();
   expect(settings.querySelector('[data-testid="bot-settings-tools"]')).toBeNull();
   const card = settings.firstElementChild!;
@@ -364,7 +359,6 @@ it("shows the profile and folds the settings away", async () => {
 
 it("saves the browser profile mode toggle on Team Computer", async () => {
   await render("Ops", { computerMode: "team", browserProfileMode: "shared" });
-  await openSettings();
   const toggle = container.querySelector<HTMLButtonElement>('button[id$="-isolated-browser"]');
   expect(toggle).not.toBeNull();
   await act(async () => toggle?.click());
@@ -374,7 +368,6 @@ it("saves the browser profile mode toggle on Team Computer", async () => {
 
 it("hides the browser profile mode toggle on Own computer", async () => {
   await render("Ops", { computerMode: "dedicated", browserProfileMode: "shared" });
-  await openSettings();
   expect(container.querySelector('button[id$="-isolated-browser"]')).toBeNull();
 });
 
@@ -387,7 +380,6 @@ it.each([
     setting: { deviceId: "device-example", hosts: ["www.example.com"] },
   });
   await render();
-  await openSettings();
   await act(flush);
   const route = [...container.querySelectorAll("button")].find(
     (button) => button.textContent === label,
@@ -403,7 +395,6 @@ it.each([
 
 it("asks once before switching who sees the bot's chats", async () => {
   await render("Billing", { canChangeConversationMode: true });
-  await openSettings();
   const field = container.querySelector<HTMLElement>('[role="combobox"][id$="-conversations"]')!;
   const option = (await openOptions(field)).find(
     (entry) => entry.textContent === "Private per member",
@@ -443,7 +434,7 @@ describe("BotSettings model choices", () => {
       modelId: "qwen-m5",
       modelCredentialId: "cred-1",
     });
-    expect(settingsButton().getAttribute("aria-expanded")).toBe("false");
+    expect(settingsSection().hidden).toBe(false);
     expect(
       container.querySelector('[data-testid="bot-profile-header"] [data-testid="bot-model-label"]')
         ?.textContent,
@@ -900,7 +891,7 @@ it("cancels an inline name edit", async () => {
 
 it("focuses the model control for a model deep link", async () => {
   await render("", {}, 1);
-  expect(settingsButton().getAttribute("aria-expanded")).toBe("true");
+  expect(settingsSection().hidden).toBe(false);
   expect(document.activeElement?.id.endsWith("-model")).toBe(true);
 });
 

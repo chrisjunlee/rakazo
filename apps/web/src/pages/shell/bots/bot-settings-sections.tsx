@@ -56,7 +56,11 @@ export function ComputerModePicker({
 
 export function computerSectionLabel(host?: ComputerStatus["host"]) {
   if (host?.locality === "remote") {
-    return host.address ? <Trans>Remote {host.address}</Trans> : <Trans>Remote</Trans>;
+    return (
+      <span className="font-bold text-blue-600 dark:text-blue-400">
+        {host.address ? <Trans>Remote {host.address}</Trans> : <Trans>Remote</Trans>}
+      </span>
+    );
   }
   if (host?.locality === "local") return <Trans>Local</Trans>;
   return <Trans>Computer</Trans>;
