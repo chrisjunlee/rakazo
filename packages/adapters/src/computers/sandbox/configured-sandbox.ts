@@ -21,206 +21,55 @@ import type {
   WorkspaceDirectoryRequest,
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
-import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import type { ComputerResourceOverrides } from "@rakazo/contracts";
 import { credentialDigest } from "../../secrets/credential-digest.js";
 import { cancelComputerRunWork, probeBackgroundWork, providerKeepsHome } from "../computer-idle.js";
-import type { ComputerSettingsVerifyOptions } from "../computer-provider-descriptor.js";
 import {
   computerProviderDescriptor,
   computerProviderRegistry,
 } from "../computer-provider-registry.js";
 import { manageComputerWorkspaceDirectories } from "../computer-workspace.js";
-import type { ComputerGrant } from "../sign-in/computer-sign-in.js";
+import type {
+  BotComputerTarget,
+  ComputerProviderSelection,
+  PoolComputerMachine,
+  StoredComputerSettings,
+} from "./configured-sandbox-settings.js";
+import {
+  applyComputerOverridesToValues,
+  computerOverridesToOptions,
+  computerSettingsForProvider,
+  ENV_MACHINE_PREFIX,
+  findLegacyPoolCandidate,
+  isSameProvisionMachine,
+  normalizeComputerOverrides,
+  overridesDigestOf,
+  pruneStalePoolProviders,
+  resolveMachineTarget,
+  SETTINGS_TTL_MS,
+} from "./configured-sandbox-settings.js";
 import { SandboxConnectionRequiredError, sandboxNotFoundError } from "./sandbox-errors.js";
 import { createSandboxProvider } from "./sandbox-factory.js";
 import { sandboxKindCapabilities } from "./sandbox-kind-capabilities.js";
 
-export const COMPUTER_PROVIDER_SECRET_KIND = "computer-provider";
-/** Record id binding the deployment's encrypted computer settings to its settings row. */
-export const DEPLOYMENT_COMPUTER_PROVIDER_RECORD = "deployment-computer-provider";
-/** Settings change rarely; other instances pick up a change within this window. */
-const SETTINGS_TTL_MS = 5_000;
-export interface StoredComputerSettings {
-  provider: string;
-  values: Record<string, string>;
-  /** Retain other deployment connections for computers already running there. */
-  connections?: Record<string, Record<string, string>>;
-  /** An account's sign-in to the provider, which stands in for `values`. */
-  grant?: ComputerGrant;
-  /** Ciphertext identifies a credential version without retaining another plaintext copy. */
-  ciphertext?: string;
-  /** The account's secret row holding these settings. */
-  secretId?: string;
-}
-export interface ComputerProviderSelection {
-  provider: string;
-  settings: StoredComputerSettings | null;
-}
-export function parseStoredComputerSettings(
-  plaintext: string,
-  verifyOptions?: ComputerSettingsVerifyOptions,
-): StoredComputerSettings | null {
-  try {
-    const value = JSON.parse(plaintext);
-    if (
-      typeof value.provider !== "string" ||
-      !value.values ||
-      typeof value.values !== "object" ||
-      Array.isArray(value.values) ||
-      Object.values(value.values).some((v) => typeof v !== "string")
-    )
-      return null;
-    const grant = parseGrant(value.grant);
-    if (grant === null) return null;
-    const descriptor = computerProviderDescriptor(value.provider);
-    if (grant && !descriptor.signIn) return null;
-    if (!grant) descriptor.verify(value.values, verifyOptions);
-    const connections: Record<string, Record<string, string>> = {};
-    if (value.connections) {
-      for (const [id, values] of Object.entries(value.connections)) {
-        if (
-          !values ||
-          typeof values !== "object" ||
-          Array.isArray(values) ||
-          Object.values(values).some((entry) => typeof entry !== "string")
-        )
-          return null;
-        computerProviderDescriptor(id).verify(values as Record<string, string>, verifyOptions);
-        connections[id] = values as Record<string, string>;
-      }
-    }
-    return {
-      provider: value.provider,
-      values: value.values,
-      ...(grant ? { grant } : {}),
-      ...(Object.keys(connections).length ? { connections } : {}),
-    };
-  } catch {
-    return null;
-  }
-}
-/** Undefined when absent, null when malformed. */
-function parseGrant(value: unknown): ComputerGrant | null | undefined {
-  if (value === undefined) return undefined;
-  if (!value || typeof value !== "object") return null;
-  const { accessToken, refreshToken, expiresAt } = value as Record<string, unknown>;
-  if (typeof accessToken !== "string") return null;
-  if (refreshToken !== undefined && typeof refreshToken !== "string") return null;
-  if (expiresAt !== undefined && typeof expiresAt !== "number") return null;
-  return {
-    accessToken,
-    ...(refreshToken ? { refreshToken } : {}),
-    ...(expiresAt !== undefined ? { expiresAt } : {}),
-  };
-}
-/**
- * `strict` callers route computers, so a store that cannot be read right now fails the call
- * rather than look like a removed connection; Settings stays readable so an admin can replace it.
- */
-async function decryptSettings(
-  secrets: Pick<SecretStore, "load">,
-  secret: { id: string; ciphertext: string },
-  strict: boolean,
-) {
-  let plaintext: string;
-  try {
-    plaintext = await secrets.load(secret.ciphertext, secret.id);
-  } catch (error) {
-    if (strict) throw error;
-    return null;
-  }
-  const settings = parseStoredComputerSettings(plaintext);
-  return settings ? { ...settings, ciphertext: secret.ciphertext } : null;
-}
-export function computerSettingsForProvider(
-  settings: StoredComputerSettings | null,
-  provider: string,
-): StoredComputerSettings | null {
-  if (!settings) return null;
-  const values =
-    settings.provider === provider ? settings.values : settings.connections?.[provider];
-  return values ? { provider, values, ciphertext: settings.ciphertext } : null;
-}
-export async function loadComputerProviderSelection(
-  prisma: PrismaClient,
-  secrets: Pick<SecretStore, "load">,
-  strict = false,
-): Promise<ComputerProviderSelection> {
-  const row = await runAsSystem("read the deployment's computer provider", () =>
-    prisma.deploymentSettings.findUnique({
-      where: { id: "default" },
-      select: { computerProvider: true, computerProviderCipher: true },
-    }),
-  );
-  const settings = row?.computerProviderCipher
-    ? await decryptSettings(
-        secrets,
-        {
-          id: DEPLOYMENT_COMPUTER_PROVIDER_RECORD,
-          ciphertext: row.computerProviderCipher,
-        },
-        strict,
-      )
-    : null;
-  return {
-    provider:
-      settings && settings.provider === row?.computerProvider ? settings.provider : "default",
-    settings,
-  };
-}
-export async function loadAccountComputerSettings(
-  prisma: PrismaClient,
-  secrets: Pick<SecretStore, "load">,
-  userId: string,
-  strict = false,
-) {
-  const secret = await runAsSystem("read account computer settings", () =>
-    prisma.secret.findFirst({
-      where: { userId, spaceId: null, kind: COMPUTER_PROVIDER_SECRET_KIND },
-      orderBy: { createdAt: "desc" },
-      select: { id: true, ciphertext: true },
-    }),
-  );
-  if (!secret) return null;
-  const settings = await decryptSettings(secrets, secret, strict);
-  return settings && computerProviderDescriptor(settings.provider).capabilities.perAccount
-    ? { ...settings, secretId: secret.id }
-    : null;
-}
-export async function loadComputerOwnerSettings(
-  prisma: PrismaClient,
-  secrets: Pick<SecretStore, "load">,
-  homeKey: string,
-  strict = false,
-) {
-  const computer = await runAsSystem("read computer owner", () =>
-    prisma.computer.findUnique({ where: { homeKey }, select: { userId: true, scope: true } }),
-  );
-  return computer?.scope === "team"
-    ? loadAccountComputerSettings(prisma, secrets, computer.userId, strict)
-    : null;
-}
-/** What the computer's row, or the run that started this sandbox, recorded about its connection. */
-export async function computerCreatedOnOwnConnection(
-  prisma: PrismaClient,
-  computer: Pick<ComputerRef, "botId" | "providerRef">,
-): Promise<boolean | undefined> {
-  return runAsSystem("read which connection a computer was created on", async () => {
-    const row = await prisma.computer.findUnique({
-      where: { homeKey: computer.botId },
-      select: { id: true, providerRef: true, ownConnection: true },
-    });
-    if (!row) return undefined;
-    if (row.providerRef === computer.providerRef) return row.ownConnection;
-    const run = await prisma.computerRun.findFirst({
-      where: { computerId: row.id, providerRef: computer.providerRef },
-      orderBy: { startedAt: "desc" },
-      select: { ownConnection: true },
-    });
-    return run?.ownConnection;
-  });
-}
+export type {
+  ComputerProviderSelection,
+  StoredComputerSettings,
+} from "./configured-sandbox-settings.js";
+export {
+  COMPUTER_PROVIDER_SECRET_KIND,
+  computerCreatedOnOwnConnection,
+  computerOverridesToOptions,
+  computerSettingsForProvider,
+  DEPLOYMENT_COMPUTER_PROVIDER_RECORD,
+  loadAccountComputerSettings,
+  loadBotComputerTarget,
+  loadComputerOwnerSettings,
+  loadComputerProviderSelection,
+  loadDeploymentComputerMachines,
+  parseStoredComputerSettings,
+} from "./configured-sandbox-settings.js";
+
 export async function refreshComputerProvider(sandbox: SandboxProvider) {
   if (sandbox instanceof ConfiguredSandbox) await sandbox.refresh();
 }
@@ -253,9 +102,16 @@ export class ConfiguredSandbox implements SandboxProvider {
   private selection: ComputerProviderSelection = { provider: "default", settings: null };
   private selectionLoadedAt = 0;
   private selected?: SandboxProvider;
+  private machines: PoolComputerMachine[] = [];
+  private machinesLoadedAt = 0;
+  private defaultMachineProvider?: SandboxProvider;
   private readonly owners = new Map<
     string,
     { at: number; settings: Promise<StoredComputerSettings | null> }
+  >();
+  private readonly targets = new Map<
+    string,
+    { at: number; target: Promise<BotComputerTarget | null> }
   >();
   private readonly createdOnOwn = new Map<string, boolean>();
   private readonly providers = new Map<
@@ -263,6 +119,7 @@ export class ConfiguredSandbox implements SandboxProvider {
     {
       ciphertext: string;
       digest: string;
+      machineId?: string;
       provider: Promise<SandboxProvider>;
       resolved?: SandboxProvider;
     }
@@ -281,6 +138,10 @@ export class ConfiguredSandbox implements SandboxProvider {
     private readonly options: {
       loadOwn?: (homeKey: string) => Promise<StoredComputerSettings | null>;
       loadOwnUser?: (userId: string) => Promise<StoredComputerSettings | null>;
+      /** Loads deployment computer pool machines (DeploymentComputerMachine rows). */
+      loadMachines?: () => Promise<PoolComputerMachine[]>;
+      /** Loads per-bot assigned computerMachineId and computerOverrides for a homeKey. */
+      loadBotTarget?: (homeKey: string) => Promise<BotComputerTarget | null>;
       /**
        * Whether this sandbox was created on its owner's own connection, or `undefined` when no
        * record says yet. Never changes for a sandbox, so it is kept once known.
@@ -289,11 +150,17 @@ export class ConfiguredSandbox implements SandboxProvider {
         computer: Pick<ComputerRef, "botId" | "providerRef">,
       ) => Promise<boolean | undefined>;
       onSecretChange?: SecretStore["onChange"];
-      createProvider?: (settings: StoredComputerSettings) => Promise<SandboxProvider>;
+      createProvider?: (
+        settings: StoredComputerSettings,
+        context?: { machineId?: string; overrides?: ComputerResourceOverrides | null },
+      ) => Promise<SandboxProvider>;
       /** Per-homeKey provider overrides from SANDBOX_PROVIDER_OVERRIDES. */
       providerOverrides?: Readonly<Record<string, string>>;
       /** Lazily creates a secondary env-configured provider for an override or existing row. */
-      createOverrideProvider?: (kind: string) => Promise<SandboxProvider>;
+      createOverrideProvider?: (
+        kind: string,
+        overrides?: ComputerResourceOverrides | null,
+      ) => Promise<SandboxProvider>;
       /** True when a secondary provider has its required env options configured. */
       hasEnvProvider?: (kind: string) => boolean;
     } = {},
@@ -302,14 +169,40 @@ export class ConfiguredSandbox implements SandboxProvider {
     options.onSecretChange?.((ref) => {
       for (const [key, entry] of this.providers)
         if (entry.ciphertext === ref) this.providers.delete(key);
-      // Evict cached owner settings so a revoked account connection stops immediately.
+      // Evict cached owner, target, and pool machine metadata so a revoked/rotated credential stops immediately.
       this.owners.clear();
+      this.targets.clear();
+      this.machinesLoadedAt = 0;
     });
   }
   /** Rereads everything now; a save on this instance calls it so its change applies at once. */
   async refresh() {
     await this.reload();
     this.owners.clear();
+    this.targets.clear();
+    await this.reloadMachines();
+  }
+  private async reloadMachines() {
+    if (!this.options.loadMachines) {
+      this.machines = [];
+      this.defaultMachineProvider = undefined;
+      this.machinesLoadedAt = Date.now();
+      return this.machines;
+    }
+    const machines = await this.options.loadMachines();
+    pruneStalePoolProviders(this.providers, machines);
+    const defaultMachine = machines.find((machine) => machine.isDefault && machine.settings);
+    this.defaultMachineProvider = defaultMachine
+      ? await this.machineProviderFor(defaultMachine, null)
+      : undefined;
+    this.machines = machines;
+    this.machinesLoadedAt = Date.now();
+    return machines;
+  }
+  private async currentMachines() {
+    if (!this.options.loadMachines) return [];
+    if (Date.now() - this.machinesLoadedAt >= SETTINGS_TTL_MS) return this.reloadMachines();
+    return this.machines;
   }
   private async reload() {
     const selection = await this.load();
@@ -328,38 +221,111 @@ export class ConfiguredSandbox implements SandboxProvider {
     return this.selection;
   }
   private forgetOwner(owner: string) {
-    for (const { id } of computerProviderRegistry) this.providers.delete(`${owner}:${id}`);
+    const prefix = `${owner}:`;
+    for (const key of this.providers.keys()) {
+      if (key.startsWith(prefix)) this.providers.delete(key);
+    }
   }
-  private providerFor(settings: StoredComputerSettings, owner: string) {
+  private machineProviderFor(
+    machine: PoolComputerMachine,
+    overrides: ComputerResourceOverrides | null | undefined,
+  ) {
+    if (!machine.settings) throw new SandboxConnectionRequiredError();
+    const normalizedOverrides = normalizeComputerOverrides(overrides);
+    const mergedValues = applyComputerOverridesToValues(
+      machine.providerKind,
+      machine.settings.values,
+      normalizedOverrides,
+    );
+    const baseDigest = credentialDigest(JSON.stringify(machine.settings.values));
+    const overridesDigest = overridesDigestOf(normalizedOverrides);
+    const effectiveSettings: StoredComputerSettings =
+      mergedValues === machine.settings.values
+        ? machine.settings
+        : { ...machine.settings, values: mergedValues };
+    return this.providerFor(effectiveSettings, `machine:${machine.id}`, {
+      machineId: machine.id,
+      overrides: normalizedOverrides,
+      baseDigest,
+      overridesDigest,
+    });
+  }
+  private providerFor(
+    settings: StoredComputerSettings,
+    owner: string,
+    meta?: {
+      machineId?: string;
+      overrides?: ComputerResourceOverrides | null;
+      baseDigest?: string;
+      overridesDigest?: string;
+    },
+  ) {
+    const normalizedOverrides = normalizeComputerOverrides(meta?.overrides);
+    const overridesDigest = meta?.overridesDigest ?? overridesDigestOf(normalizedOverrides);
+    const effectiveSettings =
+      normalizedOverrides && !meta?.machineId
+        ? {
+            ...settings,
+            values: applyComputerOverridesToValues(
+              settings.provider,
+              settings.values,
+              normalizedOverrides,
+            ),
+          }
+        : settings;
     // A sign-in's tokens rotate in place; the adapter reads them itself, so it outlives each copy.
     const ciphertext =
       settings.grant && settings.secretId
         ? `sign-in:${settings.secretId}`
         : (settings.ciphertext ?? credentialDigest(JSON.stringify(settings)));
-    const digest = credentialDigest(JSON.stringify(settings.values));
-    const cached = this.providers.get(`${owner}:${settings.provider}`);
+    const digest = `${meta?.baseDigest ?? credentialDigest(JSON.stringify(settings.values))}:${overridesDigest}`;
+    const cacheKey = `${owner}:${settings.provider}:${overridesDigest}`;
+    const cached = this.providers.get(cacheKey);
     if (cached?.ciphertext === ciphertext && cached.digest === digest) return cached.provider;
     const provider = this.options.createProvider
-      ? this.options.createProvider(settings)
+      ? this.options.createProvider(effectiveSettings, {
+          ...(meta?.machineId ? { machineId: meta.machineId } : {}),
+          ...(normalizedOverrides ? { overrides: normalizedOverrides } : {}),
+        })
       : createSandboxProvider(
-          settings.provider,
-          computerProviderDescriptor(settings.provider).verify(settings.values),
+          effectiveSettings.provider,
+          computerProviderDescriptor(effectiveSettings.provider).verify(
+            effectiveSettings.values,
+            meta?.machineId ? { scope: "deployment" } : undefined,
+          ),
         );
-    this.providers.delete(`${owner}:${settings.provider}`);
-    this.providers.set(`${owner}:${settings.provider}`, { ciphertext, digest, provider });
+    this.providers.delete(cacheKey);
+    this.providers.set(cacheKey, {
+      ciphertext,
+      digest,
+      ...(meta?.machineId ? { machineId: meta.machineId } : {}),
+      provider,
+    });
     if (this.providers.size > 1000) this.providers.delete(this.providers.keys().next().value!);
     provider.catch(() => {
-      if (this.providers.get(`${owner}:${settings.provider}`)?.provider === provider)
-        this.providers.delete(`${owner}:${settings.provider}`);
+      if (this.providers.get(cacheKey)?.provider === provider) this.providers.delete(cacheKey);
     });
     void provider.then(
       (resolved) => {
-        const entry = this.providers.get(`${owner}:${settings.provider}`);
+        const entry = this.providers.get(cacheKey);
         if (entry?.provider === provider) Object.assign(entry, { resolved });
       },
       () => {},
     );
     return provider;
+  }
+  private async botTarget(homeKey: string, fresh = false): Promise<BotComputerTarget | null> {
+    if (!this.options.loadBotTarget) return null;
+    const cached = this.targets.get(homeKey);
+    if (!fresh && cached && Date.now() - cached.at < SETTINGS_TTL_MS) return cached.target;
+    const target = Promise.resolve(this.options.loadBotTarget(homeKey));
+    this.targets.delete(homeKey);
+    this.targets.set(homeKey, { at: Date.now(), target });
+    if (this.targets.size > 1000) this.targets.delete(this.targets.keys().next().value!);
+    target.catch(() => {
+      if (this.targets.get(homeKey)?.target === target) this.targets.delete(homeKey);
+    });
+    return target;
   }
   private async ownSettings(homeKey: string, fresh = false) {
     const cached = this.owners.get(homeKey);
@@ -385,21 +351,37 @@ export class ConfiguredSandbox implements SandboxProvider {
       (this.overrideKinds.has(kind) || Boolean(this.options.hasEnvProvider?.(kind)))
     );
   }
-  private overrideProviderFor(kind: string): Promise<SandboxProvider> {
-    if (kind === this.primary.describe().id) return Promise.resolve(this.primary);
-    const cached = this.overrideProviders.get(kind);
+  private overrideProviderFor(
+    kind: string,
+    overrides?: ComputerResourceOverrides | null,
+  ): Promise<SandboxProvider> {
+    const normalizedOverrides = normalizeComputerOverrides(overrides);
+    const hasApplicableOverrides =
+      normalizedOverrides !== null &&
+      Object.keys(computerOverridesToOptions(kind, normalizedOverrides)).length > 0;
+    if (kind === this.primary.describe().id && !hasApplicableOverrides) {
+      return Promise.resolve(this.primary);
+    }
+    const overridesDigest = overridesDigestOf(hasApplicableOverrides ? normalizedOverrides : null);
+    const cacheKey = `${kind}:${overridesDigest}`;
+    const cached = this.overrideProviders.get(cacheKey);
     if (cached) return cached.provider;
     const provider = this.options.createOverrideProvider
-      ? this.options.createOverrideProvider(kind)
-      : createSandboxProvider(kind, {});
-    this.overrideProviders.set(kind, { provider });
+      ? hasApplicableOverrides
+        ? this.options.createOverrideProvider(kind, normalizedOverrides)
+        : this.options.createOverrideProvider(kind)
+      : createSandboxProvider(
+          kind,
+          hasApplicableOverrides ? computerOverridesToOptions(kind, normalizedOverrides) : {},
+        );
+    this.overrideProviders.set(cacheKey, { provider });
     provider.catch(() => {
-      if (this.overrideProviders.get(kind)?.provider === provider)
-        this.overrideProviders.delete(kind);
+      if (this.overrideProviders.get(cacheKey)?.provider === provider)
+        this.overrideProviders.delete(cacheKey);
     });
     void provider.then(
       (resolved) => {
-        const entry = this.overrideProviders.get(kind);
+        const entry = this.overrideProviders.get(cacheKey);
         if (entry?.provider === provider) Object.assign(entry, { resolved });
       },
       () => {},
@@ -407,12 +389,50 @@ export class ConfiguredSandbox implements SandboxProvider {
     return provider;
   }
   private async route(
-    computer: Pick<ComputerRef, "kind" | "botId" | "providerRef">,
+    computer: Pick<ComputerRef, "kind" | "botId" | "providerRef" | "machineId">,
     { fresh = false, requireConnection = false } = {},
   ): Promise<SandboxProvider> {
+    // When a Computer row records its pool machineId, route straight to that named machine.
+    if (computer.machineId) {
+      if (computer.machineId.startsWith(ENV_MACHINE_PREFIX)) {
+        const envKind = computer.machineId.slice(ENV_MACHINE_PREFIX.length);
+        if (envKind === this.primary.describe().id) return this.primary;
+        if (this.canUseEnvProvider(envKind)) {
+          const provider = await this.overrideProviderFor(envKind);
+          if (provider.describe().id === envKind) return provider;
+        }
+        if (requireConnection) throw new SandboxConnectionRequiredError();
+        throw sandboxNotFoundError("The computer's provider connection is no longer configured");
+      }
+      const machines = await (fresh ? this.reloadMachines() : this.currentMachines());
+      const machine = machines.find((entry) => entry.id === computer.machineId);
+      if (!machine) {
+        if (!fresh) return this.route(computer, { fresh: true, requireConnection });
+        if (requireConnection) throw new SandboxConnectionRequiredError();
+        throw sandboxNotFoundError("The computer's provider connection is no longer configured");
+      }
+      if (machine.loadError) throw machine.loadError;
+      if (!machine.settings) {
+        if (requireConnection) throw new SandboxConnectionRequiredError();
+        throw sandboxNotFoundError("The computer's provider connection is no longer configured");
+      }
+      return this.machineProviderFor(machine, null);
+    }
+    // Legacy rows (machineId == null): continue routing by kind without breakage.
     // Kinds Settings never selects (Docker, a local host computer) can only belong to the primary,
-    // unless configured as a secondary env provider (e.g. Incus via SANDBOX_PROVIDER_OVERRIDES).
+    // unless configured as a secondary env provider (e.g. Incus via SANDBOX_PROVIDER_OVERRIDES)
+    // or registered in the deployment computer machine pool.
     const descriptor = computerProviderRegistry.find((entry) => entry.id === computer.kind);
+    if (!descriptor && this.options.loadMachines) {
+      const machines = await (fresh ? this.reloadMachines() : this.currentMachines()).catch(
+        (error: unknown) => {
+          if (requireConnection) throw error;
+          return this.machines;
+        },
+      );
+      const candidate = findLegacyPoolCandidate(machines, computer.kind);
+      if (candidate?.settings) return this.machineProviderFor(candidate, null);
+    }
     if (!descriptor && this.canUseEnvProvider(computer.kind)) {
       const provider = await this.overrideProviderFor(computer.kind);
       if (provider.describe().id === computer.kind) return provider;
@@ -461,6 +481,20 @@ export class ConfiguredSandbox implements SandboxProvider {
     const primaryKind =
       (await this.primary.provisionKind?.(computer.botId)) ?? this.primary.describe().id;
     if (computer.kind === primaryKind && (await deploymentOwns(this.primary))) return this.primary;
+    if (this.options.loadMachines) {
+      const machines = await (fresh ? this.reloadMachines() : this.currentMachines()).catch(
+        (error: unknown) => {
+          if (requireConnection) throw error;
+          unreadable = error;
+          return this.machines;
+        },
+      );
+      const candidate = findLegacyPoolCandidate(machines, computer.kind);
+      if (candidate?.settings) {
+        const provider = await this.machineProviderFor(candidate, null);
+        if (await deploymentOwns(provider)) return provider;
+      }
+    }
     if (descriptor && this.canUseEnvProvider(computer.kind)) {
       const provider = await this.overrideProviderFor(computer.kind);
       if (provider.describe().id === computer.kind && (await deploymentOwns(provider)))
@@ -488,26 +522,51 @@ export class ConfiguredSandbox implements SandboxProvider {
     if (this.createdOnOwn.size > 1000)
       this.createdOnOwn.delete(this.createdOnOwn.keys().next().value!);
   }
-  private async target(homeKey?: string) {
-    const overrideKind = this.overrideKindFor(homeKey);
-    if (overrideKind) return this.overrideProviderFor(overrideKind);
-    const own = homeKey ? await this.ownSettings(homeKey) : null;
-    if (own) return this.providerFor(own, homeKey!);
-    // An unreadable store must not stop every computer from starting: use the last settings read.
-    await this.current().catch((error) => {
-      if (!this.selectionLoadedAt) throw error;
+  /**
+   * Resolves the target provider following precedence:
+   * 1. bot.computerMachineId (UI-assigned pool machine or "env:<kind>")
+   * 2. SANDBOX_PROVIDER_OVERRIDES[homeKey] (legacy env pin)
+   * 3. Account personal cloud connection (loadOwn)
+   * 4. Default UI machine (DeploymentComputerMachine.isDefault)
+   * 5. Legacy deploymentSettings selection (when not "default")
+   * 6. Primary env provider (SANDBOX_PROVIDER)
+   */
+  private async resolveTarget(homeKey?: string) {
+    return resolveMachineTarget({
+      homeKey,
+      primary: this.primary,
+      hasLoadMachines: Boolean(this.options.loadMachines),
+      loadBotTarget: (key) => this.botTarget(key),
+      loadOwn: (key) => this.ownSettings(key),
+      overrideKindFor: (key) => this.overrideKindFor(key),
+      canUseEnvProvider: (kind) => this.canUseEnvProvider(kind),
+      currentMachines: () => this.currentMachines(),
+      reloadMachines: () => this.reloadMachines(),
+      machineProviderFor: (machine, overrides) => this.machineProviderFor(machine, overrides),
+      overrideProviderFor: (kind, overrides) => this.overrideProviderFor(kind, overrides),
+      ownProviderFor: (settings, owner, overrides) =>
+        this.providerFor(settings, owner, { overrides }),
+      currentSelection: () => this.current(),
+      selectedProvider: () => this.selected,
+      selectionLoaded: () => Boolean(this.selectionLoadedAt),
+      machinesLoaded: () => Boolean(this.machinesLoadedAt),
+      fallbackMachines: () => this.machines,
+      connectionRequired: () => new SandboxConnectionRequiredError(),
+      notFound: (message) => sandboxNotFoundError(message),
     });
-    return this.selection.provider !== "default" && this.selected ? this.selected : this.primary;
+  }
+  private async target(homeKey?: string) {
+    return (await this.resolveTarget(homeKey)).provider;
   }
   describe() {
     return (
-      this.selection.provider !== "default" && this.selected ? this.selected : this.primary
+      this.defaultMachineProvider ??
+      (this.selection.provider !== "default" && this.selected ? this.selected : this.primary)
     ).describe();
   }
 
   async ownConnection(homeKey: string): Promise<boolean> {
-    if (this.overrideKindFor(homeKey)) return false;
-    return Boolean(await this.ownSettings(homeKey));
+    return (await this.resolveTarget(homeKey)).ownConnection;
   }
 
   async offersPageBrowser(homeKey: string): Promise<boolean> {
@@ -524,19 +583,20 @@ export class ConfiguredSandbox implements SandboxProvider {
     request: Parameters<SandboxProvider["provision"]>[0],
     context: AdapterContext,
   ): Promise<ComputerRef> {
-    const overrideKind = this.overrideKindFor(request.botId);
-    const own = overrideKind ? null : await this.ownSettings(request.botId);
-    const target = overrideKind
-      ? await this.overrideProviderFor(overrideKind)
-      : own
-        ? await this.providerFor(own, request.botId)
-        : await this.target();
+    const resolved = await this.resolveTarget(request.botId);
+    const target = resolved.provider;
+    const own = resolved.ownConnection;
     const kind = target.describe().id;
-    // A reference from the other provider means nothing to this one.
+    // A reference from the other provider or another named machine means nothing to this one.
     const expectedKind = (await target.provisionKind?.(request.botId)) ?? kind;
+    const targetMachineId = resolved.machineId;
+    const sameMachine = isSameProvisionMachine(targetMachineId, request.machineId);
     // A provider that recognises its own sandboxes is trusted to; older rows predate the flag.
     const created =
-      request.providerKind === expectedKind && request.providerRef && !target.ownsReference
+      request.providerKind === expectedKind &&
+      sameMachine &&
+      request.providerRef &&
+      !target.ownsReference
         ? await this.onOwnConnection({
             kind: expectedKind,
             botId: request.botId,
@@ -545,12 +605,16 @@ export class ConfiguredSandbox implements SandboxProvider {
         : undefined;
     // A sandbox on the deployment's connection is unreachable from the owner's, and the reverse.
     const providerRef =
-      request.providerKind === expectedKind && (created ?? Boolean(own)) === Boolean(own)
+      request.providerKind === expectedKind && sameMachine && (created ?? own) === own
         ? request.providerRef
         : undefined;
     const ref = await target.provision({ ...request, providerRef }, context);
-    this.rememberOwnConnection(`${request.botId}:${ref.kind}:${ref.providerRef}`, Boolean(own));
-    return own ? { ...ref, ownConnection: true } : ref;
+    this.rememberOwnConnection(`${request.botId}:${ref.kind}:${ref.providerRef}`, own);
+    return {
+      ...ref,
+      ...(own ? { ownConnection: true } : {}),
+      ...(targetMachineId ? { machineId: targetMachineId } : {}),
+    };
   }
 
   async isRunning(computer: ComputerRef, context: AdapterContext) {
@@ -711,8 +775,23 @@ export class ConfiguredSandbox implements SandboxProvider {
   }
 
   billsWhileRunning(computer: ComputerRef): boolean {
+    if (computer.machineId) {
+      if (computer.machineId.startsWith(ENV_MACHINE_PREFIX)) {
+        const envKind = computer.machineId.slice(ENV_MACHINE_PREFIX.length);
+        if (envKind === this.primary.describe().id)
+          return this.primary.billsWhileRunning?.(computer) ?? false;
+        const cached = this.overrideProviders.get(`${envKind}:none`);
+        if (cached?.resolved) return cached.resolved.billsWhileRunning?.(computer) ?? false;
+        return computerProviderRegistry.some((entry) => entry.id === envKind);
+      }
+      for (const entry of this.providers.values()) {
+        if (entry.machineId === computer.machineId && entry.resolved)
+          return entry.resolved.billsWhileRunning?.(computer) ?? false;
+      }
+      return true;
+    }
     if (this.canUseEnvProvider(computer.kind)) {
-      const cached = this.overrideProviders.get(computer.kind);
+      const cached = this.overrideProviders.get(`${computer.kind}:none`);
       if (cached?.resolved) return cached.resolved.billsWhileRunning?.(computer) ?? false;
       return computerProviderRegistry.some((entry) => entry.id === computer.kind);
     }

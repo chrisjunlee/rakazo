@@ -239,6 +239,8 @@ export interface RouterDeps {
     /** Keys the hash that names an invited address in the security log, so it can't be guessed. */
     invitationRecipientKey: string;
     sandboxProvider: string;
+    /** Per-homeKey provider overrides from SANDBOX_PROVIDER_OVERRIDES. */
+    sandboxProviderOverrides?: Readonly<Record<string, string>>;
     /** Non-secret host addresses (hostname/IP only) by provider kind. */
     sandboxHostAddresses?: Readonly<Record<string, string>>;
     /** Non-secret virtual env machine entries derived from configured sandbox env vars. */
@@ -338,6 +340,9 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
       .update("organization-invitation-recipient")
       .digest("hex"),
     sandboxProvider: env.sandboxProvider,
+    ...(env.sandboxOptions.providerOverrides
+      ? { sandboxProviderOverrides: env.sandboxOptions.providerOverrides }
+      : {}),
     sandboxHostAddresses: sandboxHostAddressesFromOptions(env.sandboxOptions),
     envSandboxMachines: envSandboxMachineEntriesFromOptions(
       env.sandboxProvider,

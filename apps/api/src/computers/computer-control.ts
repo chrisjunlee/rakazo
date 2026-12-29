@@ -56,7 +56,11 @@ import {
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
 import { computerContext } from "../routes/shared.js";
-import { resolveComputerWork, toComputerStatus } from "./computer-status.js";
+import {
+  resolveComputerHostMeta,
+  resolveComputerWork,
+  toComputerStatus,
+} from "./computer-status.js";
 
 /** What changing who controls a screen needs. */
 type ControlDeps = Pick<RouterDeps, "prisma" | "events" | "jobs" | "sandbox">;
@@ -159,7 +163,7 @@ export async function computerStatus(
         controlHolder: "none",
         homeRevision: "empty",
       });
-  const [work, shared, repairWork] = await Promise.all([
+  const [work, shared, repairWork, hostMeta] = await Promise.all([
     resolveComputerWork(deps.prisma, {
       computer: bot.computer,
       botId,
@@ -173,6 +177,13 @@ export async function computerStatus(
         botId,
         sandboxKindCapabilities(bot.computer.kind).inPlaceUpdate,
       ),
+    resolveComputerHostMeta(deps.prisma, {
+      computer: bot.computer,
+      botComputerMachineId: bot.computerMachineId,
+      providerOverrides: deps.env.sandboxProviderOverrides,
+      envSandboxMachines: deps.env.envSandboxMachines,
+      sandboxHostAddresses: deps.env.sandboxHostAddresses,
+    }),
   ]);
   const status = toComputerStatus(
     botId,
@@ -181,6 +192,7 @@ export async function computerStatus(
     shared,
     actor.userId,
     deps.env.sandboxHostAddresses,
+    hostMeta,
   );
   if (
     bot.computer?.state === "running" &&

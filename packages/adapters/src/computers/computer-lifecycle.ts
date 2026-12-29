@@ -116,7 +116,6 @@ export class ComputerRecoveryRequiredError extends Error {
     this.name = "ComputerRecoveryRequiredError";
   }
 }
-
 export { toComputerRef } from "./screens/computer-support.js";
 
 /**
@@ -476,6 +475,7 @@ export async function provisionComputer(
               homePath,
               providerRef: existing.providerRef ?? undefined,
               providerKind: existing.kind,
+              ...(existing.machineId ? { machineId: existing.machineId } : {}),
               // A save from an older release has no time; the provider keeps its own state then.
               savedAt:
                 existing.homeRevision === "empty"
@@ -690,6 +690,7 @@ export async function provisionComputer(
           ...(applyBrowser && !browser ? { hasOptionalBrowser: false } : {}),
           providerRef: ref.providerRef,
           kind: ref.kind,
+          ...(ref.machineId !== undefined ? { machineId: ref.machineId } : {}),
           ownConnection: ref.ownConnection === true,
           restorePending: false,
           restoreRetryAt: null,

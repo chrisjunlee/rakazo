@@ -94,6 +94,8 @@ export interface ComputerRef {
   trial?: boolean;
   /** Runs on a provider account its owner connected, which pays for it instead of the deployment. */
   ownConnection?: boolean;
+  /** Pool machine id that provisioned `providerRef` (e.g. DeploymentComputerMachine.id or "env:<provider>"). */
+  machineId?: string;
 }
 
 export type WorkspaceDirectoryRequest =

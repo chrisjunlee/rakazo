@@ -1,6 +1,10 @@
 import { ComputerStatusSchema } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { resolveComputerWork, toComputerStatus } from "./computer-status.js";
+import {
+  resolveComputerHostMeta,
+  resolveComputerWork,
+  toComputerStatus,
+} from "./computer-status.js";
 
 describe("toComputerStatus", () => {
   it("shows a quarantined computer as an error without making its screen available", () => {
@@ -395,5 +399,89 @@ describe("host metadata", () => {
     expect(
       ComputerStatusSchema.parse(toComputerStatus("bot", { ...base, kind: "none" })).host,
     ).toBeUndefined();
+  });
+
+  it("populates named machine metadata and envPinned accurately", async () => {
+    const prisma = {
+      deploymentComputerMachine: {
+        findUnique: async ({ where }: { where: { id: string } }) =>
+          where.id === "m-m4"
+            ? {
+                id: "m-m4",
+                name: "M4 LAN Incus",
+                providerKind: "incus",
+                hostAddress: "100.71.218.115",
+              }
+            : null,
+      },
+    };
+    const base = {
+      state: "running",
+      scope: "dedicated",
+      controlHolder: "none",
+      homeRevision: "saved",
+    };
+
+    const namedMeta = await resolveComputerHostMeta(prisma as never, {
+      computer: { kind: "incus", homeKey: "bot-1", machineId: "m-m4" },
+      botComputerMachineId: "m-m4",
+      providerOverrides: { "bot-1": "incus" },
+    });
+    expect(
+      ComputerStatusSchema.parse(
+        toComputerStatus(
+          "bot",
+          { ...base, kind: "incus" },
+          undefined,
+          false,
+          undefined,
+          undefined,
+          namedMeta,
+        ),
+      ).host,
+    ).toEqual({
+      locality: "remote",
+      address: "100.71.218.115",
+      machineId: "m-m4",
+      machineName: "M4 LAN Incus",
+      providerKind: "incus",
+    });
+
+    // envPinned is true ONLY when bot.computerMachineId is null and SANDBOX_PROVIDER_OVERRIDES routes it
+    const envMeta = await resolveComputerHostMeta(prisma as never, {
+      computer: { kind: "incus", homeKey: "bot-env", machineId: null },
+      botComputerMachineId: null,
+      providerOverrides: { "bot-env": "incus" },
+      sandboxHostAddresses: { incus: "100.71.218.99" },
+    });
+    expect(
+      ComputerStatusSchema.parse(
+        toComputerStatus(
+          "bot",
+          { ...base, kind: "incus" },
+          undefined,
+          false,
+          undefined,
+          undefined,
+          envMeta,
+        ),
+      ).host,
+    ).toEqual({
+      locality: "remote",
+      address: "100.71.218.99",
+      machineId: "env:incus",
+      machineName: "Incus (Environment)",
+      providerKind: "incus",
+      envPinned: true,
+    });
+
+    // Explicitly UI-assigned env:incus is NOT envPinned
+    const explicitEnvMeta = await resolveComputerHostMeta(prisma as never, {
+      computer: { kind: "incus", homeKey: "bot-env", machineId: "env:incus" },
+      botComputerMachineId: "env:incus",
+      providerOverrides: { "bot-env": "incus" },
+      sandboxHostAddresses: { incus: "100.71.218.99" },
+    });
+    expect(explicitEnvMeta?.envPinned).toBeUndefined();
   });
 });

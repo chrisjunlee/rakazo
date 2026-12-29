@@ -161,6 +161,7 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
       homePath: string;
       providerRef?: string;
       providerKind?: ComputerRef["kind"];
+      machineId?: string;
       /**
        * When the saved workspace a replacement would restore was read from the computer. A
        * provider that can only bring `providerRef` back from an older snapshot of its own

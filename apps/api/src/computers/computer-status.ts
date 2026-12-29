@@ -1,4 +1,6 @@
+import type { EnvSandboxMachineEntry } from "@rakazo/adapters";
 import {
+  computerProviderDisplayName,
   currentSaveLimit,
   DISK_WARNING_PERCENT,
   diskUsedPercent,
@@ -10,7 +12,7 @@ import type { ComputerStatus } from "@rakazo/contracts";
 import { ComputerBackupSchema, Id } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { readJsonColumn, runsOnComputer } from "@rakazo/db";
+import { readJsonColumn, runAsSystem, runsOnComputer } from "@rakazo/db";
 
 /** What this bot is doing with its computer: which run holds it, and whether one waits for a person. */
 export async function resolveComputerWork(
@@ -76,15 +78,106 @@ const inventorySchema = ComputerBackupSchema.extend({
   revision: Id,
 });
 
+interface ComputerHostMeta {
+  machineId?: string | null;
+  machineName?: string | null;
+  providerKind?: string | null;
+  address?: string | null;
+  envPinned?: boolean;
+}
+
+export async function resolveComputerHostMeta(
+  prisma: Pick<PrismaClient, "deploymentComputerMachine">,
+  input: {
+    computer: {
+      kind: string;
+      homeKey?: string | null;
+      machineId?: string | null;
+    } | null;
+    botComputerMachineId?: string | null;
+    providerOverrides?: Readonly<Record<string, string>>;
+    envSandboxMachines?: readonly EnvSandboxMachineEntry[];
+    sandboxHostAddresses?: Readonly<Record<string, string>>;
+  },
+): Promise<ComputerHostMeta | undefined> {
+  const { computer } = input;
+  if (!computer) return undefined;
+  const envPinned = Boolean(
+    !input.botComputerMachineId &&
+      computer.homeKey &&
+      input.providerOverrides &&
+      Object.hasOwn(input.providerOverrides, computer.homeKey),
+  );
+  const pinnedKind =
+    envPinned && computer.homeKey ? input.providerOverrides?.[computer.homeKey] : undefined;
+  const machineId =
+    computer.machineId ??
+    input.botComputerMachineId ??
+    (pinnedKind ? `env:${pinnedKind}` : undefined);
+
+  if (machineId && !machineId.startsWith("env:")) {
+    const machine = await runAsSystem("read computer host machine metadata", () =>
+      prisma.deploymentComputerMachine.findUnique({
+        where: { id: machineId },
+        select: { id: true, name: true, providerKind: true, hostAddress: true },
+      }),
+    );
+    if (machine) {
+      return {
+        machineId: machine.id,
+        machineName: machine.name,
+        providerKind: machine.providerKind,
+        ...(machine.hostAddress ? { address: machine.hostAddress } : {}),
+        ...(envPinned ? { envPinned: true } : {}),
+      };
+    }
+  }
+
+  if (machineId?.startsWith("env:")) {
+    const envKind = machineId.slice(4);
+    const entry = input.envSandboxMachines?.find((item) => item.kind === envKind);
+    const address = entry?.hostAddress ?? input.sandboxHostAddresses?.[envKind];
+    return {
+      machineId,
+      machineName: entry?.name ?? `${computerProviderDisplayName(envKind)} (Environment)`,
+      providerKind: envKind,
+      ...(address ? { address } : {}),
+      ...(envPinned ? { envPinned: true } : {}),
+    };
+  }
+
+  if (!sandboxHostLocality(computer.kind)) return undefined;
+  const envEntry = input.envSandboxMachines?.find((item) => item.kind === computer.kind);
+  const address = envEntry?.hostAddress ?? input.sandboxHostAddresses?.[computer.kind];
+  return {
+    providerKind: computer.kind,
+    ...(envEntry ? { machineId: `env:${envEntry.kind}`, machineName: envEntry.name } : {}),
+    ...(address ? { address } : {}),
+    ...(envPinned ? { envPinned: true } : {}),
+  };
+}
+
 function resolveComputerHost(
   kind: string | null | undefined,
   hostAddresses?: Readonly<Record<string, string>>,
+  hostMeta?: ComputerHostMeta,
 ): ComputerStatus["host"] {
-  const locality = sandboxHostLocality(kind);
-  if (!locality || !kind) return undefined;
-  const address =
-    hostAddresses && Object.hasOwn(hostAddresses, kind) ? hostAddresses[kind] : undefined;
-  return address ? { locality, address } : { locality };
+  const effectiveKind = hostMeta?.providerKind ?? kind ?? undefined;
+  const locality = sandboxHostLocality(effectiveKind);
+  if (!locality || !effectiveKind) return undefined;
+  const envAddress =
+    hostAddresses && Object.hasOwn(hostAddresses, effectiveKind)
+      ? hostAddresses[effectiveKind]
+      : undefined;
+  const address = hostMeta?.address ?? envAddress;
+  return {
+    locality,
+    ...(address ? { address } : {}),
+    ...(hostMeta?.machineId ? { machineId: hostMeta.machineId } : {}),
+    ...(hostMeta?.machineName ? { machineName: hostMeta.machineName } : {}),
+    ...(hostMeta?.providerKind ? { providerKind: hostMeta.providerKind } : {}),
+    ...(hostMeta?.envPinned ? { envPinned: true } : {}),
+  };
 }
 
 export function toComputerStatus(
@@ -115,6 +208,7 @@ export function toComputerStatus(
   shared = false,
   viewerId?: string,
   hostAddresses?: Readonly<Record<string, string>>,
+  hostMeta?: ComputerHostMeta,
 ): ComputerStatus {
   const controlledByOther = Boolean(
     viewerId && computer?.controlHolder === "user" && !holdsUserControl(computer, viewerId),
@@ -167,7 +261,7 @@ export function toComputerStatus(
     !providerAllowsForceRestart(computer) ||
     computer.state === "quarantined" ||
     Boolean(computer.maintenanceId);
-  const host = resolveComputerHost(kind, hostAddresses);
+  const host = resolveComputerHost(kind, hostAddresses, hostMeta);
   return {
     botId,
     ...(computer?.id ? { computerId: computer.id } : {}),

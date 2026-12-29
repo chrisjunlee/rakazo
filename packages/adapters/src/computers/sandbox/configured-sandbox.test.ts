@@ -895,3 +895,416 @@ describe("ConfiguredSandbox per-homeKey providerOverrides", () => {
     expect(createOverrideProvider).not.toHaveBeenCalled();
   });
 });
+
+describe("ConfiguredSandbox multi-machine pool routing and resource overrides", () => {
+  const incusValues = (host: string, cert = "cert-1", cpuLimit = "2") => ({
+    url: `https://${host}:8443`,
+    clientCert: `-----BEGIN CERTIFICATE-----\n${cert}\n-----END CERTIFICATE-----`,
+    clientKey: "-----BEGIN PRIVATE KEY-----\nkey-1\n-----END PRIVATE KEY-----",
+    cpuLimit,
+    memoryLimit: "2GiB",
+  });
+
+  function makeMachineProvider(tag: string) {
+    const calls: string[] = [];
+    const base = new FakeSandboxProvider();
+    const descriptor = base.describe();
+    const provider: SandboxProvider = Object.assign(base, {
+      describe: () => ({ ...descriptor, id: "incus" }),
+      provision: async (request: Parameters<SandboxProvider["provision"]>[0]) => {
+        calls.push(`provision:${request.botId}:${request.providerRef ?? "fresh"}`);
+        return {
+          id: `${tag}-${request.botId}`,
+          botId: request.botId,
+          kind: "incus",
+          providerRef: `${tag}-${request.botId}`,
+        };
+      },
+      listFiles: async (computer: ComputerRef) => {
+        calls.push(`listFiles:${computer.providerRef}`);
+        return [];
+      },
+      stop: async (computer: ComputerRef) => {
+        calls.push(`stop:${computer.providerRef}`);
+      },
+    });
+    return { provider, calls };
+  }
+
+  it("routes two distinct Incus pool machines concurrently without collision", async () => {
+    const m1 = makeMachineProvider("m4-lan");
+    const m2 = makeMachineProvider("linux-box");
+    const created: Array<{ machineId?: string; url?: string; cpuLimit?: string }> = [];
+    const machines = [
+      {
+        id: "machine-m4",
+        name: "M4 LAN Incus",
+        providerKind: "incus",
+        hostAddress: "100.71.218.115",
+        defaults: {},
+        isDefault: false,
+        settings: {
+          provider: "incus",
+          values: incusValues("100.71.218.115", "cert-m4"),
+          ciphertext: "cipher-m4",
+        },
+      },
+      {
+        id: "machine-linux",
+        name: "Linux Box Incus",
+        providerKind: "incus",
+        hostAddress: "100.71.218.200",
+        defaults: {},
+        isDefault: false,
+        settings: {
+          provider: "incus",
+          values: incusValues("100.71.218.200", "cert-linux"),
+          ciphertext: "cipher-linux",
+        },
+      },
+    ];
+    const botTargets = new Map([
+      ["bot-a", { computerMachineId: "machine-m4", computerOverrides: null }],
+      ["bot-b", { computerMachineId: "machine-linux", computerOverrides: null }],
+    ]);
+    const sandbox = new ConfiguredSandbox(
+      new FakeSandboxProvider(),
+      async () => ({ provider: "default", settings: null }),
+      {
+        loadMachines: async () => machines,
+        loadBotTarget: async (homeKey) => botTargets.get(homeKey) ?? null,
+        createProvider: async (chosen, context) => {
+          created.push({
+            machineId: context?.machineId,
+            url: chosen.values.url,
+            cpuLimit: chosen.values.cpuLimit,
+          });
+          return context?.machineId === "machine-m4" ? m1.provider : m2.provider;
+        },
+      },
+    );
+    await sandbox.refresh();
+
+    const refA = await sandbox.provision({ botId: "bot-a", homePath: "/h/a" }, ctx);
+    const refB = await sandbox.provision({ botId: "bot-b", homePath: "/h/b" }, ctx);
+    expect(refA).toMatchObject({
+      kind: "incus",
+      machineId: "machine-m4",
+      providerRef: "m4-lan-bot-a",
+    });
+    expect(refB).toMatchObject({
+      kind: "incus",
+      machineId: "machine-linux",
+      providerRef: "linux-box-bot-b",
+    });
+
+    await sandbox.listFiles(refA, "", ctx);
+    await sandbox.listFiles(refB, "", ctx);
+    expect(m1.calls).toEqual(["provision:bot-a:fresh", "listFiles:m4-lan-bot-a"]);
+    expect(m2.calls).toEqual(["provision:bot-b:fresh", "listFiles:linux-box-bot-b"]);
+    expect(created).toHaveLength(2);
+  });
+
+  it("enforces exact precedence: bot.computerMachineId > SANDBOX_PROVIDER_OVERRIDES > account > default UI machine > primary", async () => {
+    const primary = new FakeSandboxProvider();
+    const mUi = makeMachineProvider("ui-assigned");
+    const mDefault = makeMachineProvider("ui-default");
+    const mEnv = makeMachineProvider("env-override");
+    const account = new TestDesktop();
+
+    const machines = [
+      {
+        id: "m-ui",
+        name: "Assigned Incus",
+        providerKind: "incus",
+        hostAddress: "100.71.218.10",
+        defaults: {},
+        isDefault: false,
+        settings: { provider: "incus", values: incusValues("100.71.218.10"), ciphertext: "c-ui" },
+      },
+      {
+        id: "m-default",
+        name: "Default Incus",
+        providerKind: "incus",
+        hostAddress: "100.71.218.20",
+        defaults: {},
+        isDefault: true,
+        settings: {
+          provider: "incus",
+          values: incusValues("100.71.218.20"),
+          ciphertext: "c-def",
+        },
+      },
+    ];
+    const botTargets = new Map([
+      ["bot-assigned", { computerMachineId: "m-ui", computerOverrides: null }],
+    ]);
+    const own = new Map<string, StoredComputerSettings>([
+      ["bot-assigned", settings],
+      ["bot-env", settings],
+      ["bot-account", settings],
+    ]);
+    const sandbox = new ConfiguredSandbox(
+      primary,
+      async () => ({ provider: "default", settings: null }),
+      {
+        loadMachines: async () => machines,
+        loadBotTarget: async (homeKey) => botTargets.get(homeKey) ?? null,
+        loadOwn: async (homeKey) => own.get(homeKey) ?? null,
+        providerOverrides: {
+          "bot-assigned": "incus",
+          "bot-env": "incus",
+        },
+        createOverrideProvider: async () => mEnv.provider,
+        createProvider: async (chosen, context) => {
+          if (context?.machineId === "m-ui") return mUi.provider;
+          if (context?.machineId === "m-default") return mDefault.provider;
+          return account.provider(chosen.values.desktopId);
+        },
+      },
+    );
+    await sandbox.refresh();
+
+    // 1. UI-assigned wins over env override & account & default
+    expect(await sandbox.provision({ botId: "bot-assigned", homePath: "/h" }, ctx)).toMatchObject({
+      machineId: "m-ui",
+      providerRef: "ui-assigned-bot-assigned",
+    });
+    expect(await sandbox.ownConnection("bot-assigned")).toBe(false);
+
+    // 2. Env override wins over account & default
+    expect(await sandbox.provision({ botId: "bot-env", homePath: "/h" }, ctx)).toMatchObject({
+      machineId: "env:incus",
+      providerRef: "env-override-bot-env",
+    });
+    expect(await sandbox.ownConnection("bot-env")).toBe(false);
+
+    // 3. Account connection wins over default UI machine
+    expect(await sandbox.provision({ botId: "bot-account", homePath: "/h" }, ctx)).toMatchObject({
+      kind: "desktop",
+      ownConnection: true,
+    });
+    expect(await sandbox.ownConnection("bot-account")).toBe(true);
+
+    // 4. Default UI machine wins over primary
+    expect(await sandbox.provision({ botId: "bot-default", homePath: "/h" }, ctx)).toMatchObject({
+      machineId: "m-default",
+      providerRef: "ui-default-bot-default",
+    });
+
+    // 5. Without default UI machine, falls back to primary
+    machines[1]!.isDefault = false;
+    await sandbox.refresh();
+    expect(await sandbox.provision({ botId: "bot-primary", homePath: "/h" }, ctx)).toMatchObject({
+      kind: "fake",
+      machineId: "env:fake",
+    });
+  });
+
+  it("merges per-bot computerOverrides without mutating the shared machine adapter and isolates cache by overridesDigest", async () => {
+    const seenOptions: Array<{ cpuLimit?: string; memoryLimit?: string; computerImage?: string }> =
+      [];
+    const machines = [
+      {
+        id: "m1",
+        name: "M4 Incus",
+        providerKind: "incus",
+        hostAddress: "100.71.218.115",
+        defaults: {},
+        isDefault: false,
+        settings: {
+          provider: "incus",
+          values: incusValues("100.71.218.115", "cert-1", "2"),
+          ciphertext: "cipher-1",
+        },
+      },
+    ];
+    const botTargets = new Map([
+      ["bot-base", { computerMachineId: "m1", computerOverrides: null }],
+      [
+        "bot-beefy",
+        {
+          computerMachineId: "m1",
+          computerOverrides: { cpuLimit: "6", memoryLimit: "8GiB", computerImage: "custom:v2" },
+        },
+      ],
+      ["bot-other-cpu", { computerMachineId: "m1", computerOverrides: { cpuLimit: "4" } }],
+    ]);
+    const sandbox = new ConfiguredSandbox(
+      new FakeSandboxProvider(),
+      async () => ({ provider: "default", settings: null }),
+      {
+        loadMachines: async () => machines,
+        loadBotTarget: async (homeKey) => botTargets.get(homeKey) ?? null,
+        createProvider: async (chosen) => {
+          seenOptions.push({
+            cpuLimit: chosen.values.cpuLimit,
+            memoryLimit: chosen.values.memoryLimit,
+            computerImage: chosen.values.computerImage,
+          });
+          return makeMachineProvider(`cpu-${chosen.values.cpuLimit}`).provider;
+        },
+      },
+    );
+    await sandbox.refresh();
+
+    expect(await sandbox.provision({ botId: "bot-base", homePath: "/h" }, ctx)).toMatchObject({
+      providerRef: "cpu-2-bot-base",
+    });
+    expect(await sandbox.provision({ botId: "bot-beefy", homePath: "/h" }, ctx)).toMatchObject({
+      providerRef: "cpu-6-bot-beefy",
+    });
+    expect(await sandbox.provision({ botId: "bot-other-cpu", homePath: "/h" }, ctx)).toMatchObject({
+      providerRef: "cpu-4-bot-other-cpu",
+    });
+    // Shared machine settings remain untouched.
+    expect(machines[0]!.settings.values.cpuLimit).toBe("2");
+    expect(seenOptions).toEqual([
+      { cpuLimit: "2", memoryLimit: "2GiB", computerImage: undefined },
+      { cpuLimit: "6", memoryLimit: "8GiB", computerImage: "custom:v2" },
+      { cpuLimit: "4", memoryLimit: "2GiB", computerImage: undefined },
+    ]);
+
+    // Repeat calls reuse cached adapters per overridesDigest.
+    await sandbox.provision({ botId: "bot-beefy", homePath: "/h" }, ctx);
+    expect(seenOptions).toHaveLength(3);
+  });
+
+  it("evicts stale pool machine adapters on cert rotation via refresh() and onSecretChange", async () => {
+    let changed: ((ref: string) => void) | undefined;
+    let machines = [
+      {
+        id: "m1",
+        name: "M4 Incus",
+        providerKind: "incus",
+        hostAddress: "100.71.218.115",
+        defaults: {},
+        isDefault: true,
+        settings: {
+          provider: "incus",
+          values: incusValues("100.71.218.115", "cert-old"),
+          ciphertext: "cipher-old",
+        },
+      },
+    ];
+    const certsSeen: string[] = [];
+    const sandbox = new ConfiguredSandbox(
+      new FakeSandboxProvider(),
+      async () => ({ provider: "default", settings: null }),
+      {
+        loadMachines: async () => machines,
+        onSecretChange: (listener) => {
+          changed = listener;
+          return () => {};
+        },
+        createProvider: async (chosen) => {
+          certsSeen.push(chosen.values.clientCert ?? "");
+          return makeMachineProvider("m1").provider;
+        },
+      },
+    );
+    await sandbox.refresh();
+    expect(certsSeen).toHaveLength(1);
+    expect(certsSeen[0]).toContain("cert-old");
+
+    // Cert rotation via refresh()
+    machines = [
+      {
+        ...machines[0]!,
+        settings: {
+          provider: "incus",
+          values: incusValues("100.71.218.115", "cert-new"),
+          ciphertext: "cipher-new",
+        },
+      },
+    ];
+    await sandbox.refresh();
+    expect(certsSeen).toHaveLength(2);
+    expect(certsSeen[1]).toContain("cert-new");
+
+    // Eviction via SecretStore.onChange
+    changed?.("cipher-new");
+    await sandbox.refresh();
+    expect(certsSeen).toHaveLength(3);
+  });
+
+  it("clears providerRef when switching a bot from one named machine to another of the same kind", async () => {
+    const m1 = makeMachineProvider("m1");
+    const m2 = makeMachineProvider("m2");
+    const botTargets = new Map([
+      ["bot-a", { computerMachineId: "machine-2", computerOverrides: null }],
+    ]);
+    const machines = [
+      {
+        id: "machine-1",
+        name: "M1",
+        providerKind: "incus",
+        hostAddress: "100.71.218.1",
+        defaults: {},
+        isDefault: false,
+        settings: { provider: "incus", values: incusValues("100.71.218.1"), ciphertext: "c1" },
+      },
+      {
+        id: "machine-2",
+        name: "M2",
+        providerKind: "incus",
+        hostAddress: "100.71.218.2",
+        defaults: {},
+        isDefault: false,
+        settings: { provider: "incus", values: incusValues("100.71.218.2"), ciphertext: "c2" },
+      },
+    ];
+    const sandbox = new ConfiguredSandbox(
+      new FakeSandboxProvider(),
+      async () => ({ provider: "default", settings: null }),
+      {
+        loadMachines: async () => machines,
+        loadBotTarget: async (homeKey) => botTargets.get(homeKey) ?? null,
+        createProvider: async (_, context) =>
+          context?.machineId === "machine-1" ? m1.provider : m2.provider,
+      },
+    );
+    await sandbox.refresh();
+    const ref = await sandbox.provision(
+      {
+        botId: "bot-a",
+        homePath: "/h",
+        providerKind: "incus",
+        providerRef: "m1-bot-a",
+        machineId: "machine-1",
+      },
+      ctx,
+    );
+    expect(ref).toMatchObject({ machineId: "machine-2", providerRef: "m2-bot-a" });
+    expect(m2.calls).toEqual(["provision:bot-a:fresh"]);
+  });
+
+  it("keeps routing legacy Computer rows with machineId=null via legacy kind resolution", async () => {
+    const legacy = makeMachineProvider("legacy");
+    const sandbox = new ConfiguredSandbox(
+      new FakeSandboxProvider(),
+      async () => ({ provider: "default", settings: null }),
+      {
+        loadMachines: async () => [
+          {
+            id: "legacy-deployment-provider",
+            name: "Legacy Incus",
+            providerKind: "incus",
+            hostAddress: "100.71.218.115",
+            defaults: {},
+            isDefault: false,
+            settings: {
+              provider: "incus",
+              values: incusValues("100.71.218.115"),
+              ciphertext: "c-legacy",
+            },
+          },
+        ],
+        createProvider: async () => legacy.provider,
+      },
+    );
+    await sandbox.refresh();
+    await sandbox.stop({ id: "c1", botId: "old-bot", kind: "incus", providerRef: "old-ref" }, ctx);
+    expect(legacy.calls).toEqual(["stop:old-ref"]);
+  });
+});

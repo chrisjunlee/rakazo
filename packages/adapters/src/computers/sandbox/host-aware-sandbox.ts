@@ -38,9 +38,12 @@ import { computerSignInToken } from "../sign-in/computer-sign-in-token.js";
 import {
   ConfiguredSandbox,
   computerCreatedOnOwnConnection,
+  computerOverridesToOptions,
   loadAccountComputerSettings,
+  loadBotComputerTarget,
   loadComputerOwnerSettings,
   loadComputerProviderSelection,
+  loadDeploymentComputerMachines,
 } from "./configured-sandbox.js";
 import { RemoteDiskSandbox } from "./remote-disk-sandbox.js";
 import type { SandboxProviderOptions } from "./sandbox-factory.js";
@@ -68,10 +71,13 @@ export async function createRunSandbox(
       onSecretChange: secrets.onChange?.bind(secrets),
       loadOwn: (homeKey) => loadComputerOwnerSettings(prisma, secrets, homeKey, true),
       loadOwnUser: (userId) => loadAccountComputerSettings(prisma, secrets, userId, true),
+      loadMachines: () => loadDeploymentComputerMachines(prisma, secrets),
+      loadBotTarget: (homeKey) => loadBotComputerTarget(prisma, homeKey),
       createdOnOwnConnection: (computer) => computerCreatedOnOwnConnection(prisma, computer),
-      createProvider: (settings) => {
+      createProvider: (settings, providerCtx) => {
         const descriptor = computerProviderDescriptor(settings.provider);
         const { grant, secretId } = settings;
+        const verifyOptions = providerCtx?.machineId ? { scope: "deployment" as const } : undefined;
         const connection =
           grant && secretId
             ? descriptor.signedInOptions(
@@ -80,11 +86,15 @@ export async function createRunSandbox(
                   { ...settings, grant, secretId },
                 ),
               )
-            : descriptor.verify(settings.values);
+            : descriptor.verify(settings.values, verifyOptions);
         return createBaseRunSandbox(settings.provider, { ...opts, ...connection });
       },
       providerOverrides: opts.providerOverrides,
-      createOverrideProvider: (overrideKind) => createBaseRunSandbox(overrideKind, opts),
+      createOverrideProvider: (overrideKind, overrides) =>
+        createBaseRunSandbox(overrideKind, {
+          ...opts,
+          ...computerOverridesToOptions(overrideKind, overrides),
+        }),
       hasEnvProvider: (overrideKind) => hasConfiguredSandboxProviderOptions(overrideKind, opts),
     },
   );
@@ -218,6 +228,7 @@ export class HostAwareSandbox implements SandboxProvider {
       homePath: string;
       providerRef?: string;
       providerKind?: ComputerRef["kind"];
+      machineId?: string;
     },
     context: AdapterContext,
   ) {

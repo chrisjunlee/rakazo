@@ -1,3 +1,4 @@
+import type { EnvSandboxMachineEntry } from "@rakazo/adapters";
 import type { ThreadSnapshot } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
@@ -15,7 +16,11 @@ import {
   Prisma,
   spaceIsShared,
 } from "@rakazo/db";
-import { resolveComputerWork, toComputerStatus } from "../computers/computer-status.js";
+import {
+  resolveComputerHostMeta,
+  resolveComputerWork,
+  toComputerStatus,
+} from "../computers/computer-status.js";
 import { THREAD_INITIAL_PAGE_SIZE } from "../routes/shared.js";
 import { loadMessagePage } from "./thread-message-pages.js";
 import { findRetryableReplySource } from "./thread-retry.js";
@@ -52,7 +57,14 @@ function loadLiveEvents(tx: Prisma.TransactionClient, threadId: string, runs: { 
 }
 
 export async function threadSnapshot(
-  deps: { prisma: PrismaClient; env?: { sandboxHostAddresses?: Readonly<Record<string, string>> } },
+  deps: {
+    prisma: PrismaClient;
+    env?: {
+      sandboxHostAddresses?: Readonly<Record<string, string>>;
+      sandboxProviderOverrides?: Readonly<Record<string, string>>;
+      envSandboxMachines?: readonly EnvSandboxMachineEntry[];
+    };
+  },
   target: ThreadTarget,
   viewerId?: string,
 ): Promise<ThreadSnapshot> {
@@ -160,6 +172,13 @@ export async function threadSnapshot(
       },
       { timeout: 15_000, maxWait: 5_000 },
     );
+    const hostMeta = await resolveComputerHostMeta(deps.prisma, {
+      computer: core.computer,
+      botComputerMachineId: target.bot.computerMachineId,
+      providerOverrides: deps.env?.sandboxProviderOverrides,
+      envSandboxMachines: deps.env?.envSandboxMachines,
+      sandboxHostAddresses: deps.env?.sandboxHostAddresses,
+    });
     return {
       botId: target.botId,
       threadId: target.threadId,
@@ -175,6 +194,7 @@ export async function threadSnapshot(
         core.shared,
         viewerId,
         deps.env?.sandboxHostAddresses,
+        hostMeta,
       ),
     };
   }
