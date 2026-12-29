@@ -219,7 +219,7 @@ describeWithDatabase("Composio catalog reconciliation", () => {
       const started = await begin(request, context);
       // The connection is removed while the provider is still answering.
       await asSystem(handles.prisma).connection.updateMany({
-        where: { spaceId: actor.spaceId, userId: actor.userId, provider: "GMAIL" },
+        where: { spaceId: null, userId: actor.userId, provider: "GMAIL" },
         data: { status: "revoked" },
       });
       return started;
@@ -265,7 +265,7 @@ describeWithDatabase("Composio catalog reconciliation", () => {
     vi.spyOn(composio, "begin").mockImplementation(async (request, context) => {
       const started = await begin(request, context);
       await asSystem(handles.prisma).connection.updateMany({
-        where: { spaceId: actor.spaceId, userId: actor.userId, provider: "GMAIL" },
+        where: { spaceId: null, userId: actor.userId, provider: "GMAIL" },
         data: { status: "revoked" },
       });
       return started;
@@ -348,6 +348,7 @@ describeWithDatabase("Composio catalog reconciliation", () => {
     const actor = await rpc<Actor>(app, cookie, "me");
     const cleanup = {
       spaceId: actor.spaceId,
+      connectionSpaceId: null,
       userId: actor.userId,
       connectorId: "pipedream",
       provider: "linear",
@@ -376,7 +377,7 @@ describeWithDatabase("Composio catalog reconciliation", () => {
       // The second connection is removed while the provider is still answering.
       await asSystem(handles.prisma).connection.updateMany({
         where: {
-          spaceId: actor.spaceId,
+          spaceId: null,
           userId: actor.userId,
           provider: "linear",
           id: { not: sibling.connectionId },
@@ -417,6 +418,7 @@ describeWithDatabase("Composio catalog reconciliation", () => {
     });
     const cleanup = {
       spaceId: actor.spaceId,
+      connectionSpaceId: null,
       userId: actor.userId,
       connectorId: "composio",
       provider: "GMAIL",
@@ -430,7 +432,7 @@ describeWithDatabase("Composio catalog reconciliation", () => {
   it("leaves the authorization to its row when a begin's save turns out to have landed", async () => {
     const cookie = await signup(app, `landed-save-${stamp}@rakazo.test`, "Landed Save");
     const actor = await rpc<Actor>(app, cookie, "me");
-    const own = { spaceId: actor.spaceId, userId: actor.userId, provider: "GMAIL" };
+    const own = { spaceId: null, userId: actor.userId, provider: "GMAIL" };
     const cancelled = vi.spyOn(composio, "cancelAuthorizationRequest");
     const begin = composio.begin.bind(composio);
     let state = "";
@@ -464,7 +466,13 @@ describeWithDatabase("Composio catalog reconciliation", () => {
     // The removal read the row under the provider lock and found the authorization in use.
     expect(cancelled).not.toHaveBeenCalled();
     expect(await composio.listConnectedAccountIds(actor.userId, "GMAIL")).toEqual([state]);
-    const cleanup = { ...own, connectorId: "composio", ref: state };
+    const cleanup = {
+      ...own,
+      spaceId: actor.spaceId,
+      connectionSpaceId: null,
+      connectorId: "composio",
+      ref: state,
+    };
 
     // The job reads it the same way. (This queue cannot delete a job inside a transaction.)
     await runCleanupNow(cleanup);
@@ -482,7 +490,7 @@ describeWithDatabase("Composio catalog reconciliation", () => {
     vi.spyOn(composio, "begin").mockImplementationOnce(async () => {
       await asSystem(handles.prisma).connection.updateMany({
         where: {
-          spaceId: actor.spaceId,
+          spaceId: null,
           userId: actor.userId,
           provider: "GMAIL",
           id: { not: connectionId },
@@ -518,7 +526,7 @@ describeWithDatabase("Composio catalog reconciliation", () => {
    */
   function failNextBeginSave(
     connector: ComposioConnector | PipedreamConnector,
-    own: { spaceId: string; userId: string; provider: string },
+    own: { spaceId: string | null; userId: string; provider: string },
     left: "saved" | "unsaved",
   ) {
     const rows = asSystem(handles.prisma).connection;
@@ -555,7 +563,7 @@ describeWithDatabase("Composio catalog reconciliation", () => {
   it("keeps a saved authorization on its row when the save reports a failure, so a later begin cannot drop it", async () => {
     const cookie = await signup(app, `saved-row-${stamp}@rakazo.test`, "Saved Row");
     const actor = await rpc<Actor>(app, cookie, "me");
-    const own = { spaceId: actor.spaceId, userId: actor.userId, provider: "GMAIL" };
+    const own = { spaceId: null, userId: actor.userId, provider: "GMAIL" };
     const cancelled = vi.spyOn(composio, "cancelAuthorizationRequest");
     const answer = failNextBeginSave(composio, own, "saved");
     const start = () =>
@@ -586,7 +594,13 @@ describeWithDatabase("Composio catalog reconciliation", () => {
     expect(await rows()).toContainEqual(saved);
 
     // Its job finds the authorization in use too.
-    await runCleanupNow({ ...own, connectorId: "composio", ref: answer.state });
+    await runCleanupNow({
+      ...own,
+      spaceId: actor.spaceId,
+      connectionSpaceId: null,
+      connectorId: "composio",
+      ref: answer.state,
+    });
     expect(cancelled).not.toHaveBeenCalled();
     expect(await composio.listConnectedAccountIds(actor.userId, "GMAIL")).toContain(answer.state);
   });
@@ -594,8 +608,13 @@ describeWithDatabase("Composio catalog reconciliation", () => {
   it("removes what a failed begin left under the app's name although its own row is still there", async () => {
     const cookie = await signup(app, `own-row-${stamp}@rakazo.test`, "Own Row");
     const actor = await rpc<Actor>(app, cookie, "me");
-    const own = { spaceId: actor.spaceId, userId: actor.userId, provider: "linear" };
-    const cleanup = { ...own, connectorId: "pipedream" };
+    const own = { spaceId: null, userId: actor.userId, provider: "linear" };
+    const cleanup = {
+      ...own,
+      spaceId: actor.spaceId,
+      connectionSpaceId: null,
+      connectorId: "pipedream",
+    };
     const swept = vi.spyOn(pipedream, "revokeUnreferencedAccounts");
     const failures = cleanupFailures();
     failNextBeginSave(pipedream, own, "unsaved");
@@ -631,6 +650,7 @@ describeWithDatabase("Composio catalog reconciliation", () => {
     const actor = await rpc<Actor>(app, cookie, "me");
     const cleanup = {
       spaceId: actor.spaceId,
+      connectionSpaceId: null,
       userId: actor.userId,
       connectorId: "pipedream",
       provider: "linear",
@@ -640,7 +660,7 @@ describeWithDatabase("Composio catalog reconciliation", () => {
       const started = await begin(request, context);
       // The connection is removed while the provider is still answering.
       await asSystem(handles.prisma).connection.updateMany({
-        where: { spaceId: actor.spaceId, userId: actor.userId, provider: "linear" },
+        where: { spaceId: null, userId: actor.userId, provider: "linear" },
         data: { status: "revoked" },
       });
       return started;
