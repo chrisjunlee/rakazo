@@ -752,7 +752,7 @@ describeWithDatabase("Composio catalog reconciliation", () => {
       await connectedGmail("shared-account");
     const sibling = await asSystem(handles.prisma).connection.create({
       data: {
-        spaceId: actor.spaceId,
+        spaceId: null,
         userId: actor.userId,
         connectorId: "composio",
         provider: "GMAIL",
