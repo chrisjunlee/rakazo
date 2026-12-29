@@ -147,6 +147,19 @@ vi.mock("../../components/computers/ComputerDeviceSettings", () => ({
 vi.mock("../../components/computers/ComputersUnavailableHint", () => ({
   computersAreUnavailable: () => false,
 }));
+const computerMachinesSubpage = vi.hoisted(() => ({
+  setter: null as ((active: boolean) => void) | null,
+}));
+vi.mock("../../components/computers/ComputerMachinesSettings", () => ({
+  ComputerMachinesSettings: ({
+    onSubpageChange,
+  }: {
+    onSubpageChange?: (active: boolean) => void;
+  }) => {
+    computerMachinesSubpage.setter = onSubpageChange ?? null;
+    return <div data-testid="computer-machines-stub" />;
+  },
+}));
 
 import { SettingsOverlay } from "./SettingsOverlay";
 
@@ -403,9 +416,21 @@ it("offers Computers once the account has a cloud computer, with its size and pa
     expect(some.container.querySelector('[data-testid="settings-nav-computer"]')?.textContent).toBe(
       "Computers",
     );
+    expect(some.container.querySelector('[data-testid="computer-machines-stub"]')).not.toBeNull();
+    expect(some.container.querySelector('[data-testid="cloud-computers"]')).not.toBeNull();
+    expect(some.container.querySelector('[data-testid="computer-devices"]')).not.toBeNull();
+
+    // Opening a machine sub-page hides sibling groups until Back is pressed.
+    await act(async () => computerMachinesSubpage.setter?.(true));
+    expect(some.container.querySelector('[data-testid="computer-machines-stub"]')).not.toBeNull();
+    expect(some.container.querySelector('[data-testid="cloud-computers"]')).toBeNull();
+    expect(some.container.querySelector('[data-testid="computer-devices"]')).toBeNull();
+
+    await act(async () => computerMachinesSubpage.setter?.(false));
     expect(some.container.querySelector('[data-testid="cloud-computers"]')).not.toBeNull();
     expect(some.container.querySelector('[data-testid="computer-devices"]')).not.toBeNull();
   } finally {
+    computerMachinesSubpage.setter = null;
     cloudComputerSize.current = false;
     await some.cleanup();
   }

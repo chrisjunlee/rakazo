@@ -23,6 +23,7 @@ import {
   userDevicesQuery,
   useThisComputer,
 } from "../../components/computers/ComputerDeviceSettings";
+import { ComputerMachinesSettings } from "../../components/computers/ComputerMachinesSettings";
 import { computersAreUnavailable } from "../../components/computers/ComputersUnavailableHint";
 import { PhonePairingSettings } from "../../components/computers/PhonePairingSettings";
 import { DesktopUpdateSection } from "../../components/DesktopUpdates";
@@ -153,6 +154,7 @@ export function SettingsOverlay({
   const [memoryBusy, setMemoryBusy] = useState(false);
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [organizationPage, setOrganizationPage] = useState<OrganizationPage>("main");
+  const [computerSubpage, setComputerSubpage] = useState(false);
   // A new object holds the hint for another four seconds; null lets it go.
   const [recoveryHold, setRecoveryHold] = useState<object | null>(null);
   const keepComputerRecovery = recoveryHold !== null;
@@ -226,6 +228,10 @@ export function SettingsOverlay({
 
   useEffect(() => {
     if (section !== "organization") setOrganizationPage("main");
+  }, [section]);
+
+  useEffect(() => {
+    if (section !== "computer") setComputerSubpage(false);
   }, [section]);
 
   useEffect(() => {
@@ -577,22 +583,29 @@ export function SettingsOverlay({
                   ) : null}
                   {section === "computer" ? (
                     <div className="space-y-8">
-                      {hasPhoneAccess ? <PhonePairingSettings /> : null}
-                      <ComputerSettingsPanel
-                        setup={showComputerSetup}
-                        sandboxProvider={sandboxProvider}
-                        onSandboxProviderChange={(next) => {
-                          onSandboxProviderChange?.(next);
-                          holdComputerRecovery();
-                        }}
-                        onRecoveryDismissed={releaseComputerRecovery}
-                        computerSettingsEnabled={computerSettingsEnabled}
-                      >
-                        <CloudComputerSizes
-                          onUpgrade={billingEnabled ? () => onSectionChange("billing") : undefined}
-                        />
-                      </ComputerSettingsPanel>
-                      <ComputerDeviceSettings />
+                      <ComputerMachinesSettings onSubpageChange={setComputerSubpage} />
+                      {computerSubpage ? null : (
+                        <>
+                          {hasPhoneAccess ? <PhonePairingSettings /> : null}
+                          <ComputerSettingsPanel
+                            setup={showComputerSetup}
+                            sandboxProvider={sandboxProvider}
+                            onSandboxProviderChange={(next) => {
+                              onSandboxProviderChange?.(next);
+                              holdComputerRecovery();
+                            }}
+                            onRecoveryDismissed={releaseComputerRecovery}
+                            computerSettingsEnabled={computerSettingsEnabled}
+                          >
+                            <CloudComputerSizes
+                              onUpgrade={
+                                billingEnabled ? () => onSectionChange("billing") : undefined
+                              }
+                            />
+                          </ComputerSettingsPanel>
+                          <ComputerDeviceSettings />
+                        </>
+                      )}
                     </div>
                   ) : null}
                   {section === "labs" ? (
