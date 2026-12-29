@@ -115,6 +115,10 @@ export const ComputerStatusSchema = z.object({
     .object({
       locality: z.enum(["local", "remote"]),
       address: z.string().min(1).optional(),
+      machineId: z.string().min(1).optional(),
+      machineName: z.string().min(1).optional(),
+      providerKind: z.string().min(1).optional(),
+      envPinned: z.boolean().optional(),
     })
     .optional(),
   /** Set only while the user should see that the disk is nearly full. */
@@ -179,8 +183,15 @@ export const ComputerProviderDescriptorSchema = z.object({
   id: z.string(),
   displayName: z.string(),
   fields: z.array(ComputerProviderFieldSchema),
-  /** `signIn`: an account connects it by signing in to the provider instead of entering keys. */
-  capabilities: z.object({ perAccount: z.boolean(), signIn: z.boolean() }),
+  /**
+   * `signIn`: an account connects it by signing in to the provider instead of entering keys.
+   * `allowPrivateUrls`: admin-only deployment machines may connect to private/LAN HTTPS URLs.
+   */
+  capabilities: z.object({
+    perAccount: z.boolean(),
+    signIn: z.boolean(),
+    allowPrivateUrls: z.boolean().optional(),
+  }),
 });
 export type ComputerProviderDescriptor = z.infer<typeof ComputerProviderDescriptorSchema>;
 export const ComputerProviderSettingsSchema = z.object({

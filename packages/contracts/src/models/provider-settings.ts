@@ -10,6 +10,8 @@ export const ProviderSettingsFieldSchema = z.object({
   key: z.string(),
   label: z.string(),
   kind: z.enum(["text", "secret", "url", "select", "toggle", "list"]),
+  /** Optional format hint for text/secret inputs (e.g. PEM certificate/key upload or paste). */
+  format: z.enum(["pem"]).optional(),
   required: z.boolean(),
   options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
   validation: z.enum(["public-https"]).optional(),

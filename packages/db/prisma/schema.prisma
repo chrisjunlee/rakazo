@@ -1240,6 +1240,20 @@ model DeploymentSettings {
   @@map("deployment_settings")
 }
 
+model DeploymentComputerMachine {
+  id           String   @id @default(cuid())
+  name         String
+  providerKind String
+  hostAddress  String?
+  defaults     Json?
+  configCipher String   @map("config_cipher")
+  isDefault    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("deployment_computer_machines")
+}
+
 /// Append-only security audit trail. No foreign keys, so an account deletion
 /// keeps the record of what happened; retention pruning is the only delete.
 /// Never stores message content, secrets, or tokens.
@@ -1443,6 +1457,10 @@ model Bot {
   computerId        String?
   computer          Computer?         @relation(fields: [computerId], references: [id], onDelete: SetNull)
   computerSwitching Boolean           @default(false)
+  /// Pool machine id: either a DeploymentComputerMachine.id or a virtual env id ("env:<provider>").
+  computerMachineId String?           @map("computer_machine_id")
+  /// Per-bot non-secret resource overrides; null inherits machine defaults.
+  computerOverrides Json?             @map("computer_overrides")
   browserEgress     Json?
   voiceId           String?
   speakInInternalMeetings Boolean @default(false)
@@ -1509,6 +1527,7 @@ model Bot {
   @@index([spaceId, userId, archivedAt, pinned, updatedAt])
   @@index([sectionId])
   @@index([computerId])
+  @@index([computerMachineId])
   @@index([parentBotId])
   @@index([modelCredentialId])
   @@map("bots")
@@ -2682,6 +2701,8 @@ model Computer {
   homeDiskId              String?                  @unique
   homeDiskMountTokenId    String?
   kind                    String
+  /// Pool machine id that provisioned `providerRef` (e.g. CUID or "env:<provider>").
+  machineId               String?                  @map("machine_id")
   providerRef             String?
   state                   String                   @default("stopped")
   controlHolder           String                   @default("none")
@@ -2728,6 +2749,7 @@ model Computer {
   @@index([spaceId, scope])
   @@index([userId])
   @@index([memberBotId])
+  @@index([machineId])
   @@map("computers")
 }
 
