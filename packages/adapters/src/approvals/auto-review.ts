@@ -27,8 +27,9 @@ import {
 } from "./auto-review.prompt.js";
 import { decisionModel, includedDecisionModel } from "./decision-models.js";
 
-const DEFAULT_TIMEOUT_MS = 10_000;
-const MAX_ARGS_CHARS = 8_000;
+const DEFAULT_TIMEOUT_MS = 25_000;
+const MAX_TIMEOUT_MS = 60_000;
+const MAX_ARGS_CHARS = 32_000;
 const MAX_REASON_CHARS = 160;
 const SENSITIVE_REVIEW_ARG_KEY =
   /password|secret|token|api[_-]?key|authorization|cookie|credential/i;
@@ -57,7 +58,7 @@ export function autoReviewTimeoutMs(env: NodeJS.ProcessEnv = process.env): numbe
   const raw = env.RAKAZO_AUTO_REVIEW_TIMEOUT_MS?.trim();
   if (!raw) return DEFAULT_TIMEOUT_MS;
   const value = Number(raw);
-  if (!Number.isFinite(value) || value < 200 || value > 30_000) return DEFAULT_TIMEOUT_MS;
+  if (!Number.isFinite(value) || value < 200 || value > MAX_TIMEOUT_MS) return DEFAULT_TIMEOUT_MS;
   return Math.floor(value);
 }
 

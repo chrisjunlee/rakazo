@@ -552,6 +552,7 @@ export async function connectRun(
     spaceId: run.spaceId,
     userId: run.userId,
     botId: bot.id,
+    screenId: undefined as string | undefined,
     runId,
     screenLeaseId: screenLeaseIdForRun(computerLease, runId, fence),
     signal: runAbortController.signal,

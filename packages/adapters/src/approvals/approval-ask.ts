@@ -277,9 +277,12 @@ export function buildApprovalAskBlock(
     ),
     detail: safeDetail,
     ...(fetchSite ? { site: fetchSite } : {}),
-    // Fetches can ask about many sites, so the owner can stop being asked about any of them. A
-    // flag rather than an action, so apps that predate it keep showing the usual card.
-    ...(toolName === "web_fetch" && fetchSite && !onceOnly && fullScopeShown
+    // Fetches and page navigations can ask about many sites, so the owner can stop being asked
+    // about any of them. A flag rather than an action, so older apps keep showing the usual card.
+    ...((toolName === "web_fetch" || toolName === "browser_navigate") &&
+    fetchSite &&
+    !onceOnly &&
+    fullScopeShown
       ? { anySite: true as const }
       : {}),
     status: "pending",

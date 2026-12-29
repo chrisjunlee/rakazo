@@ -1,5 +1,6 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { canReleaseScreenLease, canTakeScreenLease } from "@rakazo/core/node/screen-lease";
+import { isSharedTeamScreenId } from "@rakazo/core/node/shared-browser-profile";
 
 /** How the page browser helper's own failures begin, which the failure log reads. */
 export const PAGE_BROWSER_TIMED_OUT = "Page browser timed out";
@@ -41,7 +42,7 @@ export class BrowserStillRunningError extends Error {
 }
 
 export function screenSessionKey(context: AdapterContext): string {
-  return context.botId ?? "default";
+  return context.screenId ?? context.botId ?? "default";
 }
 
 export class SingleScreenClaimTracker {
@@ -53,16 +54,21 @@ export class SingleScreenClaimTracker {
     if (owner && owner.screenKey !== key) {
       throw new ComputerScreenUnavailableError();
     }
-    if (owner && !canTakeScreenLease(owner.leaseId, context.screenLeaseId)) {
+    if (
+      owner &&
+      !isSharedTeamScreenId(key) &&
+      !canTakeScreenLease(owner.leaseId, context.screenLeaseId)
+    ) {
       if (context.screenLeaseId && owner.leaseId && context.screenLeaseId !== owner.leaseId) {
         throw new ComputerScreenUnavailableError();
       }
     }
     this.owners.set(computerId, {
       screenKey: key,
-      leaseId: canTakeScreenLease(owner?.leaseId, context.screenLeaseId)
-        ? context.screenLeaseId
-        : (owner?.leaseId ?? context.screenLeaseId),
+      leaseId:
+        isSharedTeamScreenId(key) || canTakeScreenLease(owner?.leaseId, context.screenLeaseId)
+          ? context.screenLeaseId
+          : (owner?.leaseId ?? context.screenLeaseId),
     });
   }
 

@@ -303,6 +303,12 @@ export const fleetTools: ConnectorTool[] = [
         },
         teamChatRules: { type: "string", maxLength: TEAM_CHAT_RULES_MAX_LENGTH },
         memoryScope: { type: "string", enum: [...MemoryScopeSchema.options] },
+        browserProfile: {
+          type: "string",
+          enum: ["shared", "isolated"],
+          description:
+            'Browser profile on a Team Computer: "shared" (default, shares logins/cookies across bots) or "isolated" (dedicated Chrome instance). Private computers always use an isolated profile.',
+        },
         disableTools: {
           type: "array",
           items: { type: "string" },

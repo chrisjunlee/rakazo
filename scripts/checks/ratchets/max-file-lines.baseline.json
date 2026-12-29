@@ -6,7 +6,7 @@
   "apps/www/src/components/ProductDemo.tsx": 422,
   "apps/www/src/styles/global.css": 5047,
   "infra/sandboxes/supervisor/src/computer-spec.ts": 4,
-  "infra/sandboxes/supervisor/src/routes.ts": 86,
+  "infra/sandboxes/supervisor/src/routes.ts": 85,
   "infra/updater/src/index.ts": 18,
   "packages/adapters/src/bots/child-bots.ts": 56,
   "packages/adapters/src/computers/computer-idle.ts": 29,

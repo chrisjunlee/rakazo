@@ -4,7 +4,7 @@ import { FleetHelperSummarySchema } from "../fleet/fleet.js";
 import { ConversationModeSchema, Id, ReplyModeSchema, ThinkingLevelSchema } from "../ids.js";
 import { AGENT_SECRET_NAME_PATTERN } from "./agent-secret-name.js";
 import { BotAvatarSetSchema, BotAvatarValueSchema } from "./bot-avatar.js";
-import { MemoryScopeSchema } from "./bot-memory.js";
+import { BrowserProfileModeSchema, MemoryScopeSchema } from "./bot-memory.js";
 
 /** The spawn key of the bot a new account starts with. */
 export const FIRST_BOT_SPAWN_KEY = "onboarding:first";
@@ -120,6 +120,7 @@ export const BotSchema = z.object({
   snoozedUntil: z.string().nullable().optional(),
   parentBotId: Id.nullable(),
   memoryScope: MemoryScopeSchema.nullable(),
+  browserProfileMode: BrowserProfileModeSchema.nullable().optional(),
   threadId: Id,
   preview: z.string(),
   status: z.string(),

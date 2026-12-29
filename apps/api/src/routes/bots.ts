@@ -502,6 +502,9 @@ export function botsRoutes(ctx: RouterContext) {
             avatarSetPinned: owner && avatarSet !== resolveBotAvatarSet(owner.botAvatarSet),
             pinned: input.pinned,
             memoryScope: input.memoryScope,
+            ...(input.browserProfileMode !== undefined
+              ? { browserProfileMode: input.browserProfileMode }
+              : {}),
             sectionId: input.sectionId,
             voiceId: input.voiceId,
             autoSpeak: input.autoSpeak,

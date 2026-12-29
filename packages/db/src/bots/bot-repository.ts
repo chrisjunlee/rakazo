@@ -141,6 +141,7 @@ function mapBot(
     archivedAt: Date | null;
     parentBotId: string | null;
     memoryScope: string | null;
+    browserProfileMode?: string | null;
     createdAt: Date;
     updatedAt: Date;
     thread: {
@@ -197,6 +198,7 @@ function mapBot(
     snoozedUntil: snoozedUntilFor(bot.thread),
     parentBotId: bot.parentBotId,
     memoryScope: bot.memoryScope as "isolated" | "shared" | null,
+    browserProfileMode: (bot.browserProfileMode as "shared" | "isolated" | null) ?? null,
     threadId: bot.thread.id,
     preview,
     status,

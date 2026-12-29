@@ -73,6 +73,7 @@ export async function prepareOwnBotUpdate(
       teamChatAmbientEnabled: true,
       teamChatRules: true,
       memoryScope: true,
+      browserProfileMode: true,
       disabledBuiltinTools: true,
     },
   });

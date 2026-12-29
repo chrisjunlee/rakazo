@@ -365,6 +365,11 @@
       "development": "./src/node/desktop-runtime.ts",
       "default": "./src/node/desktop-runtime.ts"
     },
+    "./node/shared-browser-profile": {
+      "types": "./src/node/shared-browser-profile.ts",
+      "development": "./src/node/shared-browser-profile.ts",
+      "default": "./src/node/shared-browser-profile.ts"
+    },
     "./node/local-signup": {
       "types": "./src/node/local-signup.ts",
       "development": "./src/node/local-signup.ts",

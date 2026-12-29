@@ -35,6 +35,7 @@ export type OwnBotSettingsRow = {
   teamChatAmbientEnabled: boolean;
   teamChatRules: string;
   memoryScope: string | null;
+  browserProfileMode?: string | null;
   disabledBuiltinTools: string[];
 };
 
@@ -111,6 +112,7 @@ export async function readOwnBotSettings(
     // Rules can be long, so only a whole read carries them, never a page of instructions.
     ...(bot.teamChatRules && !paging ? { teamChatRules: bot.teamChatRules } : {}),
     ...(bot.memoryScope ? { memoryScope: bot.memoryScope } : {}),
+    browserProfile: bot.browserProfileMode ?? "shared",
     disabledTools: bot.disabledBuiltinTools,
     models,
     ...(moreProviders ? { moreProviders } : {}),

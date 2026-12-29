@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ComputerRef } from "@rakazo/adapter-kit";
+import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
 import {
   COMPUTER_DAMAGED_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
@@ -9,6 +9,7 @@ import {
   COMPUTER_UNRESPONSIVE_ERROR,
   isComputerAllowanceUsed,
 } from "@rakazo/contracts";
+import { isSharedTeamScreenId, resolveBotScreenId } from "@rakazo/core/node/shared-browser-profile";
 import type { PrismaClient } from "@rakazo/db";
 import { hasActiveComputerControl } from "@rakazo/db";
 import {
@@ -16,6 +17,22 @@ import {
   toComputerRef,
 } from "../../computers/computer-lifecycle.js";
 import { isSandboxDamagedError } from "../../computers/sandbox/sandbox-errors.js";
+
+/** Assign the bot's screen/browser profile key and return whether to keep it warm across runs. */
+export function assignRunScreen(
+  context: Pick<AdapterContext, "screenId">,
+  computerMode: string,
+  spaceId: string,
+  bot: { id: string; browserProfileMode?: string | null },
+): boolean {
+  context.screenId = resolveBotScreenId({
+    computerMode,
+    spaceId,
+    botId: bot.id,
+    browserProfileMode: bot.browserProfileMode,
+  });
+  return isSharedTeamScreenId(context.screenId);
+}
 
 /** Bind a resumed save to the original guest without putting its provider reference in the turn. */
 export function workspaceSaveTarget(id: string, ref: ComputerRef) {

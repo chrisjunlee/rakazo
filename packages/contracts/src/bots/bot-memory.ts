@@ -16,6 +16,7 @@ export function isEmptyBotMemory(doc: Pick<MemoryDocument, "path" | "content">):
 }
 
 export const MemoryScopeSchema = z.enum(["isolated", "shared"]);
+export const BrowserProfileModeSchema = z.enum(["shared", "isolated"]);
 
 export const MemoryDocumentSchema = z.object({
   id: Id,

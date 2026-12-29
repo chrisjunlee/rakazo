@@ -8,6 +8,8 @@ export interface AdapterContext {
   spaceId: string;
   userId: string;
   botId?: string;
+  /** Screen / browser profile session key; defaults to `botId` when unset. */
+  screenId?: string;
   runId?: string;
   /** A stored route selects by identity, so discovery may include colliding display names. */
   pinnedWatch?: boolean;

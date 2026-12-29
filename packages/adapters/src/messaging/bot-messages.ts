@@ -495,6 +495,7 @@ export async function messageBot(
               taskId: task.id,
               trigger: "bot_message",
               sourceMessageId: inbound.id,
+              delegatedFromRunId: run.id,
             },
             select: { id: true },
           });

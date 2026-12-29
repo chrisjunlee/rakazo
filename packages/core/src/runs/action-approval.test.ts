@@ -1035,13 +1035,21 @@ describe("outboundSiteGate", () => {
     ).toBe("new");
   });
 
-  it("allows fetching every site once the owner allowed them all, and only fetching", () => {
+  it("allows fetching and navigating every site once the owner allowed them all, and respects browser_navigate always_allow", () => {
     const rules = [{ ...siteRule, matchValue: "*" }];
     expect(
-      ["web_fetch", "paid_request", "browser_act"].map((toolName) =>
+      ["web_fetch", "browser_navigate", "paid_request", "browser_act"].map((toolName) =>
         outboundSiteGate({ site: "attacker.test", trusted: false, rules, toolName }),
       ),
-    ).toEqual(["allow", "new", "new"]);
+    ).toEqual(["allow", "allow", "new", "new"]);
+    expect(
+      outboundSiteGate({
+        site: "google.com",
+        trusted: false,
+        toolName: "browser_navigate",
+        rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "browser_navigate" }],
+      }),
+    ).toBe("allow");
   });
 
   it("allows a site the owner always allowed, and only that site", () => {

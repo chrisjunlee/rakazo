@@ -111,7 +111,7 @@ import { historyReplaysOutsideContent, historyToolResults } from "../turn/tool-s
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
 import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records.js";
 import { runBrowserRouting } from "./run-browser-routing.js";
-import { lazyRunComputer, runningComputerForSave, workspaceSaveTarget } from "./run-computer.js";
+import * as rc from "./run-computer.js";
 import { BOT_DIRECTORY_LIMIT } from "./run-instructions.prompt.js";
 import { runReplyMode } from "./run-replies.prompt.js";
 import { createRunTrustLoaders } from "./run-trust.js";
@@ -272,17 +272,17 @@ export async function prepareRunComputer(
   if (!bot.computer) throw new Error("Bot has no computer");
   const storedComputer = bot.computer;
   const computerMode = parseComputerMode(storedComputer.scope);
+  const keepSharedScreen = rc.assignRunScreen(context, computerMode, run.spaceId, bot);
   const prepareBrowserRouting = runBrowserRouting(hold, parts.records, context, computerMode);
-  const artifacts = deps.artifacts;
+  const { artifacts } = deps;
   const recentFilesInput = {
     context,
     computerMode,
     skipMessageId: currentTurnMessage?.id,
     maxTurns: RECENT_TURN_IMAGE_TURNS,
   };
-  // Files from earlier messages that history tools surfaced this run.
   const earlierFiles = createEarlierFileQueue();
-  const runComputer = lazyRunComputer(
+  const runComputer = rc.lazyRunComputer(
     async () => {
       if (computerOff) throw new PrivateChatComputerOffError();
       if (!hold.computerLease) {
@@ -303,14 +303,12 @@ export async function prepareRunComputer(
       getLogger().info("computer.requested");
       const computer = await provisionComputer(deps, storedComputer.id, context, "bot");
       earlierFiles.computerStarted();
-      computerUse.screenRelease = { computer, context, keepWarm: false };
+      computerUse.screenRelease = { computer, context, keepWarm: keepSharedScreen };
       recordComputerDisk(deps, storedComputer.id, computer, context);
       const sleepAt =
         !isConversationalRun(run.trigger) && computer.started ? routineSleepNotAfter() : undefined;
       scheduleComputerSleep(deps.jobs, storedComputer.id, sleepAt);
       await prepareBrowserRouting(computer);
-      // Earlier attachments wait for the computer's first use; every start copies them
-      // again, so they need no checkpoint, and each copy logs and skips its own failure.
       if (artifacts) {
         await materializeRecentThreadFiles({ ...deps, artifacts }, history, historyMessages, {
           ...recentFilesInput,
@@ -336,10 +334,10 @@ export async function prepareRunComputer(
       if (hold.takeover.heldForTakeover) return report("user_control");
       let computer = runComputer.ready;
       if (!computer && (target || hold.takeover.resumeCheckpoint)) {
-        computer = await runningComputerForSave(deps.prisma, storedComputer.id);
+        computer = await rc.runningComputerForSave(deps.prisma, storedComputer.id);
       }
       if (!computer) return report("unavailable");
-      if (target && workspaceSaveTarget(storedComputer.id, computer) !== target)
+      if (target && rc.workspaceSaveTarget(storedComputer.id, computer) !== target)
         return report("replaced");
       report("started");
       const revision = await checkpointRunComputerWorkspace(

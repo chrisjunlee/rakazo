@@ -41,12 +41,14 @@ import {
   RELEASED_CONTROL,
   stoppedComputer,
 } from "@rakazo/core";
+import { resolveBotScreenId } from "@rakazo/core/node/shared-browser-profile";
 import type { PrismaClient } from "@rakazo/db";
 import {
   assertCanChangeBot,
   createRepos,
   IsolationError,
   PrivateChatComputerOffError,
+  parseComputerMode,
   recordComputerRunEnd,
   runsOnComputer,
   spaceIsShared,
@@ -456,12 +458,31 @@ export async function computerScreenContext(
   operationId: string,
 ): Promise<AdapterContext> {
   const context = computerContext(actor, botId, operationId);
-  const lease = await prisma.computerExecutionLease.findUnique({
-    where: { computerId_botId: { computerId, botId } },
-    select: { runId: true, fence: true, expiresAt: true },
-  });
-  if (!lease || lease.expiresAt.getTime() <= Date.now()) return context;
-  return { ...context, screenLeaseId: screenLeaseIdForRun(lease, lease.runId) };
+  const [lease, botRow, computerRow] = await Promise.all([
+    prisma.computerExecutionLease.findUnique({
+      where: { computerId_botId: { computerId, botId } },
+      select: { runId: true, fence: true, expiresAt: true },
+    }),
+    prisma.bot.findUnique({
+      where: { id: botId },
+      select: { browserProfileMode: true },
+    }),
+    prisma.computer.findUnique({
+      where: { id: computerId },
+      select: { scope: true },
+    }),
+  ]);
+  const screenId = computerRow
+    ? resolveBotScreenId({
+        computerMode: parseComputerMode(computerRow.scope),
+        spaceId: actor.spaceId,
+        botId,
+        browserProfileMode: botRow?.browserProfileMode,
+      })
+    : botId;
+  const withScreen = { ...context, screenId };
+  if (!lease || lease.expiresAt.getTime() <= Date.now()) return withScreen;
+  return { ...withScreen, screenLeaseId: screenLeaseIdForRun(lease, lease.runId) };
 }
 
 /** A paused guest retains its disk and spent lease until resume can finish teardown. */

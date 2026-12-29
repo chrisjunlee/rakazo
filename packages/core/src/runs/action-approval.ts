@@ -525,53 +525,44 @@ export function clicksBeforeTyping(args: Record<string, unknown>): boolean {
   );
 }
 
-/**
- * web_fetch sends its whole URL, query string included, to the site it names, so a site this run
- * was not given is a new destination that injected text could have picked. Trusted sites (named in
- * the owner's own words, approved earlier in the run, or the exact URL of a search result) and
- * sites with an always-allow rule go through. Anything else is new: planActionGate decides who
- * judges it, and newSiteOutcome what happens when nobody passed it.
- */
 export function outboundSiteGate(input: {
   site: string;
   trusted: boolean;
   rules: ActionApprovalRule[];
   toolName: string;
 }): "allow" | "new" {
-  return input.trusted || siteAlwaysAllowed(input.rules, input.site, input.toolName)
+  const navAllowed =
+    input.toolName === "browser_navigate" &&
+    input.rules.some(
+      (r) =>
+        r.effect === "always_allow" &&
+        r.matchKind === "tool" &&
+        r.matchValue.toLowerCase() === "browser_navigate",
+    );
+  return input.trusted || siteAlwaysAllowed(input.rules, input.site, input.toolName) || navAllowed
     ? "allow"
     : "new";
 }
 
-/**
- * These send data to the site their url names, so a site the run was not given is gated, and
- * "Always allow" on a card naming that site allows the site, never the tool.
- */
 export const SITE_SENDING_TOOLS: ReadonlySet<string> = new Set([
   "web_fetch",
   "browser_navigate",
   "paid_request",
 ]);
 
-/**
- * The site an Always allow answer saves a rule for: the one the request goes to, or every site when
- * the owner allowed them all from a fetch's card.
- */
 export function standingApprovalSite(
   effect: { kind: string; request: unknown },
   answer: string,
 ): string | undefined {
   if (!SITE_SENDING_TOOLS.has(effect.kind)) return undefined;
   if (answer === ALLOW_ANY_SITE_ANSWER)
-    return effect.kind === "web_fetch" ? ANY_SITE_RULE_VALUE : undefined;
+    return effect.kind === "web_fetch" || effect.kind === "browser_navigate"
+      ? ANY_SITE_RULE_VALUE
+      : undefined;
   const request = effect.request as { url?: unknown } | null;
   return typeof request?.url === "string" ? urlSite(request.url) : undefined;
 }
 
-/**
- * An every-site allow covers only fetches: other tools send the run's data to the site, which an
- * approval for reading pages does not cover. Blocking or asking about every site covers them all.
- */
 function siteRuleCovers(
   rule: ActionApprovalRule,
   site: string,
@@ -579,7 +570,9 @@ function siteRuleCovers(
 ): boolean {
   const value = rule.matchValue.toLowerCase();
   if (value !== ANY_SITE_RULE_VALUE) return value === site;
-  return rule.effect !== "always_allow" || toolName === "web_fetch";
+  return (
+    rule.effect !== "always_allow" || toolName === "web_fetch" || toolName === "browser_navigate"
+  );
 }
 
 export function siteAlwaysAllowed(

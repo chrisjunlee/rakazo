@@ -110,6 +110,7 @@ import {
   quiesceBrowserProfilesCommand,
   releaseAssignedScreen,
   removeOwnedComputer,
+  screenReleaseHeaders,
   screenReleaseStopCommand,
   shouldReplayComputerActions,
   stopExtraScreenCommand,
@@ -911,10 +912,8 @@ app.delete("/computers/:id/screen", async (c) => {
     const id = c.req.param("id");
     const { container } = await managedContainer(id, headers.botId, headers.spaceId);
     containerFound = true;
-    const screenId = headers.screenId || headers.botId || id;
-    const cancelRunWork = c.req.header("x-rakazo-cancel-run-work") === "1";
-    const keepScreenWarm = c.req.header("x-rakazo-preserve-screen") === "1" && !cancelRunWork;
-    const screenLeaseId = headers.screenLeaseId;
+    const rel = screenReleaseHeaders(headers, id, (k) => c.req.header(k));
+    const { screenId, cancelRunWork, keepScreenWarm, screenLeaseId } = rel;
     await withComputerScreenLock(id, async () => {
       const info = await container.inspect();
       const assigned = currentComputerScreens(

@@ -73,13 +73,15 @@ export const BOT_SETTING_ARGS = [
   "teamChatAmbientEnabled",
   "teamChatRules",
   "memoryScope",
+  "browserProfileMode",
+  "browserProfile",
   "disableTools",
 ] as const;
 
 /** The settings an `update_bot` call changes; `disableTools` holds only tools not yet off. */
 export type BotSettingsPatch = Pick<
   UpdateBotInput,
-  "replyMode" | "teamChatAmbientEnabled" | "teamChatRules" | "memoryScope"
+  "replyMode" | "teamChatAmbientEnabled" | "teamChatRules" | "memoryScope" | "browserProfileMode"
 > & { disableTools?: string[] };
 
 /** What an approved `update_bot` on another bot applies besides its profile, as stored for replay. */
@@ -94,6 +96,7 @@ export const ChildBotSettingsSchema = z
     teamChatAmbientEnabled: true,
     teamChatRules: true,
     memoryScope: true,
+    browserProfileMode: true,
     disableTools: true,
     autoSpeak: true,
     voiceId: true,
@@ -117,12 +120,14 @@ export function parseBotSettingsPatch(
       ].filter((name) => !bot.disabledBuiltinTools.includes(name))
     : [];
   const given = (key: string) => (argumentGiven(args[key]) ? args[key] : undefined);
+  const browserProfileMode = given("browserProfileMode") ?? given("browserProfile");
   const parsed = UpdateBotInput.safeParse({
     botId: bot.id,
     replyMode: given("replyMode"),
     teamChatAmbientEnabled: given("teamChatAmbientEnabled"),
     teamChatRules: given("teamChatRules"),
     memoryScope: given("memoryScope"),
+    browserProfileMode,
     disabledBuiltinTools: added.length ? added : undefined,
   });
   if (!parsed.success) {
@@ -167,6 +172,7 @@ export type OwnBotCurrentValues = {
   teamChatAmbientEnabled: boolean;
   teamChatRules: string;
   memoryScope: string | null;
+  browserProfileMode?: string | null;
   disabledBuiltinTools: string[];
 };
 
@@ -201,6 +207,8 @@ export function dropUnchangedOwnBotArgs(
     teamChatAmbientEnabled: [current.teamChatAmbientEnabled],
     teamChatRules: [current.teamChatRules],
     memoryScope: [current.memoryScope ?? "default"],
+    browserProfileMode: [current.browserProfileMode ?? "shared"],
+    browserProfile: [current.browserProfileMode ?? "shared"],
     use_attached_image: [false],
     // Reading from the start is the default, not a request to page.
     instructions_offset: [0],

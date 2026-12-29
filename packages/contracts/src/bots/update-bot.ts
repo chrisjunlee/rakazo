@@ -12,7 +12,7 @@ import {
   BotAvatarSetSchema,
   BotAvatarValueSchema,
 } from "./bot-avatar.js";
-import { MemoryScopeSchema } from "./bot-memory.js";
+import { BrowserProfileModeSchema, MemoryScopeSchema } from "./bot-memory.js";
 import { DisabledBuiltinToolsSchema } from "./builtin-tools.js";
 
 export const UpdateBotInput = z
@@ -33,6 +33,7 @@ export const UpdateBotInput = z
     avatarSet: BotAvatarSetSchema.optional(),
     pinned: z.boolean().optional(),
     memoryScope: MemoryScopeSchema.nullable().optional(),
+    browserProfileMode: BrowserProfileModeSchema.nullable().optional(),
     sectionId: Id.nullable().optional(),
     voiceId: z.string().max(120).nullable().optional(),
     autoSpeak: z.boolean().optional(),

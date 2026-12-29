@@ -215,6 +215,45 @@ export function createRunTrustLoaders(
           return "";
         return ownerText(storedMessageBlocks(message));
       }
+      if (run.trigger === "bot_message" && run.delegatedFromRunId) {
+        if (messagingChannelRun) return "";
+        let parentId: string | null | undefined = run.delegatedFromRunId;
+        for (let depth = 0; parentId && depth < 4; depth++) {
+          const origin: {
+            threadId: string;
+            trigger: string;
+            delegatedFromRunId: string | null;
+            sourceMessage: {
+              id: string;
+              role: string;
+              authorUserId: string | null;
+              threadId: string;
+              blocks: unknown;
+            } | null;
+          } | null = await deps.prisma.run.findFirst({
+            where: { id: parentId, spaceId: run.spaceId, userId: run.userId },
+            select: {
+              threadId: true,
+              trigger: true,
+              delegatedFromRunId: true,
+              sourceMessage: {
+                select: { id: true, role: true, authorUserId: true, threadId: true, blocks: true },
+              },
+            },
+          });
+          if (!origin) return "";
+          const message = origin.sourceMessage;
+          if (
+            message?.role === "user" &&
+            message.authorUserId === run.userId &&
+            message.threadId === origin.threadId
+          ) {
+            return ownerText(storedMessageBlocks(message));
+          }
+          parentId = origin.delegatedFromRunId;
+        }
+        return "";
+      }
       const started = await startingOwnerWords();
       if (!ownerStartedRun || messagingChannelRun) return started;
       return [started, ...(await ownerTypedAnswers())].filter((text) => text.trim()).join("\n\n");

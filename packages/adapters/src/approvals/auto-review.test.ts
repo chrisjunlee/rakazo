@@ -188,14 +188,14 @@ describe("isAutoReviewCheckerConfigured", () => {
 });
 
 describe("autoReviewTimeoutMs", () => {
-  it("defaults to 10000 and rejects bad values", () => {
-    expect(autoReviewTimeoutMs({})).toBe(10_000);
+  it("defaults to 25000 and rejects bad values", () => {
+    expect(autoReviewTimeoutMs({})).toBe(25_000);
     expect(autoReviewTimeoutMs({ RAKAZO_AUTO_REVIEW_TIMEOUT_MS: "2000" })).toBe(2_000);
-    expect(autoReviewTimeoutMs({ RAKAZO_AUTO_REVIEW_TIMEOUT_MS: "nope" })).toBe(10_000);
-    expect(autoReviewTimeoutMs({ RAKAZO_AUTO_REVIEW_TIMEOUT_MS: "199" })).toBe(10_000);
-    expect(autoReviewTimeoutMs({ RAKAZO_AUTO_REVIEW_TIMEOUT_MS: "30001" })).toBe(10_000);
+    expect(autoReviewTimeoutMs({ RAKAZO_AUTO_REVIEW_TIMEOUT_MS: "nope" })).toBe(25_000);
+    expect(autoReviewTimeoutMs({ RAKAZO_AUTO_REVIEW_TIMEOUT_MS: "199" })).toBe(25_000);
+    expect(autoReviewTimeoutMs({ RAKAZO_AUTO_REVIEW_TIMEOUT_MS: "60001" })).toBe(25_000);
     expect(autoReviewTimeoutMs({ RAKAZO_AUTO_REVIEW_TIMEOUT_MS: "200" })).toBe(200);
-    expect(autoReviewTimeoutMs({ RAKAZO_AUTO_REVIEW_TIMEOUT_MS: "30000" })).toBe(30_000);
+    expect(autoReviewTimeoutMs({ RAKAZO_AUTO_REVIEW_TIMEOUT_MS: "60000" })).toBe(60_000);
   });
 });
 
@@ -550,7 +550,7 @@ describe("LlmAutoReviewProvider", () => {
         connectorKind: "composio",
         args: {
           actions: [
-            { tool: "notes_create", body: "a".repeat(10_000) },
+            { tool: "notes_create", body: "a".repeat(35_000) },
             { tool: "gmail_send_email", to: "someone@else.test" },
           ],
         },

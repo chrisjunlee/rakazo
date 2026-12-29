@@ -178,12 +178,13 @@ export class DockerSandboxProvider implements SandboxProvider {
   }
 
   private headers(context: AdapterContext, botId?: string) {
+    const screenId = context.screenId ?? context.botId;
     return {
       authorization: `Bearer ${this.supervisorToken}`,
       "x-rakazo-space-id": context.spaceId,
       ...outgoingCorrelationHeaders(),
       ...(botId ? { "x-rakazo-bot-id": botId } : {}),
-      ...(context.botId ? { "x-rakazo-screen-id": context.botId } : {}),
+      ...(screenId ? { "x-rakazo-screen-id": screenId } : {}),
       ...(context.screenLeaseId ? { "x-rakazo-screen-lease-id": context.screenLeaseId } : {}),
       ...(context.cancelRunWork ? { "x-rakazo-cancel-run-work": "1" } : {}),
     };

@@ -12,6 +12,7 @@ import {
   stopExtraScreenCommand,
   stopScreenTransportsCommand,
 } from "@rakazo/core/node/desktop-runtime";
+import { isSharedTeamScreenId } from "@rakazo/core/node/shared-browser-profile";
 
 export {
   browserProfilePathForScreen,
@@ -20,6 +21,33 @@ export {
   stopBrowserCommand,
   stopExtraScreenCommand,
 } from "@rakazo/core/node/desktop-runtime";
+
+export function shouldKeepScreenWarm(
+  screenId: string,
+  preserveHeader: string | undefined,
+  cancelRunWork: boolean,
+): boolean {
+  return isSharedTeamScreenId(screenId) || (preserveHeader === "1" && !cancelRunWork);
+}
+
+export function screenReleaseHeaders(
+  headers: { screenId?: string; botId?: string; screenLeaseId?: string },
+  id: string,
+  header: (name: string) => string | undefined,
+) {
+  const screenId = headers.screenId || headers.botId || id;
+  const cancelRunWork = header("x-rakazo-cancel-run-work") === "1";
+  return {
+    screenId,
+    cancelRunWork,
+    keepScreenWarm: shouldKeepScreenWarm(
+      screenId,
+      header("x-rakazo-preserve-screen"),
+      cancelRunWork,
+    ),
+    screenLeaseId: headers.screenLeaseId,
+  };
+}
 
 import { timingSafeEqual } from "node:crypto";
 import path from "node:path";
@@ -265,6 +293,13 @@ export function nextScreenIndex(
   if (existing) {
     if (existing.releasing) {
       throw new Error("This Team Computer screen is still being released.");
+    }
+    if (isSharedTeamScreenId(screenId)) {
+      if (leaseId && (!existing.leaseId || canTakeScreenLease(existing.leaseId, leaseId))) {
+        existing.leaseId = leaseId;
+      }
+      delete existing.idleAt;
+      return existing.index;
     }
     if (leaseId) {
       refuseOlderScreenLease(existing, leaseId);
