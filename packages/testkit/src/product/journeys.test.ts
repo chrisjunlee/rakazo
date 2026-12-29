@@ -882,8 +882,18 @@ describeJourneys("required product journeys", () => {
       )?.target;
       return new URL(target?.path ?? "/", "http://screen.invalid").searchParams.get("screen");
     };
-    expect(screenOf(writerScreen.url)).toBe(writer.id);
-    expect(screenOf(researcherScreen.url)).toBe(researcher.id);
+    // Default Team Computer bots share one browser profile/screen so logins persist across bots.
+    expect(screenOf(writerScreen.url)).toBe(`team-shared-${writer.spaceId}`);
+    expect(screenOf(researcherScreen.url)).toBe(`team-shared-${researcher.spaceId}`);
+    // Opting a bot into an isolated browser profile gives it its own dedicated Chrome screen.
+    await rpc<Bot>(app, cookie, "bots/update", {
+      botId: researcher.id,
+      browserProfileMode: "isolated",
+    });
+    const isolatedScreen = await rpc<{ url: string | null }>(app, cookie, "computer/screenUrl", {
+      botId: researcher.id,
+    });
+    expect(screenOf(isolatedScreen.url)).toBe(researcher.id);
   });
 
   it("3: disconnect and reconnect from a cursor reconstructs the thread", async () => {
