@@ -39,6 +39,7 @@ import {
   publishConnectionChange,
   requireConnectionOrganization,
 } from "./connection-ownership.js";
+import { resumeWaitingRunsForApp } from "./resume-auth-runs.js";
 import { recordToolConnected } from "./tool-connect-analytics.js";
 
 /** How long a poll of connections/complete waits for the slot before reporting the row as is. */
@@ -400,6 +401,12 @@ export async function completeConnection(
       connectionCreatedEvent("connections.complete", row.id, context.actor),
     );
     recordToolConnected(deps.analytics, context.actor.userId, row);
+    await resumeWaitingRunsForApp(deps, context.actor, {
+      connectorId: row.connectorId,
+      provider: row.provider,
+      defaultConnectorId: deps.connectors.defaultConnectorId,
+      organizationConnectionId: organizationId ? row.id : undefined,
+    });
   }
   if (connectedNow || duplicateFound || expiredNow)
     await publishConnectionChange(deps, context.actor, organizationId);

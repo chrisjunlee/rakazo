@@ -1,7 +1,12 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  JobPublisher,
+  NotificationProvider,
+  SecretStore,
+} from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { McpOAuthEnvField } from "@rakazo/contracts";
 import {
@@ -101,7 +106,11 @@ export type McpConnectorOptions = {
   /** Audit sink for failed discovery. Without it the log line stays the only trace. With
    * `notify`, an expired sign-in also leaves its authorization card in the run's chat. */
   events?: Pick<ThreadEvents, "append"> &
-    Partial<Pick<ThreadEvents, "notify" | "publishSpaceChange">>;
+    Partial<
+      Pick<ThreadEvents, "notify" | "publishSpaceChange" | "publishChatAlert" | "pauseRunForInput">
+    >;
+  notifications?: NotificationProvider;
+  jobs?: Pick<JobPublisher, "enqueue" | "enqueueIn">;
   allowPrivateEndpoint?: boolean;
   /** Where `npx` packages are installed; see `defaultMcpPackagesRoot`. */
   packagesDir?: string;

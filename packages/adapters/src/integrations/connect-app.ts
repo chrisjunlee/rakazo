@@ -2,11 +2,13 @@ import type {
   AdapterContext,
   ConnectorCatalogItem,
   ManagedConnectorProvider,
+  NotificationProvider,
 } from "@rakazo/adapter-kit";
 import type { McpSourcePreset } from "@rakazo/contracts";
 import { spaceToolKey } from "@rakazo/contracts";
 import {
   appConnectCard,
+  displayName,
   MCP_PRESET_CONNECTOR_ID,
   matchAppCatalog,
   matchesAppConnection,
@@ -30,6 +32,7 @@ import {
   usableMcpServerIn,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { notifyRun } from "../runs/lifecycle/run-notifications.js";
 import { loadOrganizationReconnectCheck } from "./connection-context.js";
 import { DEFAULT_CONNECTOR_ID } from "./connector-registry.js";
 
@@ -144,11 +147,22 @@ export async function connectApp(
   deps: {
     prisma: PrismaClient;
     events: ThreadEvents;
+    notifications?: NotificationProvider;
     hasDefaultMcpOAuthClient?: (endpoint: string) => Promise<boolean>;
   },
   providers: ManagedConnectorProvider[],
   context: AdapterContext,
-  target: { id: string; spaceId: string; threadId: string; botId: string },
+  target: {
+    id: string;
+    spaceId: string;
+    threadId: string;
+    botId: string;
+    userId?: string;
+    trigger?: string;
+    routineId?: string | null;
+    sourceMessageId?: string | null;
+    botName?: string;
+  },
   app: unknown,
   effectId: string,
   presets: readonly McpSourcePreset[] = [],
@@ -309,12 +323,34 @@ export async function connectApp(
     return event;
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (committed === "connected") return { status: "connected", accessVerified: false };
-  if (committed !== "pending")
+  if (committed !== "pending") {
     await deps.events.notify(
       target.threadId,
       committed.seq,
       committed.firstResponse ? target.id : undefined,
     );
+    await notifyRun(
+      deps,
+      {
+        spaceId: target.spaceId,
+        userId: target.userId ?? context.userId,
+        botId: target.botId,
+        threadId: target.threadId,
+        trigger: target.trigger ?? "user",
+        routineId: target.routineId,
+        sourceMessageId: target.sourceMessageId,
+      },
+      {
+        kind: "help",
+        title: `${displayName(target.botName ?? "", "Bot")} needs you to connect ${entry.name}`,
+        body: reconnect
+          ? `Reconnect ${entry.name} to continue.`
+          : `Connect ${entry.name} to continue.`,
+        botId: target.botId,
+        threadId: target.threadId,
+      },
+    );
+  }
   const shown =
     committed !== "pending" ? "Connection card shown." : "Connection card already shown.";
   if (reconnect) {

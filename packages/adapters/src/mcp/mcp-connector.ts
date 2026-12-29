@@ -346,7 +346,12 @@ export class McpConnector implements ConnectorProvider {
           ) {
             backoff.lastReportedRunId = context.runId;
             await reportExpiredMcpSignIn(
-              { prisma: this.prisma, events: this.options.events },
+              {
+                prisma: this.prisma,
+                events: this.options.events,
+                notifications: this.options.notifications,
+                jobs: this.options.jobs,
+              },
               context,
               server,
             );
@@ -494,7 +499,12 @@ export class McpConnector implements ConnectorProvider {
           // Only the bot's own assignment: the card's Authorize re-approves it.
           if (expired && "botId" in assignment)
             await reportExpiredMcpSignIn(
-              { prisma: this.prisma, events: this.options.events },
+              {
+                prisma: this.prisma,
+                events: this.options.events,
+                notifications: this.options.notifications,
+                jobs: this.options.jobs,
+              },
               context,
               server,
             );

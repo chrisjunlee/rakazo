@@ -76,6 +76,7 @@ import {
   newMcpServerOwner,
 } from "../integrations/mcp-servers.js";
 import { organizationServerAccess } from "../integrations/organization-server-spaces.js";
+import { resumeWaitingRunsForMcpServer } from "../integrations/resume-auth-runs.js";
 import { assertOwnSpaces, serverAvailability } from "../spaces/name-claims.js";
 import { signalCapabilitiesChange } from "../spaces/organization-capabilities.js";
 import type { RouterContext } from "./context.js";
@@ -127,6 +128,7 @@ export function mcpRoutes(ctx: RouterContext) {
     );
     if (!row) throw new IsolationError();
     if (row.runId) await wakeRun(deps.jobs, row.runId);
+    await resumeWaitingRunsForMcpServer(deps, actor, input.serverId);
     return mcpAssignmentDto(row.assignment);
   }
 
@@ -914,6 +916,7 @@ export function mcpRoutes(ctx: RouterContext) {
             await approveMcpAssignment(context.actor, { ...approval, serverId }).catch((error) => {
               if (!(error instanceof IsolationError)) throw error;
             });
+          else await resumeWaitingRunsForMcpServer(deps, context.actor, serverId);
           // A check from before the sign-in would otherwise still read as failing. Only this
           // sign-in's revision: an edit since then has its own health and its own check.
           await recordMcpServerHealth(

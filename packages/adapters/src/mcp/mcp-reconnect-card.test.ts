@@ -259,6 +259,78 @@ describe("reportExpiredMcpSignIn", () => {
     vi.mocked(f.deps.prisma.run.findUnique).mockRejectedValueOnce(new Error("database is down"));
     await expect(report(f.deps)).resolves.toBeUndefined();
   });
+
+  it("pauses a live running run via pauseRunForInput and sends a help notification", async () => {
+    const f = fixture();
+    const publishChatAlert = vi.fn(async () => undefined);
+    const pauseRunForInput = vi.fn(async () => ({ continuationRunId: null }));
+    const send = vi.fn(async () => undefined);
+    Object.assign(f.deps.prisma.run, {
+      findUnique: vi.fn(async () => ({
+        threadId: "chat",
+        spaceId: "space",
+        userId: "member",
+        trigger: "user",
+        routineId: null,
+        sourceMessageId: null,
+        status: "running",
+        leaseOwner: "worker-1",
+        leaseFence: 3,
+        bot: { name: "Scout" },
+        attempts: [{ id: "attempt-1" }],
+      })),
+      findFirst: vi.fn(async () => ({
+        bot: {
+          id: "bot",
+          name: "Scout",
+          color: "blue",
+          avatarSet: "default",
+          notifyOnFinish: true,
+          userId: "member",
+          access: "space",
+        },
+        thread: { groupId: null, externalConversationId: null, memberUserId: null },
+      })),
+    });
+    const posted = await postMcpReconnectCard(
+      {
+        prisma: f.deps.prisma,
+        events: {
+          notify: f.deps.events.notify,
+          publishChatAlert,
+          pauseRunForInput,
+        },
+        notifications: { send } as never,
+      },
+      { runId: "run", botId: "bot" },
+      server,
+    );
+    expect(posted).toBe(true);
+    expect(pauseRunForInput).toHaveBeenCalledOnce();
+    expect(pauseRunForInput).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spaceId: "space",
+        threadId: "chat",
+        botId: "bot",
+        runId: "run",
+        attemptId: "attempt-1",
+        leaseOwner: "worker-1",
+        leaseFence: 3,
+        blocks: [],
+      }),
+    );
+    expect(publishChatAlert).toHaveBeenCalledOnce();
+    expect(publishChatAlert).toHaveBeenCalledWith(
+      "member",
+      expect.objectContaining({
+        kind: "help",
+        title: "Scout needs you to reconnect Ledger",
+        body: "Sign in to Ledger to continue.",
+        botId: "bot",
+        threadId: "chat",
+      }),
+    );
+  });
 });
 
 describe("needsMcpReauthorization", () => {

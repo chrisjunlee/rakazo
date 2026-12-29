@@ -934,21 +934,25 @@ export async function pauseRunForInput(
     if (attempt.count !== 1) throw new Error("Active run attempt was not available to pause");
     await input.onPaused?.(tx);
 
-    const message = await createThreadMessageInTransaction(tx, {
-      threadId: requestThreadId,
-      role: "bot",
-      blocks: input.blocks,
-      botId: input.botId,
-      runId: input.runId,
-    });
-    const response = await appendEventInTransaction(tx, {
-      spaceId: input.spaceId,
-      threadId: requestThreadId,
-      botId: input.botId,
-      type: "thread.message.created",
-      runId: input.runId,
-      payload: { messageId: message.id, role: "bot", blocks: input.blocks },
-    });
+    let firstResponseRunId: string | undefined;
+    if (input.blocks.length > 0) {
+      const message = await createThreadMessageInTransaction(tx, {
+        threadId: requestThreadId,
+        role: "bot",
+        blocks: input.blocks,
+        botId: input.botId,
+        runId: input.runId,
+      });
+      const response = await appendEventInTransaction(tx, {
+        spaceId: input.spaceId,
+        threadId: requestThreadId,
+        botId: input.botId,
+        type: "thread.message.created",
+        runId: input.runId,
+        payload: { messageId: message.id, role: "bot", blocks: input.blocks },
+      });
+      if (response.firstResponse) firstResponseRunId = input.runId;
+    }
     const run = await tx.run.findUnique({
       where: { id: input.runId },
       select: { userId: true },
@@ -975,7 +979,7 @@ export async function pauseRunForInput(
       threadId: waitingEvent.threadId,
       seq: waitingEvent.seq,
       continuationRunId,
-      firstResponseRunId: response.firstResponse ? input.runId : undefined,
+      firstResponseRunId,
     };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
 

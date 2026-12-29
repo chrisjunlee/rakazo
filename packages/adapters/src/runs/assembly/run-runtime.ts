@@ -8,6 +8,7 @@ import type {
   JobQueueOrder,
   ManagedConnectorProvider,
   MessagingSurface,
+  NotificationProvider,
   SecretStore,
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
@@ -194,6 +195,7 @@ export function createConnectorRuntime(
     secrets: SecretStore;
     events: ThreadEvents;
     jobs: SecretCleanupDeps["jobs"];
+    notifications?: NotificationProvider;
   },
   overrides: ConnectorRuntimeOverrides = {},
 ) {
@@ -221,6 +223,8 @@ export function createConnectorRuntime(
       ...env.mcpStdio,
       network,
       events: deps.events,
+      notifications: deps.notifications,
+      jobs: deps.jobs,
       allowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
     },
     mcpOAuth,

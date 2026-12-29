@@ -513,7 +513,18 @@ export async function markAppConnected(
         });
       const newest = !seenRequests.has(requestingBotId);
       if (origin) seenRequests.add(requestingBotId);
-      if (
+      if (origin && origin.status === "waiting_input") {
+        const resumed = await tx.run.updateMany({
+          where: {
+            id: origin.id,
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            status: "waiting_input",
+          },
+          data: { status: "queued", leaseOwner: null, leaseExpiresAt: null, wakeAt: null },
+        });
+        if (resumed.count === 1) followUps.push(origin.id);
+      } else if (
         confirmedRequest &&
         newest &&
         origin &&

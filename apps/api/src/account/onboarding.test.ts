@@ -534,3 +534,34 @@ it("leaves another member's connection card pending", async () => {
   expect(tx.message.update).not.toHaveBeenCalled();
   expect(tx.run.create).not.toHaveBeenCalled();
 });
+
+it("resumes a waiting_input run directly via wakeRun instead of creating a new follow-up", async () => {
+  const { deps, tx, complete } = botConnectionFixture();
+  const updateMany = vi.fn(async () => ({ count: 1 }));
+  Object.assign(tx.run, { updateMany });
+  tx.run.findMany.mockResolvedValue([
+    {
+      id: "origin-run",
+      botId: "bot",
+      status: "waiting_input",
+      trigger: "routine",
+      sourceMessage: null,
+    },
+  ]);
+
+  await complete();
+
+  expect(tx.run.create).not.toHaveBeenCalled();
+  expect(updateMany).toHaveBeenCalledWith({
+    where: {
+      id: "origin-run",
+      spaceId: "space",
+      userId: "user",
+      status: "waiting_input",
+    },
+    data: { status: "queued", leaseOwner: null, leaseExpiresAt: null, wakeAt: null },
+  });
+  expect(deps.jobs.enqueue).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ name: "run.continue", payload: { runId: "origin-run" } }),
+  );
+});

@@ -11,14 +11,21 @@ import {
 } from "../../integrations/connector-safety.js";
 import { mcpAppViewArguments, mcpAppViewResult } from "../../mcp/mcp-app.js";
 import { addMcpServerFromTool, removeMcpServerFromTool } from "../../mcp/mcp-server-tool.js";
+import { reportBotMessageWait } from "../../messaging/bot-messages.js";
 import { serviceCallFromTool } from "../../payments/paid-service-tools.js";
 import { collectLogIds } from "../../providers/integration/composio/composio-connector.js";
+import { scheduleRunSecretsExpiry } from "../../secrets/run-secrets-expiry.js";
 import { storeMcpAppHtml } from "../../storage/thread-artifacts.js";
 import { webFetchFromTool, webSearchFromTool } from "../../web/web-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { conversationGroupId } from "../assembly/run-context.js";
+import {
+  conversationGroupId,
+  pauseForApproval,
+  persistTurnCheckpoint,
+} from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import { runScopedToolExecutionId } from "../lifecycle/run-effects.js";
+import { enqueueSteeringContinuation, renewRunLease } from "../lifecycle/run-lifecycle.js";
 import {
   flushProgress,
   publishMidTurnNarration,
@@ -213,21 +220,51 @@ export const integrationTools: ToolHandlers = {
     return call.finish(await removeMcpServerFromTool(ctx.deps, ctx.run, call.args));
   },
   async connect_app(ctx, call) {
-    const { deps, run, runId, context } = ctx;
+    const { deps, run, runId, bot, context } = ctx;
     const { args, executionId, applied } = call;
     await flushProgress(ctx);
     await showNarrationStatus(ctx, await publishMidTurnNarration(ctx, true));
     const presets = (await deps.mcpSourcePresets?.()) ?? [];
-    return call.finish(
-      await connectApp(
-        deps,
-        deps.connectors?.managedProviders?.() ?? [],
-        context,
-        run,
-        args.app,
-        applied?.effect.id ?? runScopedToolExecutionId(runId, executionId),
-        presets,
-      ),
+    const result = await connectApp(
+      deps,
+      deps.connectors?.managedProviders?.() ?? [],
+      context,
+      { ...run, botName: bot.name },
+      args.app,
+      applied?.effect.id ?? runScopedToolExecutionId(runId, executionId),
+      presets,
     );
+    if ("status" in result && result.status === "pending") {
+      if (!(await renewRunLease(deps, runId, ctx.workerId, ctx.fence))) {
+        return pauseForApproval(ctx);
+      }
+      await ctx.computer.checkpoint.flush();
+      await persistTurnCheckpoint(ctx, executionId);
+      await ctx.settleRunningHelpers();
+      const paused = await deps.events.pauseRunForInput({
+        spaceId: run.spaceId,
+        threadId: run.threadId,
+        botId: run.botId,
+        runId,
+        attemptId: ctx.attempt.id,
+        leaseOwner: ctx.workerId,
+        leaseFence: ctx.fence,
+        onPaused: scheduleRunSecretsExpiry(deps.jobs, runId),
+        blocks: [],
+      });
+      if (!paused) {
+        throw new Error("Could not pause this run for app connection; try sending again.");
+      }
+      await enqueueSteeringContinuation(deps, paused.continuationRunId);
+      await reportBotMessageWait(
+        deps,
+        run,
+        bot,
+        `connect ${String(args.app ?? "app")}`,
+        ctx.attempt.id,
+      );
+      return pauseForApproval(ctx);
+    }
+    return call.finish(result);
   },
 };

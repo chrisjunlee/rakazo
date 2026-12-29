@@ -536,4 +536,57 @@ describe("built-in MCP presets", () => {
       message: "Connection card shown. Wait for the user to connect the app.",
     });
   });
+
+  it("sends a help notification when posting a new app_connect card and does not repeat on dedupe", async () => {
+    const f = fixture();
+    const publishChatAlert = vi.fn(async () => undefined);
+    Object.assign(f.deps.events, { publishChatAlert });
+    Object.assign(f.deps.prisma, {
+      run: {
+        findFirst: vi.fn(async () => ({
+          bot: {
+            id: "bot",
+            name: "Scout",
+            color: "blue",
+            avatarSet: "default",
+            notifyOnFinish: true,
+            userId: "user",
+            access: "space",
+          },
+          thread: { groupId: null, externalConversationId: null, memberUserId: null },
+        })),
+      },
+    });
+    const first = await connectApp(
+      f.deps,
+      f.providers,
+      f.context,
+      { ...f.target, userId: "user", trigger: "user", botName: "Scout" },
+      "Gmail",
+      "effect-1",
+    );
+    expect(first).toMatchObject({ status: "pending" });
+    expect(publishChatAlert).toHaveBeenCalledOnce();
+    expect(publishChatAlert).toHaveBeenCalledWith(
+      "user",
+      expect.objectContaining({
+        kind: "help",
+        title: "Scout needs you to connect Gmail",
+        body: "Connect Gmail to continue.",
+        botId: "bot",
+        threadId: "chat",
+      }),
+    );
+
+    const second = await connectApp(
+      f.deps,
+      f.providers,
+      f.context,
+      { ...f.target, userId: "user", trigger: "user", botName: "Scout" },
+      "Gmail",
+      "effect-2",
+    );
+    expect(second).toMatchObject({ status: "pending" });
+    expect(publishChatAlert).toHaveBeenCalledOnce();
+  });
 });

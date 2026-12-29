@@ -151,7 +151,16 @@ async function main() {
   const jobs: JobPublisher & JobQueueOrder =
     inMemoryJobs ?? new RunJobPublisher(prisma, new GraphileJobPublisher(pool, prisma), runs);
   foundation.useJobs(jobs);
-  const connectors = createConnectorRuntime(env, { prisma, secrets, events, jobs });
+  // Shared with the reconciler so a stuck wait uses the same push path as a finish notice.
+  const { notifications, workActivities } = await createPushDelivery({
+    prisma,
+    jobs,
+    encryptionKey: env.encryptionKey,
+    expoAccessToken: process.env.EXPO_ACCESS_TOKEN,
+    apnsVoip: apnsVoipConfig(process.env),
+  });
+  foundation.useWorkActivities(workActivities);
+  const connectors = createConnectorRuntime(env, { prisma, secrets, events, jobs, notifications });
   const sandbox = await createRunSandbox(sandboxProvider, {
     ...sandboxOptions,
     supervisorUrl: process.env.SANDBOX_SUPERVISOR_URL ?? "http://127.0.0.1:7091",
@@ -186,15 +195,6 @@ async function main() {
   const cloudAgent = createCloudAgentConnection();
   const paymentWallet = await createPaymentWalletProvider();
   const mediaGeneration = createMediaGenerationProvider();
-  // Shared with the reconciler so a stuck wait uses the same push path as a finish notice.
-  const { notifications, workActivities } = await createPushDelivery({
-    prisma,
-    jobs,
-    encryptionKey: env.encryptionKey,
-    expoAccessToken: process.env.EXPO_ACCESS_TOKEN,
-    apnsVoip: apnsVoipConfig(process.env),
-  });
-  foundation.useWorkActivities(workActivities);
   const email = configuredBotEmailProvider({
     smtpUrl: process.env.BOT_EMAIL_SMTP_URL?.trim() || undefined,
     domain: process.env.INBOUND_EMAIL_DOMAIN?.trim() || undefined,

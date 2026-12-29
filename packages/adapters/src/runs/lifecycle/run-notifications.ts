@@ -122,7 +122,9 @@ async function runNotice(
 }
 
 export async function notifyRun(
-  deps: ExecutorDeps,
+  deps: Pick<ExecutorDeps, "prisma" | "notifications"> & {
+    events: Partial<Pick<ThreadEvents, "publishChatAlert">>;
+  },
   run: {
     spaceId: string;
     userId: string;
@@ -335,7 +337,9 @@ async function spaceMemberIds(prisma: PrismaClient, spaceId: string): Promise<st
 
 /** Alerts open apps and pushes to each recipient's devices, with their own unread count. */
 async function deliverChatNotice(
-  deps: Pick<ExecutorDeps, "prisma" | "events" | "notifications">,
+  deps: Pick<ExecutorDeps, "prisma" | "notifications"> & {
+    events: Partial<Pick<ThreadEvents, "publishChatAlert">>;
+  },
   input: {
     spaceId: string;
     recipients: string[];
