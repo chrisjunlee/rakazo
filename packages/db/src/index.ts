@@ -102,6 +102,7 @@ export * from "./speech/costs.js";
 export * from "./threads/approval-locks.js";
 export * from "./threads/chat-alerts.js";
 export * from "./threads/delete-messages.js";
+export * from "./threads/edit-message.js";
 export {
   eventsAfter,
   followThreadEvents,

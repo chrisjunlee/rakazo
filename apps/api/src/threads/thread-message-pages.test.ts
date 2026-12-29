@@ -83,6 +83,37 @@ describe("thread message pages", () => {
     expect(byId.get("older")).not.toHaveProperty("durationMs");
   });
 
+  it("carries editedAt as ISO string when present and omits it otherwise", async () => {
+    const editedAt = new Date("2027-03-09T12:34:56.000Z");
+    const row = (id: string, seq: number, edited: Date | null) => ({
+      id,
+      threadId: "thread-1",
+      seq,
+      role: "user",
+      blocks: [{ kind: "text", text: id }],
+      botId: null,
+      authorUserId: null,
+      replyToMessageId: null,
+      replyQuote: null,
+      replyTo: null,
+      runId: null,
+      editedAt: edited,
+      createdAt: new Date("2026-10-22T00:00:00.000Z"),
+    });
+    const prisma = {
+      message: {
+        findMany: vi.fn(async () => [row("edited", 2, editedAt), row("plain", 1, null)]),
+      },
+      user: { findMany: vi.fn(async () => []) },
+    } as unknown as PrismaClient;
+
+    const page = await loadMessagePage(prisma, "thread-1", undefined, 4);
+
+    const byId = new Map(page.messages.map((message) => [message.id, message]));
+    expect(byId.get("edited")?.editedAt).toBe(editedAt.toISOString());
+    expect(byId.get("plain")).not.toHaveProperty("editedAt");
+  });
+
   it("loads a page whose row holds no block list as a message without blocks", async () => {
     const row = (id: string, seq: number, blocks: unknown) => ({
       id,

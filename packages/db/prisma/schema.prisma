@@ -1759,6 +1759,7 @@ model Message {
   /// Each addition has its own position, ID and time. cartedAt indexes the newest.
   cartEntries      Json      @default("[]")
   cartedAt         DateTime?
+  editedAt         DateTime?
   createdAt        DateTime  @default(now())
 
   @@unique([threadId, seq])

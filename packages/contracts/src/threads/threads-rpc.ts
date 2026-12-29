@@ -18,9 +18,15 @@ import {
   ExternalConversationPolicySchema,
   UpdateExternalConversationPolicyInput,
 } from "./external-conversations.js";
+import { MessageBlock } from "./message-blocks.js";
 import { MessageReactionSchema } from "./reactions.js";
 import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
-import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
+import {
+  ChatAlertSchema,
+  THREAD_MESSAGE_TEXT_MAX_LENGTH,
+  ThreadMessagePageSchema,
+  ThreadSnapshotSchema,
+} from "./thread.js";
 import { CartItemSchema, PinnedMessageSchema } from "./thread-message.js";
 import {
   chatTarget,
@@ -246,6 +252,17 @@ export const threadsRpc = {
       )
       .output(z.object({ ok: z.literal(true) })),
     clear: oc.input(threadTarget).output(z.object({ ok: z.literal(true) })),
+    /** Edits the text of a stored user message in a chat. */
+    editMessage: oc
+      .input(
+        chatTarget.safeExtend({
+          messageId: Id,
+          text: z.string().trim().min(1).max(THREAD_MESSAGE_TEXT_MAX_LENGTH),
+        }),
+      )
+      .output(
+        z.object({ ok: z.literal(true), editedAt: z.string(), blocks: z.array(MessageBlock) }),
+      ),
     /** Deletes a single stored message from a chat (and cancels any queued/in-flight run it started). */
     deleteMessage: oc
       .input(chatTarget.safeExtend({ messageId: Id }))

@@ -247,6 +247,54 @@ export function canPinMessage(
   );
 }
 
+/** Whether a stored user message can be edited by the viewer. */
+export function canEditMessage(
+  message: {
+    id: string;
+    role: string;
+    blocks: readonly MessageBlock[];
+    author?: { id?: string | null } | null;
+    replyToMessageId?: string | null;
+    replyQuotes?: readonly unknown[];
+  },
+  options?: { canEditChat?: boolean; meId?: string },
+): boolean {
+  if (message.role !== "user") return false;
+  if (
+    message.id.startsWith("progress:") ||
+    message.id.startsWith("subagent:") ||
+    message.id.startsWith("pending:")
+  ) {
+    return false;
+  }
+  if (
+    isDeliveryMessage(message.blocks) ||
+    isPeerReceiptBlocks(message.blocks) ||
+    message.blocks.some((block) => block.kind === "channel_message") ||
+    messageReaction({
+      role: message.role,
+      blocks: [...message.blocks],
+      replyToMessageId: message.replyToMessageId ?? undefined,
+      replyQuotes: message.replyQuotes,
+    })
+  ) {
+    return false;
+  }
+  if (!message.blocks.some((block) => block.kind === "text")) return false;
+  if (message.author?.id) {
+    return Boolean(options?.meId) && message.author.id === options?.meId;
+  }
+  return options?.canEditChat !== false;
+}
+
+/** Returns the text of the first text block in a message, or an empty string. */
+export function editableMessageText(message: { blocks: readonly MessageBlock[] }): string {
+  const textBlock = message.blocks.find(
+    (block): block is Extract<MessageBlock, { kind: "text" }> => block.kind === "text",
+  );
+  return textBlock?.text ?? "";
+}
+
 /** Whether a stored chat message can be deleted by the viewer. */
 export function canDeleteMessage(
   message: {

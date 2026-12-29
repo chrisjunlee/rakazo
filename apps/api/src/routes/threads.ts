@@ -57,6 +57,7 @@ import {
   listThreadCart,
 } from "../threads/thread-cart.js";
 import { deleteMessagesFromThread } from "../threads/thread-delete.js";
+import { editMessageInThread } from "../threads/thread-edit.js";
 import { skipThreadImage } from "../threads/thread-images.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {
@@ -598,6 +599,9 @@ export function threadsRoutes(ctx: RouterContext) {
           await purgeClearedThreadMemory(deps, context.actor, target, historyCompactionGeneration);
         return { ok: true as const };
       }),
+      editMessage: authed.threads.editMessage.handler(({ context, input }) =>
+        editMessageInThread(deps, context.actor, input),
+      ),
       deleteMessage: authed.threads.deleteMessage.handler(({ context, input }) =>
         deleteMessagesFromThread(deps, context.actor, input, [input.messageId]),
       ),

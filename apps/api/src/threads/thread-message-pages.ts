@@ -206,6 +206,7 @@ export async function* exportMessagePages(
                 authorUserId: true,
                 runId: true,
                 durationMs: true,
+                editedAt: true,
                 createdAt: true,
               },
             }
@@ -325,6 +326,7 @@ type MessageRow = {
   } | null;
   runId: string | null;
   durationMs?: number | null;
+  editedAt?: Date | null;
   clientNonce?: string | null;
   createdAt: Date;
 };
@@ -403,6 +405,7 @@ function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): 
     runId: row.runId ?? undefined,
     callId: callIdFromClientNonce(row.clientNonce),
     ...(row.durationMs != null ? { durationMs: row.durationMs } : {}),
+    ...(row.editedAt ? { editedAt: row.editedAt.toISOString() } : {}),
     createdAt: row.createdAt.toISOString(),
   };
 }

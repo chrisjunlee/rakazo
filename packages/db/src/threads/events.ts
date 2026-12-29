@@ -56,6 +56,8 @@ import { createChatAlerts } from "./chat-alerts.js";
 import { completedRunBlocks, completedRunDuration, pinRoutineReply } from "./completed-reply.js";
 import type { DeleteThreadMessagesInput, DeleteThreadMessagesResult } from "./delete-messages.js";
 import { deleteThreadMessages } from "./delete-messages.js";
+import type { EditThreadMessageInput, EditThreadMessageResult } from "./edit-message.js";
+import { editThreadMessage } from "./edit-message.js";
 import type { AppendEventInput } from "./event-append.js";
 import {
   appendEventInTransaction,
@@ -128,6 +130,7 @@ export interface ThreadEvents {
   claimSteering(input: ClaimSteeringInput): Promise<ClaimedSteeringMessage[]>;
   clearThread(input: ClearThreadInput): Promise<ClearThreadResult>;
   deleteMessages(input: DeleteThreadMessagesInput): Promise<DeleteThreadMessagesResult>;
+  editMessage(input: EditThreadMessageInput): Promise<EditThreadMessageResult>;
   answerTakeoverRequest(input: AnswerTakeoverRequestInput): Promise<boolean>;
   draftRecordingsOfLease(input: { spaceId: string; leaseId: string }): Promise<string[]>;
   finalizeRun(input: FinalizeRunInput): Promise<FinalizeRunResult | false>;
@@ -289,6 +292,7 @@ export function createThreadEvents(
     claimSteering: (input) => claimSteering(prisma, input),
     clearThread: (input) => clearThread(prisma, input, realtime),
     deleteMessages: (input) => deleteThreadMessages(prisma, input, realtime),
+    editMessage: (input) => editThreadMessage(prisma, input, realtime),
     answerTakeoverRequest: (input) => answerTakeoverRequest(prisma, input, realtime),
     draftRecordingsOfLease: (input) => draftRecordingsOfLease(prisma, input, realtime),
     releaseUserControl: (input) => releaseUserControl(prisma, input, realtime),

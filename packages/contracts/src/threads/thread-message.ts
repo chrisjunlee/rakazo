@@ -59,6 +59,7 @@ export const ThreadMessageSchema = z.object({
   callId: z.string().optional(),
   /** How long the run worked, completedAt - startedAt; older bot replies leave it out. */
   durationMs: z.number().int().nonnegative().optional(),
+  editedAt: z.string().optional(),
   createdAt: z.string(),
 });
 export type ThreadMessage = z.infer<typeof ThreadMessageSchema>;

@@ -431,11 +431,18 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       const skipped = blocks.flatMap((block) =>
         block.kind === "image" && block.skipModel ? [block.artifactId] : [],
       );
+      const editedAt = typeof payload.editedAt === "string" ? payload.editedAt : known?.editedAt;
       return recordThreadImageSkips(
         {
           ...prev,
           cursor,
-          messages: known ? upsertMessageById(prev.messages, { ...known, blocks }) : prev.messages,
+          messages: known
+            ? upsertMessageById(prev.messages, {
+                ...known,
+                blocks,
+                ...(editedAt !== undefined ? { editedAt } : {}),
+              })
+            : prev.messages,
         },
         id,
         skipped,
