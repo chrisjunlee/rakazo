@@ -12,6 +12,21 @@ export function advancedValues(bot: Bot) {
   ] as const;
 }
 
+export function botValuesSnapshot(bot: Bot) {
+  return JSON.stringify([
+    bot.name,
+    bot.description,
+    bot.color,
+    bot.avatarSet,
+    bot.notifyOnFinish ?? true,
+    advancedValues(bot),
+  ]);
+}
+
+export function sameStringList(left: readonly string[], right: readonly string[]) {
+  return left.length === right.length && left.every((entry, index) => entry === right[index]);
+}
+
 export const DIRECT_SAVE_KEYS = [
   "crossSpaceCommunication",
   "dailyCheckIns",

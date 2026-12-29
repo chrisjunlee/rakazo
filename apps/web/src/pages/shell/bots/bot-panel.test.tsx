@@ -3,7 +3,7 @@
 import { i18n } from "@lingui/core";
 import { ORPCError } from "@orpc/client";
 import type { Bot, BotAvatarSet } from "@rakazo/contracts";
-import { flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
@@ -612,7 +612,7 @@ describe("BotSettings model autosave", () => {
     await renderWithModels();
     await selectThinking("High");
     expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave.mock.lastCall?.[0]).toMatchObject({ modelId: "beta", thinkingLevel: "high" });
+    expect(onSave.mock.lastCall?.[0]).toEqual({ thinkingLevel: "high" });
     onSave.mockRejectedValueOnce(new Error("offline"));
     await selectThinking("Low");
     expect(onSave.mock.lastCall?.[0]).toMatchObject({ thinkingLevel: "low" });
@@ -1048,19 +1048,103 @@ describe("BotSettings cached data", () => {
     expect(rpc.voice.voices).toHaveBeenCalledTimes(1);
   });
 
-  it("follows a newer bot in fields not edited and keeps the ones that were", async () => {
-    await render("Billing", { computerMode: "team" });
+  it("follows a bot changed elsewhere in fields not edited and keeps the ones that were", async () => {
+    vi.mocked(rpc.models.credentials).mockResolvedValue([
+      {
+        id: "cred-1",
+        provider: "example",
+        auth: "api_key",
+        label: "Example",
+        verified: true,
+      } as never,
+    ]);
+    vi.mocked(rpc.models.list).mockResolvedValue([
+      {
+        provider: "example",
+        providerName: "Example",
+        id: "model-a",
+        label: "Example: Model A",
+        auth: "api_key",
+      } as never,
+      {
+        provider: "example",
+        providerName: "Example",
+        id: "model-b",
+        label: "Example: Model B",
+        auth: "api_key",
+      } as never,
+    ]);
+    await render("Billing", {
+      computerMode: "team",
+      notifyOnFinish: true,
+      modelProvider: "example",
+      modelId: "model-a",
+      modelCredentialId: "cred-1",
+    });
+    expect(container.querySelector('[data-testid="bot-model-label"]')?.textContent).toBe("Model A");
     await setDescription("Invoices");
     await render("Remote edit", {
       name: "Grace",
       computerMode: "dedicated",
-      updatedAt: "2026-09-02T00:00:00.000Z",
+      notifyOnFinish: false,
+      modelProvider: "example",
+      modelId: "model-b",
+      modelCredentialId: "cred-1",
     });
     expect(container.querySelector('[aria-label="Edit name"]')?.textContent).toBe("Grace");
     expect(descriptionField().value).toBe("Invoices");
+    expect(
+      container.querySelector('button[id$="-own-computer"]')?.getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(
+      container.querySelector('button[id$="-notify-finish"]')?.getAttribute("aria-checked"),
+    ).toBe("false");
+    expect(container.querySelector('[data-testid="bot-model-label"]')?.textContent).toBe("Model B");
+  });
+
+  it("sends only what was changed on description blur, so a setting changed elsewhere is not put back", async () => {
+    await render("Billing", {
+      modelProvider: "openai-compatible",
+      modelId: "beta",
+      thinkingLevel: "high",
+      computerMode: "dedicated",
+      autoSpeak: true,
+      voiceId: "v1",
+      notifyOnFinish: false,
+    });
+    await setDescription("Invoices");
+    await act(async () =>
+      descriptionField().dispatchEvent(new FocusEvent("focusout", { bubbles: true })),
+    );
+    expect(onSave.mock.lastCall?.[0]).toEqual({ description: "Invoices" });
+  });
+
+  it("sends only notifyOnFinish when toggling Notifications, preserving model and advanced settings", async () => {
+    await render("Billing", {
+      modelProvider: "openai-compatible",
+      modelId: "beta",
+      thinkingLevel: "high",
+      computerMode: "dedicated",
+      autoSpeak: true,
+      voiceId: "v1",
+      notifyOnFinish: true,
+    });
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!.click(),
+    );
+    expect(onSave.mock.lastCall?.[0]).toEqual({ notifyOnFinish: false });
+  });
+
+  it("keeps a description put back while its save is still out", async () => {
+    await render("Billing");
+    const hold = deferred<undefined>();
+    onSave.mockReturnValueOnce(hold.promise);
+    await setDescription("Invoices");
     await saveProfile();
-    const patch = onSave.mock.lastCall?.[0];
-    expect(patch).toMatchObject({ description: "Invoices", computerMode: "dedicated" });
-    expect(patch).not.toHaveProperty("name");
+    await setDescription("Billing");
+    await render("Invoices");
+    hold.resolve(undefined);
+    await act(flush);
+    expect(descriptionField().value).toBe("Billing");
   });
 });
