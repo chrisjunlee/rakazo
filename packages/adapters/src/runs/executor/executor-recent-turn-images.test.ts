@@ -40,9 +40,14 @@ type RunHooks = {
   };
   /** The newest user message points at this run, sends a picture and may wait for its own run. */
   pictureMessage?: { waiting: boolean };
+  /** Override current-turn image blocks for multi-image staging tests. */
+  currentImages?: Array<{ artifactId: string; name: string }>;
 };
 
-function historyMessages(pictureMessage?: { waiting: boolean }): Array<{
+function historyMessages(
+  pictureMessage?: { waiting: boolean },
+  currentImages?: Array<{ artifactId: string; name: string }>,
+): Array<{
   id: string;
   threadId: string;
   seq: number;
@@ -63,16 +68,23 @@ function historyMessages(pictureMessage?: { waiting: boolean }): Array<{
       runId: "run-1",
       blocks: [
         { kind: "text", text: "what was in the screenshot?" },
-        ...(pictureMessage
-          ? [
-              {
-                kind: "image" as const,
-                artifactId: "art-2",
-                mimeType: "image/png",
-                name: "reply.png",
-              },
-            ]
-          : []),
+        ...(currentImages
+          ? currentImages.map((image) => ({
+              kind: "image" as const,
+              artifactId: image.artifactId,
+              mimeType: "image/png",
+              name: image.name,
+            }))
+          : pictureMessage
+            ? [
+                {
+                  kind: "image" as const,
+                  artifactId: "art-2",
+                  mimeType: "image/png",
+                  name: "reply.png",
+                },
+              ]
+            : []),
       ],
       replyToMessageId: null,
       replyQuote: null,
@@ -225,7 +237,7 @@ async function runWithModel(
     message: {
       findMany: vi.fn(async (args: { where?: { threadId?: string } }) =>
         args.where?.threadId
-          ? (hooks?.group?.messages ?? historyMessages(hooks?.pictureMessage))
+          ? (hooks?.group?.messages ?? historyMessages(hooks?.pictureMessage, hooks?.currentImages))
           : [],
       ),
       findUnique: vi.fn(async () => null),
@@ -281,6 +293,13 @@ async function runWithModel(
       findMany: vi.fn(async () => [
         { id: "art-1", storageKey: "shot.png", size: 4, mimeType: "image/png", name: "shot.png" },
         { id: "art-2", storageKey: "reply.png", size: 4, mimeType: "image/png", name: "reply.png" },
+        ...(hooks?.currentImages ?? []).map((image) => ({
+          id: image.artifactId,
+          storageKey: `${image.artifactId}.png`,
+          size: 4,
+          mimeType: "image/png",
+          name: image.name,
+        })),
       ]),
     },
   };
@@ -950,5 +969,51 @@ describe("group history speakers", () => {
       trigger: "bot_message",
     });
     expect(request.promptSpeaker).toBeUndefined();
+  });
+});
+
+describe("decoupled multi-image ingestion", () => {
+  it("stages >5 current-turn images into a manifest for parallel run_subagent fan-out without eager byte reads", async () => {
+    const twelve = Array.from({ length: 12 }, (_, index) => ({
+      artifactId: `batch-${index + 1}`,
+      name: `shelf-${index + 1}.png`,
+    }));
+    const { request, get } = await runWithModel(VISION_MODEL, undefined, false, false, true, {
+      sourceMessageId: "current",
+      currentImages: twelve,
+    });
+
+    expect(request.currentTurnImages).toBeUndefined();
+    expect(get).not.toHaveBeenCalledWith("batch-1.png", expect.anything());
+    expect(get).not.toHaveBeenCalledWith("batch-12.png", expect.anything());
+    expect(request.prompt).toContain(
+      "Turn attachments (for run_subagent attachment_indices / attachment_ids):",
+    );
+    expect(request.prompt).toContain("[1] image: shelf-1.png (id: batch-1)");
+    expect(request.prompt).toContain("[12] image: shelf-12.png (id: batch-12)");
+    expect(request.prompt).toContain("12 images from this turn were staged in artifact storage");
+    expect(request.prompt).toContain("batches of 1–5 images per subagent");
+    expect(request.prompt).not.toContain("could not be loaded");
+  });
+
+  it("inlines a 5-image shard directly on a helper subagent run", async () => {
+    const five = Array.from({ length: 5 }, (_, index) => ({
+      artifactId: `shard-${index + 1}`,
+      name: `shelf-${index + 1}.png`,
+    }));
+    const { request } = await runWithModel(VISION_MODEL, undefined, false, false, true, {
+      trigger: "helper",
+      currentImages: five,
+    });
+
+    expect(request.currentTurnImages).toHaveLength(5);
+    expect(request.currentTurnImages?.map((image) => image.name)).toEqual([
+      "shelf-1.png",
+      "shelf-2.png",
+      "shelf-3.png",
+      "shelf-4.png",
+      "shelf-5.png",
+    ]);
+    expect(request.prompt).not.toContain("were staged in artifact storage");
   });
 });

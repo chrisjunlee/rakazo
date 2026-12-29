@@ -10,7 +10,11 @@ import {
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import {
   claimRunSteering,
+  DEFAULT_INLINE_TURN_IMAGE_LIMIT,
   loadCurrentTurnImages,
+  loadCurrentTurnImagesOrStage,
+  MAX_NON_DELEGATABLE_INLINE_IMAGES,
+  resolveTurnImageInlineLimit,
   withLatestStepScreenshot,
   withRecentTurnImages,
 } from "./run-turn-images.js";
@@ -318,4 +322,158 @@ it("skips workspace file queueing and instructions in claimRunSteering when no c
   expect(claimed[0]?.text).toBe("See attached");
   expect(claimed[0]?.images).toEqual([{ name: "shot.png", mimeType: "image/png", data: png }]);
   expect(claimed[0]?.imageFileFallback).toBe(false);
+});
+
+it("resolves turn image inline limits for delegatable vs non-delegatable runs and model caps", () => {
+  expect(resolveTurnImageInlineLimit({ canDelegate: true })).toBe(DEFAULT_INLINE_TURN_IMAGE_LIMIT);
+  expect(resolveTurnImageInlineLimit({ canDelegate: false })).toBe(
+    MAX_NON_DELEGATABLE_INLINE_IMAGES,
+  );
+  expect(resolveTurnImageInlineLimit({ canDelegate: true, maxImagesPerPrompt: 3 })).toBe(3);
+  expect(resolveTurnImageInlineLimit({ canDelegate: true, maxImagesPerPrompt: 20 })).toBe(
+    DEFAULT_INLINE_TURN_IMAGE_LIMIT,
+  );
+  expect(resolveTurnImageInlineLimit({ canDelegate: false, maxImagesPerPrompt: 4 })).toBe(4);
+  expect(resolveTurnImageInlineLimit({ canDelegate: false, maxImagesPerPrompt: 25 })).toBe(
+    MAX_NON_DELEGATABLE_INLINE_IMAGES,
+  );
+});
+
+it("stages current-turn images without reading artifact bytes when count exceeds inline limit", async () => {
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+  const blocks: MessageBlock[] = Array.from({ length: 12 }, (_, index) => ({
+    kind: "image" as const,
+    artifactId: `art-${index + 1}`,
+    mimeType: "image/png",
+    name: `photo-${index + 1}.png`,
+  }));
+  const findMany = vi.fn(async () =>
+    blocks.map((block) => ({
+      id: (block as Extract<MessageBlock, { kind: "image" }>).artifactId,
+      storageKey: `${(block as Extract<MessageBlock, { kind: "image" }>).artifactId}.png`,
+      size: png.byteLength,
+    })),
+  );
+  const get = vi.fn(async () => png);
+  const deps = {
+    prisma: { artifact: { findMany } },
+    artifacts: { get },
+  } as unknown as ExecutorDeps;
+
+  const staged = await loadCurrentTurnImagesOrStage(deps, blocks, imageContext, {
+    inlineLimit: DEFAULT_INLINE_TURN_IMAGE_LIMIT,
+  });
+  expect(staged).toEqual({
+    images: undefined,
+    staged: true,
+    stagedImageCount: 12,
+    inlineLimit: DEFAULT_INLINE_TURN_IMAGE_LIMIT,
+  });
+  expect(findMany).not.toHaveBeenCalled();
+  expect(get).not.toHaveBeenCalled();
+
+  const small = await loadCurrentTurnImagesOrStage(deps, blocks.slice(0, 5), imageContext, {
+    inlineLimit: DEFAULT_INLINE_TURN_IMAGE_LIMIT,
+  });
+  expect(small.staged).toBe(false);
+  expect(small.stagedImageCount).toBe(0);
+  expect(small.images).toHaveLength(5);
+  expect(get).toHaveBeenCalledTimes(5);
+});
+
+it("skips hydrating recent history turns whose image count exceeds skipTurnsExceedingImages", async () => {
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+  const bigBlocks: MessageBlock[] = Array.from({ length: 12 }, (_, index) => ({
+    kind: "image" as const,
+    artifactId: `big-${index + 1}`,
+    mimeType: "image/png",
+    name: `big-${index + 1}.png`,
+  }));
+  const smallBlocks: MessageBlock[] = [
+    { kind: "image", artifactId: "small-1", mimeType: "image/png", name: "small-1.png" },
+  ];
+  const get = vi.fn(async () => png);
+  const findMany = vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+    where.id.in.map((id) => ({ id, storageKey: `${id}.png`, size: png.byteLength })),
+  );
+  const deps = {
+    prisma: { artifact: { findMany } },
+    artifacts: { get },
+  } as unknown as ExecutorDeps;
+  const history = [
+    { id: "m-small", role: "user" as const, content: "[image: small-1.png]" },
+    {
+      id: "m-big",
+      role: "user" as const,
+      content: bigBlocks.map((b) => `[image: ${(b as { name: string }).name}]`).join("\n"),
+    },
+  ];
+  const hydrated = await withRecentTurnImages(
+    deps,
+    history,
+    [
+      { id: "m-small", blocks: smallBlocks },
+      { id: "m-big", blocks: bigBlocks },
+    ],
+    imageContext,
+    { maxImages: 5, skipTurnsExceedingImages: 5 },
+  );
+  expect(hydrated[1]?.images).toBeUndefined();
+  expect(hydrated[0]?.images).toHaveLength(1);
+  expect(get).toHaveBeenCalledTimes(1);
+  expect(get).toHaveBeenCalledWith("small-1.png", imageContext);
+});
+
+it("stages large steering image uploads without marking them unavailable", async () => {
+  const blocks: MessageBlock[] = Array.from({ length: 7 }, (_, index) => ({
+    kind: "image" as const,
+    artifactId: `steer-${index + 1}`,
+    mimeType: "image/png",
+    name: `steer-${index + 1}.png`,
+  }));
+  const get = vi.fn(async () => new Uint8Array([1]));
+  const deps = {
+    events: {
+      claimSteering: vi.fn(async () => [
+        { id: "steer-1", messageId: "msg-steer", origin: "user", text: "Check all 7", blocks },
+      ]),
+    },
+    prisma: {
+      message: { findFirst: vi.fn(async () => null) },
+      artifact: {
+        findMany: vi.fn(async () =>
+          blocks.map((block) => ({
+            id: (block as Extract<MessageBlock, { kind: "image" }>).artifactId,
+            storageKey: `${(block as Extract<MessageBlock, { kind: "image" }>).artifactId}.png`,
+            size: 100,
+            mimeType: "image/png",
+            name: (block as Extract<MessageBlock, { kind: "image" }>).name,
+          })),
+        ),
+      },
+    },
+    artifacts: { get },
+  } as unknown as ExecutorDeps;
+
+  const claimed = await claimRunSteering(
+    deps,
+    { threadId: "thread-1", botId: "bot-1", runId: "run-1", leaseOwner: "w-1", leaseFence: 1 },
+    [],
+    imageContext,
+    [],
+    { hasImages: false, computerAvailable: true, maxInlineImages: 5, canDelegate: true },
+  );
+
+  expect(get).not.toHaveBeenCalled();
+  expect(claimed).toHaveLength(1);
+  expect(claimed[0]?.images).toBeUndefined();
+  expect(claimed[0]?.text).toContain("7 images from this turn were staged");
+  expect(claimed[0]?.text).toContain("batches of 1–5 images per subagent");
+  expect(claimed[0]?.text).not.toContain("could not be loaded");
 });

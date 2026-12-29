@@ -28,6 +28,7 @@ import {
   formatCompactedSummary,
   formatRecalledMemory,
 } from "../../runtime/context/history-compaction.prompt.js";
+import { maxParallelSubagents } from "../../runtime/pi/tools/pi-runtime-subagent.js";
 import { inferScript } from "../../runtime/scripted-runtime.js";
 import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
 import { runningHelpersPrompt } from "../../tasks/background-helpers.prompt.js";
@@ -40,8 +41,15 @@ import { buildApprovalContinuation } from "../lifecycle/run-effects.js";
 import { createReplyState } from "../lifecycle/run-progress.js";
 import { approvalRuleCallArgs, SUGGEST_APPROVAL_RULE } from "../tools/run-tools-approval-rules.js";
 import { offlineUserComputerCalls } from "../tools/run-tools-user-computer.js";
-import { withLatestStepScreenshot, withRecentTurnImages } from "../turn/run-turn-images.js";
-import { missingTurnImagesInstruction } from "../turn/run-turn-images.prompt.js";
+import {
+  DEFAULT_INLINE_TURN_IMAGE_LIMIT,
+  withLatestStepScreenshot,
+  withRecentTurnImages,
+} from "../turn/run-turn-images.js";
+import {
+  missingTurnImagesInstruction,
+  stagedTurnImagesInstruction,
+} from "../turn/run-turn-images.prompt.js";
 import { checkpointAnswerHistory } from "./checkpoint-answer-history.js";
 import { formatCurrentTimeInstruction, unknownTimeZoneInstruction } from "./current-time.prompt.js";
 import { loadReplyContext } from "./reply-context.js";
@@ -334,8 +342,11 @@ export async function buildTurnPrompt(
   const { connectedPlugins, context } = parts.connected;
   const { compactedHistory, people, speakers } = parts.thread;
   const {
+    currentTurnImageInlineLimit,
     currentTurnImages,
+    currentTurnImagesStaged,
     currentTurnMessage,
+    currentTurnStagedImageCount,
     history,
     historyMessages,
     recalledMemories,
@@ -373,7 +384,9 @@ export async function buildTurnPrompt(
     })),
   );
   const agentSkillsLine = formatSkillsCatalogInstruction(runAgentSkills);
-  const missingImagesInstruction = missingTurnImagesInstruction(turnBlocks, currentTurnImages);
+  const missingImagesInstruction = currentTurnImagesStaged
+    ? ""
+    : missingTurnImagesInstruction(turnBlocks, currentTurnImages);
   const turnAttachmentLines = (turnBlocks ?? [])
     .filter(
       (block): block is Extract<MessageBlock, { kind: "image" | "file" }> =>
@@ -384,12 +397,27 @@ export async function buildTurnPrompt(
         "name" in block && typeof block.name === "string" && block.name.trim()
           ? block.name.trim()
           : block.kind;
-      return `[${index + 1}] ${block.kind}: ${label} (id: ${block.artifactId})`;
+      const skipped = block.kind === "image" && block.skipModel ? " [skipped by sender]" : "";
+      return `[${index + 1}] ${block.kind}: ${label}${skipped} (id: ${block.artifactId})`;
     });
   const turnAttachmentsIndexPrompt =
-    turnAttachmentLines.length >= 2
+    turnAttachmentLines.length >= 2 || currentTurnImagesStaged
       ? `Turn attachments (for run_subagent attachment_indices / attachment_ids):\n${turnAttachmentLines.join("\n")}`
       : undefined;
+  const canDelegateTurnImages = tools.some((tool) => tool.name === "run_subagent");
+  const stagedImagesInstruction = currentTurnImagesStaged
+    ? stagedTurnImagesInstruction({
+        stagedImageCount: currentTurnStagedImageCount,
+        inlineLimit: currentTurnImageInlineLimit,
+        canDelegate: canDelegateTurnImages,
+        recommendedBatchSize: Math.max(
+          1,
+          Math.min(DEFAULT_INLINE_TURN_IMAGE_LIMIT, currentTurnImageInlineLimit),
+        ),
+        maxParallelSubagents: maxParallelSubagents(),
+        computerAvailable: parts.computer.computerAvailable,
+      })
+    : undefined;
   const { routinePrompt } = parts.turnContext;
   const input = [
     routinePrompt === undefined && recordedSpeech(task.prompt) !== undefined
@@ -397,6 +425,7 @@ export async function buildTurnPrompt(
       : undefined,
     routinePrompt ?? task.prompt,
     turnAttachmentsIndexPrompt,
+    stagedImagesInstruction,
     attachedFilesPrompt,
     missingImagesInstruction,
   ]
@@ -629,10 +658,11 @@ export async function buildTurnPrompt(
       )
     : undefined;
   const replayHistory = resumeHistory?.history ?? history;
-  const modelImageBudget =
+  const historyImageCap =
     resolved.maxImagesPerPrompt === undefined
-      ? undefined
-      : Math.max(0, resolved.maxImagesPerPrompt - (currentTurnImages?.length ?? 0));
+      ? DEFAULT_INLINE_TURN_IMAGE_LIMIT
+      : Math.min(DEFAULT_INLINE_TURN_IMAGE_LIMIT, resolved.maxImagesPerPrompt);
+  const modelImageBudget = Math.max(0, historyImageCap - (currentTurnImages?.length ?? 0));
   // A text-only model keeps the [image:] marker. Putting image parts in
   // history makes the provider reject a follow-up that used to be text.
   const historyWithImages = modelSeesImages
@@ -641,6 +671,7 @@ export async function buildTurnPrompt(
         await withRecentTurnImages(deps, replayHistory, historyMessages, context, {
           skipMessageId: currentTurnMessage?.id,
           maxImages: modelImageBudget,
+          skipTurnsExceedingImages: historyImageCap,
         }),
         context,
       )

@@ -1,5 +1,5 @@
 import type { SemanticMemoryResult } from "@rakazo/adapter-kit";
-import { isModelImageBlock } from "@rakazo/contracts";
+import { disabledBuiltinToolSet, isModelImageBlock } from "@rakazo/contracts";
 import {
   botMessageAllowsSilence,
   expandSkillReferencesInPrompt,
@@ -32,15 +32,20 @@ import {
 } from "../../runtime/context/history-speakers.js";
 import { loadAgentScratchpadContext } from "../../runtime/context/scratchpad-context.js";
 import { mapTurnTranscript } from "../../runtime/pi/pi-runtime-transcript.js";
+import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
 import { loadAgentTicketContext } from "../../tasks/ticket-context.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
 import { isUserProgressClientNonce } from "../lifecycle/user-progress.js";
-import { loadCurrentTurnImages } from "../turn/run-turn-images.js";
+import {
+  loadCurrentTurnImagesOrStage,
+  resolveTurnImageInlineLimit,
+} from "../turn/run-turn-images.js";
 import {
   messageToAgentHistorySegments,
   messageToAgentHistoryText,
   messageTranscript,
 } from "./reply-context.js";
+import type { StartedTurnModel } from "./run-assembly-capabilities.js";
 import type { ConnectedRun, RunRecords } from "./run-assembly-records.js";
 import { threadContextForRun } from "./run-instructions.prompt.js";
 import { DELEGATED_EMPTY_NOTICE, runAllowsSilentEmpty } from "./run-replies.prompt.js";
@@ -299,7 +304,12 @@ async function teamChatRequest(
 
 export async function loadTurnContext(
   hold: RunHold,
-  parts: { records: RunRecords; connected: ConnectedRun; thread: ThreadHistory },
+  parts: {
+    records: RunRecords;
+    connected: ConnectedRun;
+    thread: ThreadHistory;
+    model?: StartedTurnModel;
+  },
 ) {
   const { deps, run, runId } = hold;
   const {
@@ -370,7 +380,6 @@ export async function loadTurnContext(
       (block) => isModelImageBlock(block) && block.imageHandling === "confirm",
     ),
   );
-  const currentRunRequiresImageInput = confirmedRunImages.length > 0;
   // The send decided whether the message named this member; one it named nobody for
   // reached every member, and each may end its turn without a reply.
   const groupReplyOptional =
@@ -420,36 +429,55 @@ export async function loadTurnContext(
           context,
         )
       : Promise.resolve(null);
-  const [discovered, currentTurnImages, memoryResult, scratchpadContext, ticketContext, recalled] =
-    await Promise.all([
-      discoveredPromise,
-      loadCurrentTurnImages(deps, turnBlocks, context),
-      savedContextHidden
-        ? Promise.resolve({ documents: [] })
-        : loadAgentMemory(deps.memory, bot.id, context, {
-            today: latestEndedDate(deps.now?.() ?? new Date()),
-            memberUserId: parts.records.privateMemberUserId,
-          }),
-      savedContextHidden
-        ? Promise.resolve("")
-        : loadAgentScratchpadContext(deps, {
-            userTurnAt:
-              run.trigger === "user" ||
-              (run.trigger === "follow_up" && parts.records.sourceMessage?.role === "user")
-                ? run.createdAt
-                : undefined,
-            spaceId: run.spaceId,
-            botId: bot.id,
-            memberUserId: parts.records.privateMemberUserId,
-          }),
-      savedContextHidden || !ticketBoardEnabled
-        ? Promise.resolve(undefined)
-        : loadAgentTicketContext(deps, {
-            spaceId: run.spaceId,
-            text: routinePrompt ?? task.prompt,
-          }),
-      recallPromise,
-    ]);
+  const canDelegateImages =
+    backgroundHelpersAllowed(run) &&
+    !disabledBuiltinToolSet(bot.disabledBuiltinTools).has("run_subagent");
+  const currentTurnImageInlineLimit = resolveTurnImageInlineLimit({
+    canDelegate: canDelegateImages,
+    maxImagesPerPrompt: parts.model?.resolved.maxImagesPerPrompt,
+  });
+  const [
+    discovered,
+    currentTurnImageResult,
+    memoryResult,
+    scratchpadContext,
+    ticketContext,
+    recalled,
+  ] = await Promise.all([
+    discoveredPromise,
+    loadCurrentTurnImagesOrStage(deps, turnBlocks, context, {
+      inlineLimit: currentTurnImageInlineLimit,
+    }),
+    savedContextHidden
+      ? Promise.resolve({ documents: [] })
+      : loadAgentMemory(deps.memory, bot.id, context, {
+          today: latestEndedDate(deps.now?.() ?? new Date()),
+          memberUserId: parts.records.privateMemberUserId,
+        }),
+    savedContextHidden
+      ? Promise.resolve("")
+      : loadAgentScratchpadContext(deps, {
+          userTurnAt:
+            run.trigger === "user" ||
+            (run.trigger === "follow_up" && parts.records.sourceMessage?.role === "user")
+              ? run.createdAt
+              : undefined,
+          spaceId: run.spaceId,
+          botId: bot.id,
+          memberUserId: parts.records.privateMemberUserId,
+        }),
+    savedContextHidden || !ticketBoardEnabled
+      ? Promise.resolve(undefined)
+      : loadAgentTicketContext(deps, {
+          spaceId: run.spaceId,
+          text: routinePrompt ?? task.prompt,
+        }),
+    recallPromise,
+  ]);
+  const currentTurnImages = currentTurnImageResult.images;
+  const currentTurnImagesStaged = currentTurnImageResult.staged;
+  const currentTurnStagedImageCount = currentTurnImageResult.stagedImageCount;
+  const currentRunRequiresImageInput = !currentTurnImagesStaged && confirmedRunImages.length > 0;
   const semanticMemoryEnabled = Boolean(semanticMemory) && !savedContextHidden;
   let recalledMemories: SemanticMemoryResult[] = [];
   let recallSucceeded = false;
@@ -484,6 +512,9 @@ export async function loadTurnContext(
     emptyResponseText,
     discovered,
     currentTurnImages,
+    currentTurnImagesStaged,
+    currentTurnStagedImageCount,
+    currentTurnImageInlineLimit,
     memoryDocuments: memoryResult.documents,
     nativeMemoryEnabled: !savedContextHidden,
     scratchpadContext,

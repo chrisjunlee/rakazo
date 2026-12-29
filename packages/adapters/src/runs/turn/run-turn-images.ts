@@ -8,20 +8,47 @@ import {
 } from "@rakazo/contracts";
 import { blocksToAgentHistoryText, textWithoutQuoteComments } from "@rakazo/core";
 import { MODEL_IMAGE_MAX_RAW_BYTES, prepareImageForModel } from "../../media/tool-result-image.js";
+import { maxParallelSubagents } from "../../runtime/pi/tools/pi-runtime-subagent.js";
 import { listCurrentTurnFiles } from "../../storage/thread-artifacts.js";
 import { currentTurnFilesInstruction } from "../../storage/thread-artifacts.prompt.js";
 import { loadReplyContext } from "../assembly/reply-context.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import {
   STEERING_ATTACHMENT_UNAVAILABLE,
+  stagedTurnImagesInstruction,
   unavailableImageMarker,
 } from "./run-turn-images.prompt.js";
+
+/** Maximum images eagerly inlined on a delegatable parent turn before staging for batched subagents. */
+export const DEFAULT_INLINE_TURN_IMAGE_LIMIT = 5;
+
+/** Ceiling on eager image inlining for runs that cannot delegate (e.g. helpers or disabled run_subagent). */
+export const MAX_NON_DELEGATABLE_INLINE_IMAGES = 10;
+
+interface CurrentTurnImagesResult {
+  images: AgentRunRequest["currentTurnImages"];
+  staged: boolean;
+  stagedImageCount: number;
+  inlineLimit: number;
+}
+
+export function resolveTurnImageInlineLimit(options: {
+  canDelegate: boolean;
+  maxImagesPerPrompt?: number;
+}): number {
+  const base = options.canDelegate
+    ? DEFAULT_INLINE_TURN_IMAGE_LIMIT
+    : MAX_NON_DELEGATABLE_INLINE_IMAGES;
+  if (options.maxImagesPerPrompt === undefined) return base;
+  return Math.max(1, Math.min(base, options.maxImagesPerPrompt));
+}
 
 export async function settleSteeringAttachmentLoads<TImage, TFile>(
   images: Promise<TImage[] | undefined>,
   files: Promise<TFile[]>,
   blocks?: MessageBlock[],
   signal?: AbortSignal,
+  options?: { imagesStaged?: boolean },
 ): Promise<{
   images: TImage[] | undefined;
   files: TFile[];
@@ -32,7 +59,9 @@ export async function settleSteeringAttachmentLoads<TImage, TFile>(
     if (loadedImages.status === "rejected") throw loadedImages.reason;
     if (loadedFiles.status === "rejected") throw loadedFiles.reason;
   }
-  const expectedImageCount = blocks?.filter(isModelImageBlock).length ?? 0;
+  const expectedImageCount = options?.imagesStaged
+    ? 0
+    : (blocks?.filter(isModelImageBlock).length ?? 0);
   const loadedImageCount =
     loadedImages.status === "fulfilled" ? (loadedImages.value?.length ?? 0) : 0;
   const unavailable =
@@ -44,6 +73,32 @@ export async function settleSteeringAttachmentLoads<TImage, TFile>(
     files: loadedFiles.status === "fulfilled" ? loadedFiles.value : [],
     unavailableInstruction: unavailable ? STEERING_ATTACHMENT_UNAVAILABLE : "",
   };
+}
+
+export async function loadCurrentTurnImagesOrStage(
+  deps: ExecutorDeps,
+  blocks: MessageBlock[] | undefined,
+  context: Parameters<typeof loadCurrentTurnImages>[2],
+  options: { inlineLimit: number },
+): Promise<CurrentTurnImagesResult> {
+  const inlineLimit = Math.max(1, Math.floor(options.inlineLimit));
+  if (!deps.artifacts || !blocks?.length) {
+    return { images: undefined, staged: false, stagedImageCount: 0, inlineLimit };
+  }
+  const imageBlocks = blocks.filter(isModelImageBlock);
+  if (!imageBlocks.length) {
+    return { images: undefined, staged: false, stagedImageCount: 0, inlineLimit };
+  }
+  if (imageBlocks.length > inlineLimit) {
+    return {
+      images: undefined,
+      staged: true,
+      stagedImageCount: imageBlocks.length,
+      inlineLimit,
+    };
+  }
+  const images = await loadCurrentTurnImages(deps, blocks, context);
+  return { images, staged: false, stagedImageCount: 0, inlineLimit };
 }
 
 export async function loadCurrentTurnImages(
@@ -302,6 +357,7 @@ export async function withRecentTurnImages(
     maxTurns?: number;
     maxBytes?: number;
     maxImages?: number;
+    skipTurnsExceedingImages?: number;
   } = {},
 ): Promise<AgentRunRequest["history"]> {
   if (!deps.artifacts) return history;
@@ -320,8 +376,15 @@ export async function withRecentTurnImages(
     const entry = history[index];
     if (!entry?.id || entry.role !== "user" || entry.id === options.skipMessageId) continue;
     const blocks = blocksByMessageId.get(entry.id);
-    if (!blocks?.some(isModelImageBlock)) continue;
+    const turnImageCount = blocks?.filter(isModelImageBlock).length ?? 0;
+    if (!blocks || turnImageCount === 0) continue;
     turns += 1;
+    if (
+      options.skipTurnsExceedingImages !== undefined &&
+      turnImageCount > options.skipTurnsExceedingImages
+    ) {
+      continue;
+    }
     if (remainingImages <= 0 || remainingBytes <= 0) break;
     const loaded = await loadTurnImagesWithinBudget(deps, blocks, context, {
       remainingBytes,
@@ -373,22 +436,44 @@ export async function claimRunSteering(
     messageId?: string;
     hasImages: boolean;
     computerAvailable?: boolean;
+    maxInlineImages?: number;
+    canDelegate?: boolean;
     resumeAnswerReplyContexts?: ReadonlyMap<string, string>;
   },
 ): Promise<AgentSteeringMessage[]> {
   const steering = await deps.events.claimSteering({ ...lease, seenIds });
   return Promise.all(
     steering.map(async (item) => {
+      const steeringImageCount = item.blocks.filter(isModelImageBlock).length;
+      const imagesStaged =
+        currentTurn.maxInlineImages !== undefined &&
+        steeringImageCount > currentTurn.maxInlineImages;
       const { images, files, unavailableInstruction } = await settleSteeringAttachmentLoads(
-        loadCurrentTurnImages(deps, item.blocks, context),
+        imagesStaged
+          ? Promise.resolve(undefined)
+          : loadCurrentTurnImages(deps, item.blocks, context),
         deps.artifacts && currentTurn.computerAvailable !== false
           ? listCurrentTurnFiles(deps, item.blocks, context)
           : Promise.resolve([]),
         item.blocks,
         context.signal,
+        { imagesStaged },
       );
       if (files.length) pendingTurnFiles.push(item.blocks);
       const filesInstruction = currentTurnFilesInstruction(files);
+      const stagedInstruction = imagesStaged
+        ? stagedTurnImagesInstruction({
+            stagedImageCount: steeringImageCount,
+            inlineLimit: currentTurn.maxInlineImages!,
+            canDelegate: Boolean(currentTurn.canDelegate),
+            recommendedBatchSize: Math.max(
+              1,
+              Math.min(DEFAULT_INLINE_TURN_IMAGE_LIMIT, currentTurn.maxInlineImages!),
+            ),
+            maxParallelSubagents: maxParallelSubagents(),
+            computerAvailable: currentTurn.computerAvailable !== false,
+          })
+        : "";
       const answerReplyContext = currentTurn.resumeAnswerReplyContexts?.get(item.messageId);
       const reply =
         answerReplyContext === undefined
@@ -404,6 +489,7 @@ export async function claimRunSteering(
           answerReplyContext === undefined
             ? textWithoutQuoteComments(item.text, reply?.quotes)
             : undefined,
+          stagedInstruction,
           filesInstruction,
           unavailableInstruction,
         ]

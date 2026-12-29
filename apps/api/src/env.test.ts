@@ -39,10 +39,10 @@ describe("loadEnv", () => {
     ).toThrow("USER_DEVICE_FORWARD_ORIGIN");
   });
 
-  it("defaults the attachment count to ten and accepts configured bounds", () => {
-    expect(loadEnv(base).maxAttachmentsPerMessage).toBe(10);
+  it("defaults the attachment count to fifty and accepts configured bounds", () => {
+    expect(loadEnv(base).maxAttachmentsPerMessage).toBe(50);
     expect(loadEnv({ ...base, MAX_ATTACHMENTS_PER_MESSAGE: " " }).maxAttachmentsPerMessage).toBe(
-      10,
+      50,
     );
     for (const count of [1, 4, 8, 100]) {
       expect(

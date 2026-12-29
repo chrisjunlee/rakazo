@@ -43,7 +43,7 @@ function isWellFormedBase64(value: string): boolean {
   return /^[A-Za-z0-9+/]*$/.test(body);
 }
 
-const DEFAULT_SERVER_ATTACHMENT_COUNT = 10;
+const DEFAULT_SERVER_ATTACHMENT_COUNT = 50;
 
 export function attachmentCountFromEnv(source: { MAX_ATTACHMENTS_PER_MESSAGE?: string }): number {
   return positiveIntFromEnv(

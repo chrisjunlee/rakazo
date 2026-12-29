@@ -470,6 +470,8 @@ function modelTurnRequest(
           messageId: currentTurnMessage?.id,
           hasImages: Boolean(currentTurnImages?.length),
           computerAvailable: turn.computer.computerAvailable,
+          maxInlineImages: turn.turnContext.currentTurnImageInlineLimit,
+          canDelegate: tools.some((tool) => tool.name === "run_subagent"),
           resumeAnswerReplyContexts,
         },
       );
