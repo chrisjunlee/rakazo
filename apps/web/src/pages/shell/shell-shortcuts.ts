@@ -3,6 +3,12 @@ import { isDesktopMenuCommand } from "@rakazo/contracts";
 import { useEffect, useEffectEvent } from "react";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { hasOpenDialog } from "../../lib/platform/has-open-dialog";
+import type { AttentionShortcutBinding } from "../../lib/preferences/attention-shortcut-pref";
+import {
+  DEFAULT_NEXT_ATTENTION_SHORTCUT,
+  matchesShortcutBinding,
+  nextAttentionShortcutPreference,
+} from "../../lib/preferences/attention-shortcut-pref";
 import { useEventListener } from "../../lib/use-event-listener";
 
 export type ShellShortcut =
@@ -12,6 +18,7 @@ export type ShellShortcut =
   | { type: "model-picker" }
   | { type: "thinking-level" }
   | { type: "settings" }
+  | { type: "next-attention-chat" }
   | { type: "next-urgent-bot" }
   | { type: "previous-urgent-bot" }
   | { type: "bot"; index: number };
@@ -120,8 +127,18 @@ export function shouldIgnoreDismissEscape(event: KeyboardEvent): boolean {
  * Cmd/Ctrl-Shift-ArrowDown/Up in a browser, which owns Ctrl-Tab; arrows rather than brackets because
  * Safari claims Cmd-Shift-] and Cmd-Shift-[ for its own tabs, and not while typing, where they select.
  */
-export function shellShortcut(event: KeyboardEvent, host: ShortcutHost): ShellShortcut | null {
+export function shellShortcut(
+  event: KeyboardEvent,
+  host: ShortcutHost,
+  nextAttentionShortcut: AttentionShortcutBinding = DEFAULT_NEXT_ATTENTION_SHORTCUT,
+): ShellShortcut | null {
   if (event.repeat || !event.key || isComposingKey(event)) return null;
+  if (
+    matchesShortcutBinding(event, nextAttentionShortcut) &&
+    (nextAttentionShortcut.ctrl || nextAttentionShortcut.meta || !isEditableTarget(event.target))
+  ) {
+    return { type: "next-attention-chat" };
+  }
   const key = event.key.toLowerCase();
   if (key === "l" && isQuoteShortcut(event, host)) {
     return { type: "quote-selection" };
@@ -246,7 +263,7 @@ export function useShellShortcuts({
   useEventListener(window, "keydown", (event) => {
     if (event.defaultPrevented) return;
     const host: ShortcutHost = { desktop: Boolean(desktopBridge()), apple: isApplePlatform() };
-    const shortcut = shellShortcut(event, host);
+    const shortcut = shellShortcut(event, host, nextAttentionShortcutPreference.get());
     if (shortcut) {
       if (run(shortcut)) event.preventDefault();
     } else if (startsTyping(event)) {

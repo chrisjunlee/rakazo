@@ -1,6 +1,5 @@
 import type { Bot, FleetHelperSummary } from "@rakazo/contracts";
 import { alertSoundsFromPreferences } from "@rakazo/contracts";
-import { chatSnoozed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
@@ -11,8 +10,9 @@ import { authClient } from "../lib/auth/auth";
 import { buildHelpersByBotId } from "../lib/chat/helper-tree";
 import { toolActivityPreference } from "../lib/chat/tool-activity-preference";
 import {
-  computeBotUrgency,
+  computeSpaceUrgencyEntries,
   documentTitleWithUrgency,
+  nextAttentionChatRoute,
   rollupUrgency,
   urgencyCycleOrder,
 } from "../lib/chat/urgency";
@@ -392,6 +392,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     botId: inGroup ? undefined : active?.id,
     enabled: chatPreferences.composerModelPicker && !recordingSkill,
   });
+  const jumpToNextAttentionChatRef = useRef<() => boolean>(() => false);
   const cycleUrgentBotRef = useRef<(step: 1 | -1) => boolean>(() => false);
   const {
     chatPanelOpen,
@@ -428,6 +429,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     openSidebarSearch: () => search.setSearchOpen(true),
     modelShortcuts,
     refreshThread,
+    jumpToNextAttentionChat: () => jumpToNextAttentionChatRef.current(),
     cycleUrgentBot: (step) => cycleUrgentBotRef.current(step),
   });
   const {
@@ -671,50 +673,50 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     currentSpaceId: bootstrapMe?.spaceId,
   });
   const baseTitleRef = useRef("RockHyraxo");
-  const urgencyEntries = useMemo(() => {
-    return sidebar.sidebarSpaces.flatMap((space) =>
-      space.bots
-        .filter((bot) => !chatSnoozed(bot, snoozeNow))
-        .map((bot) => {
-          const botVpn = vpn.overview?.supported ? vpn.overview.bots[bot.id] : undefined;
-          const urgency = computeBotUrgency({
-            status: bot.status,
-            runErrorId: bot.runErrorId,
-            dismissedRunErrorIds: composer.dismissedRunErrorIds,
-            hasDisplayedRunError: active?.id === bot.id && Boolean(composer.displayedRunError),
-            vpnBroken: isBotVpnBroken(botVpn),
-            unread: bot.unread,
-            hasUnseenCompletedRun: bot.hasUnseenCompletedRun,
-            lastCompletedRunAt: bot.lastCompletedRunAt,
-            lastReadAt: bot.lastReadAt,
-            focused: !inGroup && active?.id === bot.id,
-          });
-          return { id: bot.id, spaceId: bot.spaceId, urgency };
-        }),
-    );
-  }, [
-    sidebar.sidebarSpaces,
-    snoozeNow,
-    vpn.overview,
-    composer.dismissedRunErrorIds,
-    composer.displayedRunError,
-    active?.id,
-    inGroup,
-  ]);
+  const urgencyEntries = useMemo(
+    () =>
+      computeSpaceUrgencyEntries({
+        spaces: sidebar.sidebarSpaces,
+        snoozeNow,
+        dismissedRunErrorIds: composer.dismissedRunErrorIds,
+        displayedRunError: composer.displayedRunError,
+        activeBotId: active?.id,
+        inGroup,
+        isVpnBroken: (id) =>
+          isBotVpnBroken(vpn.overview?.supported ? vpn.overview.bots[id] : undefined),
+      }),
+    [
+      sidebar.sidebarSpaces,
+      snoozeNow,
+      vpn.overview,
+      composer.dismissedRunErrorIds,
+      composer.displayedRunError,
+      active?.id,
+      inGroup,
+    ],
+  );
   const urgencyRollup = useMemo(
     () => rollupUrgency(urgencyEntries.map((entry) => entry.urgency)),
     [urgencyEntries],
   );
   const urgentCycleTargets = useMemo(() => urgencyCycleOrder(urgencyEntries), [urgencyEntries]);
-  cycleUrgentBotRef.current = (step) => {
-    const nextId = cycleBotId(urgentCycleTargets, inGroup ? undefined : active?.id, step);
-    if (!nextId) return false;
-    const target = urgentCycleTargets.find((entry) => entry.id === nextId);
-    if (!target) return false;
+  const openAttentionTarget = (spaceId: string, path: string) => {
     multiviewOpenPreference.set(false);
     setMobileSidebarOpen(false);
-    openSpaceChat(target.spaceId, `/app/${target.id}`);
+    openSpaceChat(spaceId, path);
     return true;
+  };
+  jumpToNextAttentionChatRef.current = () => {
+    const cur = inGroup
+      ? activeGroup && { kind: "group" as const, id: activeGroup.id }
+      : active && { kind: "bot" as const, id: active.id };
+    const next = nextAttentionChatRoute(sidebar.unfilteredSidebarGroups, cur ?? null);
+    return next ? openAttentionTarget(next.spaceId, next.path) : false;
+  };
+  cycleUrgentBotRef.current = (step) => {
+    const nextId = cycleBotId(urgentCycleTargets, inGroup ? undefined : active?.id, step);
+    const target = nextId ? urgentCycleTargets.find((entry) => entry.id === nextId) : undefined;
+    return target ? openAttentionTarget(target.spaceId, `/app/${target.id}`) : false;
   };
   useEffect(() => {
     document.title = documentTitleWithUrgency(baseTitleRef.current, urgencyRollup);

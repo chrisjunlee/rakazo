@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, Kbd, KbdGroup } from "@rakazo/ui-web";
+import { AttentionShortcutControl } from "../../components/settings/AttentionShortcutControl";
 import type { ShortcutHost } from "./shell-shortcuts";
 import { quoteShortcutKeys } from "./shell-shortcuts";
 
@@ -86,6 +87,15 @@ export function KeyboardShortcutsDialog({
           <DialogTitle>{t`Keyboard shortcuts`}</DialogTitle>
         </DialogHeader>
         <dl className="divide-y divide-border">
+          <div
+            className="flex items-center justify-between gap-4 py-2 text-body"
+            data-testid="next-attention-shortcut-row"
+          >
+            <dt className="text-foreground">{t`Next waiting or unread chat`}</dt>
+            <dd className="flex shrink-0 items-center gap-2">
+              <AttentionShortcutControl apple={host.apple} />
+            </dd>
+          </div>
           {rows
             .filter((row): row is Row => row !== false)
             .map((row) => (

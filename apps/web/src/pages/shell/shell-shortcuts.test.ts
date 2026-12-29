@@ -3,6 +3,10 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RakazoDesktop } from "../../lib/platform/desktop";
+import {
+  DEFAULT_NEXT_ATTENTION_SHORTCUT,
+  nextAttentionShortcutPreference,
+} from "../../lib/preferences/attention-shortcut-pref";
 import type { ShellShortcut, ShortcutHost } from "./shell-shortcuts";
 import {
   cycleBotId,
@@ -247,6 +251,46 @@ describe("shellShortcut", () => {
     expect(shellShortcut(keyEvent({ key: "Tab", ctrlKey: true, repeat: true }), macApp)).toBeNull();
   });
 
+  it("jumps to the next waiting or unread chat with Ctrl+` by default, even while typing", () => {
+    for (const host of [macApp, windowsApp, macBrowser, windowsBrowser]) {
+      expect(
+        shellShortcut(
+          keyEvent({ key: "`", code: "Backquote", ctrlKey: true, target: textarea }),
+          host,
+        ),
+      ).toEqual({ type: "next-attention-chat" });
+      expect(shellShortcut(keyEvent({ key: "`", ctrlKey: true }), host)).toEqual({
+        type: "next-attention-chat",
+      });
+    }
+    expect(
+      shellShortcut(keyEvent({ key: "`", code: "Backquote", metaKey: true }), macBrowser),
+    ).toBeNull();
+    expect(
+      shellShortcut(
+        keyEvent({ key: "`", code: "Backquote", ctrlKey: true, shiftKey: true }),
+        macBrowser,
+      ),
+    ).toBeNull();
+  });
+
+  it("respects a custom next-attention-chat shortcut and leaves editable fields alone for Alt-only chords", () => {
+    const custom = { code: "KeyU", ctrl: false, meta: false, alt: true, shift: false };
+    expect(
+      shellShortcut(keyEvent({ key: "u", code: "KeyU", altKey: true }), macBrowser, custom),
+    ).toEqual({ type: "next-attention-chat" });
+    expect(
+      shellShortcut(
+        keyEvent({ key: "u", code: "KeyU", altKey: true, target: textarea }),
+        macBrowser,
+        custom,
+      ),
+    ).toBeNull();
+    expect(
+      shellShortcut(keyEvent({ key: "`", code: "Backquote", ctrlKey: true }), macBrowser, custom),
+    ).toBeNull();
+  });
+
   it("cycles urgent bots with Alt+J/K including macOS Option glyphs", () => {
     for (const host of [macApp, windowsApp, macBrowser, windowsBrowser]) {
       expect(shellShortcut(keyEvent({ key: "j", code: "KeyJ", altKey: true }), host)).toEqual({
@@ -367,6 +411,8 @@ describe("useShellShortcuts", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     delete window.rakazoDesktop;
+    nextAttentionShortcutPreference.set(DEFAULT_NEXT_ATTENTION_SHORTCUT);
+    localStorage.clear();
   });
 
   async function mount(run: (shortcut: ShellShortcut) => boolean, onTyping = () => {}) {
@@ -444,6 +490,29 @@ describe("useShellShortcuts", () => {
     expect(onTyping).toHaveBeenCalledTimes(1);
     expect(run).not.toHaveBeenCalled();
     expect(press.defaultPrevented).toBe(false);
+    await unmount();
+  });
+
+  it("picks up custom next-attention-chat shortcut changes live", async () => {
+    const run = vi.fn(() => true);
+    const unmount = await mount(run);
+    nextAttentionShortcutPreference.set({
+      code: "KeyU",
+      ctrl: true,
+      meta: false,
+      alt: false,
+      shift: true,
+    });
+    const customEvent = new KeyboardEvent("keydown", {
+      key: "U",
+      code: "KeyU",
+      ctrlKey: true,
+      shiftKey: true,
+      cancelable: true,
+    });
+    window.dispatchEvent(customEvent);
+    expect(run).toHaveBeenCalledWith({ type: "next-attention-chat" });
+    expect(customEvent.defaultPrevented).toBe(true);
     await unmount();
   });
 

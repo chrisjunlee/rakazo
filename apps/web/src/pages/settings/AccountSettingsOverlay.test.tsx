@@ -28,6 +28,8 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
     <label htmlFor={htmlFor}>{children}</label>
   ),
   Input: (props: React.ComponentProps<"input">) => <input {...props} />,
+  Kbd: (await importOriginal<typeof UiWeb>()).Kbd,
+  KbdGroup: (await importOriginal<typeof UiWeb>()).KbdGroup,
   Label: ({ children, htmlFor }: { children?: ReactNode; htmlFor?: string }) => (
     <label htmlFor={htmlFor}>{children}</label>
   ),

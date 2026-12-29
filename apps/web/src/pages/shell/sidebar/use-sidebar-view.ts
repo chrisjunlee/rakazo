@@ -106,10 +106,18 @@ export function useSidebarView({
       inbox.spaces,
     );
   }, [inbox, searchQuery, mini, t, now]);
-  // The Dock badge ignores the roster search box: a filter must not hide unread chats.
+  // The Dock badge and jump-to-attention shortcut ignore the roster search box so a filter never hides unread chats.
+  const unfilteredSidebarGroups = useMemo(() => {
+    const sections = sidebarGroupsForSpaces(sidebarSpaces, "", undefined, now);
+    if (!inbox.labels.size) return sections;
+    return unifiedSidebarGroups<Space["bots"][number], Space["groups"][number]>(
+      sections,
+      sidebarSpaces,
+    );
+  }, [sidebarSpaces, inbox.labels.size, now]);
   const unreadChatCount = useMemo(
-    () => countUnreadChats(sidebarGroupsForSpaces(sidebarSpaces, "", undefined, now)),
-    [sidebarSpaces, now],
+    () => countUnreadChats(unfilteredSidebarGroups),
+    [unfilteredSidebarGroups],
   );
   useDesktopBadge(userId ? unreadChatCount : 0);
   useDesktopRecentBots(sidebarSpaces, userId, now, openSpaceChat);
@@ -129,6 +137,7 @@ export function useSidebarView({
     mini,
     sidebarSpaces,
     sidebarGroups,
+    unfilteredSidebarGroups,
     snoozed,
     inbox,
   };

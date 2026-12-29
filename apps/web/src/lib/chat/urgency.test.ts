@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  collectAttentionChatTargets,
   computeBotUrgency,
   documentTitleWithUrgency,
+  isWaitingOnMeStatus,
+  nextAttentionChatRoute,
+  nextAttentionChatTarget,
   rollupUrgency,
   URGENCY_RANK,
   urgencyCycleOrder,
@@ -156,5 +160,98 @@ describe("documentTitleWithUrgency", () => {
       "(3 Done) Rakazo",
     );
     expect(documentTitleWithUrgency("Rakazo", { blockedCount: 0, doneCount: 0 })).toBe("Rakazo");
+  });
+});
+
+describe("nextAttentionChatTarget", () => {
+  it("recognizes waiting-on-me statuses", () => {
+    expect(isWaitingOnMeStatus("waiting_input")).toBe(true);
+    expect(isWaitingOnMeStatus("waiting_takeover")).toBe(true);
+    expect(isWaitingOnMeStatus("needs_you")).toBe(true);
+    expect(isWaitingOnMeStatus("running")).toBe(false);
+    expect(isWaitingOnMeStatus("idle")).toBe(false);
+    expect(isWaitingOnMeStatus(null)).toBe(false);
+  });
+
+  it("prioritizes waiting-on-me chats before unread bots and groups, skipping idle/working", () => {
+    const sections = [
+      {
+        bots: [
+          {
+            kind: "bot" as const,
+            chat: { id: "idle-bot", spaceId: "s1", status: "idle", unread: false },
+          },
+          {
+            kind: "bot" as const,
+            chat: { id: "working-bot", spaceId: "s1", status: "running", unread: false },
+          },
+          {
+            kind: "group" as const,
+            chat: { id: "unread-group", spaceId: "s1", unread: true },
+          },
+          {
+            kind: "bot" as const,
+            chat: { id: "unread-bot", spaceId: "s1", status: "idle", unread: true },
+          },
+          {
+            kind: "bot" as const,
+            chat: { id: "wait-input", spaceId: "s2", status: "waiting_input", unread: false },
+          },
+          {
+            kind: "bot" as const,
+            chat: {
+              id: "wait-takeover",
+              spaceId: "s2",
+              status: "idle",
+              threadStatus: "waiting_takeover",
+              unread: true,
+            },
+          },
+        ],
+      },
+    ];
+    const targets = collectAttentionChatTargets(sections);
+
+    // Starting from an idle chat jumps to the first waiting-on-me bot.
+    expect(nextAttentionChatTarget(targets, { kind: "bot", id: "idle-bot" })?.id).toBe(
+      "wait-input",
+    );
+    // Cycling through waiting-on-me chats advances to the next waiting chat, then unread group, then unread bot, then wraps.
+    expect(nextAttentionChatTarget(targets, { kind: "bot", id: "wait-input" })?.id).toBe(
+      "wait-takeover",
+    );
+    expect(nextAttentionChatTarget(targets, { kind: "bot", id: "wait-takeover" })?.id).toBe(
+      "unread-group",
+    );
+    expect(nextAttentionChatTarget(targets, { kind: "group", id: "unread-group" })?.id).toBe(
+      "unread-bot",
+    );
+    expect(nextAttentionChatTarget(targets, { kind: "bot", id: "unread-bot" })?.id).toBe(
+      "wait-input",
+    );
+
+    expect(nextAttentionChatRoute(sections, { kind: "bot", id: "wait-takeover" })).toEqual({
+      spaceId: "s1",
+      path: "/app/g/unread-group",
+    });
+    expect(nextAttentionChatRoute(sections, null)).toEqual({
+      spaceId: "s2",
+      path: "/app/wait-input",
+    });
+  });
+
+  it("returns undefined / null when nothing is waiting or unread", () => {
+    const sections = [
+      {
+        bots: [
+          {
+            kind: "bot" as const,
+            chat: { id: "working", spaceId: "s1", status: "running", unread: false },
+          },
+          { kind: "group" as const, chat: { id: "read-group", spaceId: "s1", unread: false } },
+        ],
+      },
+    ];
+    expect(nextAttentionChatRoute(sections, null)).toBeNull();
   });
 });

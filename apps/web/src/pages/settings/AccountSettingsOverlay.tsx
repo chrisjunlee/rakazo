@@ -40,6 +40,7 @@ import {
 import { screenBackdropPreference } from "../../components/screen-backdrop/screen-backdrop-pref";
 import { AccountDataSettings } from "../../components/settings/AccountDataSettings";
 import { ApiKeysSettings } from "../../components/settings/ApiKeysSettings";
+import { AttentionShortcutControl } from "../../components/settings/AttentionShortcutControl";
 import { McpClientsSettings } from "../../components/settings/McpClientsSettings";
 import {
   SettingsGroup,
@@ -428,6 +429,11 @@ export function GeneralSettingsPanels({
         </SettingsGroup>
       ) : null}
       <SettingsGroup title={<Trans>Chat</Trans>}>
+        <SettingsRow
+          label={<Trans>Next waiting or unread chat</Trans>}
+          description={<Trans>Jump to the next chat waiting for your input or unread.</Trans>}
+          control={<AttentionShortcutControl />}
+        />
         <SettingsSwitchRow
           label={<Trans>Send with Enter</Trans>}
           data-testid="composer-enter-to-send-toggle"
