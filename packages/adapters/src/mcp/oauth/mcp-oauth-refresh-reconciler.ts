@@ -25,7 +25,7 @@ export const MCP_OAUTH_EXPIRING_WITHIN_MS = 2 * 60 * 60_000;
 export const MCP_OAUTH_REAUTH_MESSAGE =
   "MCP authorization expired. Reconnect this server in MCP settings.";
 
-export type McpOAuthRefreshReconcilerDeps = {
+type McpOAuthRefreshReconcilerDeps = {
   prisma: PrismaClient;
   secrets: SecretStore;
   defaultClients?: McpOAuthDefaultClientSource;
@@ -36,14 +36,14 @@ export type McpOAuthRefreshReconcilerDeps = {
   notifications?: NotificationProvider;
 };
 
-export type McpOAuthRefreshOptions = {
+type McpOAuthRefreshOptions = {
   intervalMs?: number;
   expiringWithinMs?: number;
   now?: () => number;
   alertedRevisions?: Map<string, number>;
 };
 
-export type McpOAuthRefreshSummary = {
+type McpOAuthRefreshSummary = {
   scanned: number;
   refreshed: number;
   needsReauth: number;
