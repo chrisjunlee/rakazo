@@ -552,10 +552,12 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     actor: Actor,
     input: McpServerConfigInput,
     stored: Awaited<ReturnType<typeof prepareMcpServer>>,
-    // What the user adds reaches all their spaces and agents; an import stays with its agent.
+    // Personal servers default to box-wide sharing (allSpaces and allBots true);
+    // callers restricting access pass false.
     // An organization's server reaches every member's agents in each of its Spaces.
     options: {
       everywhere?: boolean;
+      allSpaces?: boolean;
       allBots?: boolean;
       organizationId?: string;
       accountOfId?: string;
@@ -567,7 +569,10 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     if (!organizationId) await assertPersonalToolAllowed(tx, actor.spaceId, "mcp");
     const availability = organizationId
       ? null
-      : (options.availability ?? (options.everywhere ? userAddedAvailability(actor) : null));
+      : (options.availability ??
+        (options.everywhere === false || options.allSpaces === false
+          ? null
+          : userAddedAvailability(actor)));
     const sharedSecret = Boolean(
       availability && (availability.allSpaces || availability.spaceIds.length > 1),
     );
@@ -595,8 +600,8 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
           : {
               spaceId: actor.spaceId,
               userId: actor.userId,
-              allSpaces: availability?.allSpaces ?? false,
-              allBots: options.allBots ?? options.everywhere ?? false,
+              allSpaces: options.allSpaces ?? availability?.allSpaces ?? false,
+              allBots: options.allBots ?? options.everywhere ?? true,
             }),
         slug: input.slug,
         name: input.name,

@@ -1,6 +1,11 @@
 import { MCP_OAUTH_CLIENT_REQUIRED, McpServerSchema, mcpServerConnection } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { assertMcpRemoteEndpoint, filterValidMcpServerDtos, mcpServerDto } from "./mcp-servers.js";
+import {
+  assertMcpRemoteEndpoint,
+  createMcpServers,
+  filterValidMcpServerDtos,
+  mcpServerDto,
+} from "./mcp-servers.js";
 
 describe("assertMcpRemoteEndpoint", () => {
   const withLookup = (code: string) =>
@@ -233,5 +238,92 @@ describe("filterValidMcpServerDtos", () => {
     const result = filterValidMcpServerDtos([healthy, legacy, corrupt]);
 
     expect(result.map((server) => server.id)).toEqual(["srv-good", "srv-legacy"]);
+  });
+});
+
+describe("insertMcpServer sharing defaults", () => {
+  const actor = { userId: "user-1", spaceId: "space-1" } as never;
+  const input = {
+    slug: "docs",
+    name: "Docs",
+    description: "",
+    transport: "streamable_http" as const,
+    endpoint: "https://docs.example.test/mcp",
+    headers: {},
+    enabled: true,
+    verbatimResults: false,
+  };
+
+  function makeHarness() {
+    const serverCreates: Array<Record<string, unknown>> = [];
+    const secretCreates: Array<Record<string, unknown>> = [];
+    const tx = {
+      $executeRaw: async () => 0,
+      $queryRaw: async () => [{ bypass: null, key: null, login: "test" }],
+      space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalMcp: true } }) },
+      spacePolicy: { findUnique: async () => null },
+      mcpServer: {
+        findMany: async () => [],
+        findFirst: async () => null,
+        create: async ({ data }: { data: Record<string, unknown> }) => {
+          serverCreates.push(data);
+          return { id: "srv-1", ...data };
+        },
+      },
+      mcpServerSpace: { createMany: async () => ({ count: 0 }) },
+      secret: {
+        create: async ({ data }: { data: Record<string, unknown> }) => {
+          secretCreates.push(data);
+          return data;
+        },
+      },
+    };
+    const deps = {
+      prisma: {
+        spaceMember: { findFirst: async () => null },
+        organizationMember: { findFirst: async () => null },
+      },
+      env: { webOrigin: "https://app.example.test" },
+    } as never;
+    const { insertMcpServer } = createMcpServers(deps, {} as never);
+    return { insertMcpServer, tx: tx as never, serverCreates, secretCreates };
+  }
+
+  const stored = { id: "sec-1", ref: "ref-1", ciphertext: "enc" };
+
+  it("defaults personal MCP servers to allSpaces: true and allBots: true", async () => {
+    const h = makeHarness();
+    await h.insertMcpServer(h.tx, actor, input, stored);
+    expect(h.serverCreates[0]).toMatchObject({ allSpaces: true, allBots: true });
+    expect(h.secretCreates[0]).toMatchObject({ userId: "user-1", spaceId: null });
+  });
+
+  it("preserves explicit allBots: false", async () => {
+    const h = makeHarness();
+    await h.insertMcpServer(h.tx, actor, input, null, { allBots: false });
+    expect(h.serverCreates[0]).toMatchObject({ allSpaces: true, allBots: false });
+  });
+
+  it("preserves explicit allSpaces: false and keeps its secret in the acting space", async () => {
+    const h = makeHarness();
+    await h.insertMcpServer(h.tx, actor, input, stored, { allSpaces: false });
+    expect(h.serverCreates[0]).toMatchObject({ allSpaces: false, allBots: true });
+    expect(h.secretCreates[0]).toMatchObject({ userId: "user-1", spaceId: "space-1" });
+  });
+
+  it("preserves explicit everywhere: false", async () => {
+    const h = makeHarness();
+    await h.insertMcpServer(h.tx, actor, input, stored, { everywhere: false });
+    expect(h.serverCreates[0]).toMatchObject({ allSpaces: false, allBots: false });
+    expect(h.secretCreates[0]).toMatchObject({ userId: "user-1", spaceId: "space-1" });
+  });
+
+  it("preserves explicit availability with allSpaces: false and allBots: false", async () => {
+    const h = makeHarness();
+    await h.insertMcpServer(h.tx, actor, input, null, {
+      availability: { allSpaces: false, spaceIds: ["space-1"] },
+      allBots: false,
+    });
+    expect(h.serverCreates[0]).toMatchObject({ allSpaces: false, allBots: false });
   });
 });

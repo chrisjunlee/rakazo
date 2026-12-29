@@ -55,7 +55,7 @@ import {
   renameRoutineSkills,
   resolveAgentImportNames,
 } from "@rakazo/core";
-import type { McpServer as McpServerRow, Prisma, PrismaClient, Routine } from "@rakazo/db";
+import type { Prisma, PrismaClient, Routine } from "@rakazo/db";
 import {
   allowConnectedTool,
   appendEventInTransaction,
@@ -69,6 +69,7 @@ import {
   organizationPolicyForSpace,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import type { createMcpServers } from "../integrations/mcp-servers.js";
 import {
   blockedPresetLeftoverItems,
   freeMcpSlug,
@@ -134,12 +135,7 @@ export type AgentImportServices<PreparedKey = unknown> = {
   ) => Promise<{ id: string; secretId: string; provider: string } | null>;
   afterModelKey: (provider: string) => void;
   prepareMcpServer: (actor: Actor, input: McpServerConfigInput) => Promise<Stored>;
-  insertMcpServer: (
-    tx: Prisma.TransactionClient,
-    actor: Actor,
-    input: McpServerConfigInput,
-    stored: Stored,
-  ) => Promise<McpServerRow>;
+  insertMcpServer: ReturnType<typeof createMcpServers>["insertMcpServer"];
   findBot: (actor: Actor, botId: string) => Promise<Bot | null>;
   /** The event triggers the routine editor offers on this server. */
   routineTriggers: RoutineTriggersAvailable;
@@ -795,7 +791,7 @@ export async function writeImportedBot<PreparedKey>(
         ...(slug !== prepared.config.slug ? { name: slug } : {}),
       };
       const row = await services
-        .insertMcpServer(tx, actor, config, prepared.stored)
+        .insertMcpServer(tx, actor, config, prepared.stored, { everywhere: false, allBots: false })
         .catch(conflict("An MCP server with that name was just added. Try again."));
       await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
       const card: MessageBlock[] = [
