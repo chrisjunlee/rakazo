@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Bot } from "@rakazo/contracts";
+import type { Bot, ThreadMessage } from "@rakazo/contracts";
 import {
   isThreadSnapshotEvent,
   needsThreadSnapshotAfterEvent,
@@ -9,10 +9,11 @@ import {
 } from "@rakazo/core";
 import { Spinner, toast } from "@rakazo/ui-web";
 import type { ComponentProps } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { prependThreadMessagePage } from "../../../lib/query/thread-events";
 import { errorText } from "../../../lib/query/user-error";
+import { useMessageEdit } from "../chat/message-edit/use-message-edit";
 import { MessageSelectionBar } from "../chat/message-selection-bar";
 import { Transcript } from "../chat/transcript";
 import { useMessageDelete } from "../chat/use-message-delete";
@@ -110,6 +111,21 @@ export function SideChatPanel({
     replyTargetId: composer.replyTarget?.id,
     clearReplyTarget: composer.clearReply,
   });
+  const messageEdit = useMessageEdit({
+    rpc,
+    target,
+    threadKey: sideThreadId,
+    canEditChat: true,
+    meId: transcriptProps.meId,
+    updateSnapshot: thread.updateSnapshot,
+  });
+  const startMessageSelection = useCallback(
+    (message: ThreadMessage) => {
+      messageEdit.cancelEdit();
+      messageDelete.startSelection(message);
+    },
+    [messageEdit.cancelEdit, messageDelete.startSelection],
+  );
 
   async function older(until?: string) {
     if (loadingOlder || snapshot?.olderCursor == null) return;
@@ -156,10 +172,15 @@ export function SideChatPanel({
             onQuote={composer.addQuote}
             onQuoteShortcutChange={undefined}
             canEditChat
+            onEditMessage={messageEdit.startEdit}
+            editingMessageId={messageEdit.editingMessageId}
+            editingMessageBusy={messageEdit.saving}
+            onCancelEditMessage={messageEdit.cancelEdit}
+            onSaveEditMessage={messageEdit.saveEdit}
             onDeleteMessage={messageDelete.requestDeleteSingle}
             onDeleteTurn={messageDelete.requestDeleteTurn}
             selectedMessageIds={messageDelete.selectedIds}
-            onStartMessageSelection={messageDelete.startSelection}
+            onStartMessageSelection={startMessageSelection}
             onToggleMessageSelection={messageDelete.toggleSelection}
             onJumpToMessage={async (messageId) => {
               if (!snapshot.messages.some((message) => message.id === messageId))

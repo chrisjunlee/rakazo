@@ -10,6 +10,7 @@ import type {
 import type { ChildBotBlock, FoldedTranscript } from "@rakazo/core";
 import {
   canDeleteMessage,
+  canEditMessage,
   continuedSenderMessageIds,
   expandPeerReplies,
   findTurnPairMessageIds,
@@ -125,6 +126,11 @@ export const Transcript = memo(function Transcript({
   onOpenApprovalSettings,
   rpc,
   canEditChat = true,
+  onEditMessage,
+  editingMessageId,
+  editingMessageBusy = false,
+  onCancelEditMessage,
+  onSaveEditMessage,
   onDeleteMessage,
   onDeleteTurn,
   selectedMessageIds,
@@ -195,6 +201,11 @@ export const Transcript = memo(function Transcript({
   onOpenApprovalSettings?: () => void;
   rpc: ReturnType<typeof createSpaceRpc>;
   canEditChat?: boolean;
+  onEditMessage?: (message: ThreadMessage) => void;
+  editingMessageId?: string | null;
+  editingMessageBusy?: boolean;
+  onCancelEditMessage?: () => void;
+  onSaveEditMessage?: (message: ThreadMessage, nextText: string) => Promise<boolean> | undefined;
   onDeleteMessage?: (message: ThreadMessage) => void;
   onDeleteTurn?: (messageIds: string[]) => void;
   selectedMessageIds?: ReadonlySet<string> | null;
@@ -568,6 +579,12 @@ export const Transcript = memo(function Transcript({
             const message = item.message;
             const peerReceipt = isPeerReceiptBlocks(message.blocks);
             const selecting = selectedMessageIds != null;
+            const editable =
+              !peerReceipt &&
+              !selecting &&
+              Boolean(onEditMessage) &&
+              canEditMessage(message, { canEditChat, meId });
+            const editing = !selecting && editingMessageId === message.id;
             const deletable =
               !peerReceipt &&
               Boolean(onDeleteMessage) &&
@@ -577,7 +594,7 @@ export const Transcript = memo(function Transcript({
               deletable && onDeleteTurn
                 ? findTurnPairMessageIds(shownMessages, message.id, { canEditChat, meId })
                 : null;
-            const swipe = peerReceipt || selecting ? undefined : replySwipe(message);
+            const swipe = peerReceipt || selecting || editing ? undefined : replySwipe(message);
             const messageReactions = reactionView.reactions.get(message.id);
             return (
               <Fragment key={helperRowKey(message)}>
@@ -591,6 +608,7 @@ export const Transcript = memo(function Transcript({
                   message={message}
                   peerReceipt={peerReceipt}
                   hasPages={pageView.pages.has(message.id)}
+                  editing={editing}
                   selecting={selecting}
                   deletable={deletable}
                   selected={selected}
@@ -659,6 +677,11 @@ export const Transcript = memo(function Transcript({
                     onMarkUnread={onMarkUnread}
                     onReact={onReact}
                     selecting={selecting}
+                    onEdit={editable ? onEditMessage : undefined}
+                    editing={editing}
+                    editingBusy={editing ? editingMessageBusy : false}
+                    onCancelEdit={editing ? onCancelEditMessage : undefined}
+                    onSaveEdit={editing ? onSaveEditMessage : undefined}
                     onDelete={deletable ? onDeleteMessage : undefined}
                     onDeleteTurn={turnIds && onDeleteTurn ? () => onDeleteTurn(turnIds) : undefined}
                     onSelectMessages={deletable ? onStartMessageSelection : undefined}

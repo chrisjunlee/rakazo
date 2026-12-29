@@ -32,6 +32,7 @@ import {
   ImageOff,
   MessageSquareDot,
   MoreHorizontal,
+  Pencil,
   Pin,
   PinOff,
   Reply,
@@ -60,6 +61,7 @@ type MessageHoverActionsProps = {
   pageTarget?: ArtifactTarget;
   skipImageTarget?: ArtifactTarget;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
+  onEdit?: (message: ThreadMessage) => void;
   onDelete?: (message: ThreadMessage) => void;
   onDeleteTurn?: () => void;
   onSelectMessages?: (message: ThreadMessage) => void;
@@ -148,6 +150,7 @@ function MessageActions({
   markedUnread = false,
   skipImage,
   onReact,
+  onEdit,
   onDelete,
   onDeleteTurn,
   onSelectMessages,
@@ -200,6 +203,18 @@ function MessageActions({
 
   const iconButtonClass =
     "grid h-11 w-11 place-items-center text-muted-foreground transition-colors hover:text-foreground [@media(hover:hover)_and_(pointer:fine)]:h-7 [@media(hover:hover)_and_(pointer:fine)]:w-7";
+  const editButton = onEdit ? (
+    <button
+      type="button"
+      data-testid="message-edit-button"
+      aria-label={t`Edit message`}
+      title={t`Edit message`}
+      onClick={() => onEdit(message)}
+      className={`${iconButtonClass} rounded-full hover:bg-muted`}
+    >
+      <Pencil size={15} strokeWidth={1.7} />
+    </button>
+  ) : null;
 
   return (
     <MessageHoverMetadata
@@ -213,6 +228,7 @@ function MessageActions({
         aria-label={groupLabel}
         className="flex items-center gap-0.5"
       >
+        {side === "end" ? editButton : null}
         {canReactToThreadMessage(message) ? (
           <Popover open={reactionsOpen} onOpenChange={setReactionsOpen}>
             <PopoverTrigger aria-label={t`React`} className={iconButtonClass}>
@@ -269,6 +285,17 @@ function MessageActions({
           <DropdownMenuContent align={side === "end" ? "start" : "end"} className="w-auto">
             {moreOpen ? (
               <>
+                {onEdit ? (
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onEdit(message);
+                    }}
+                  >
+                    <Pencil size={14} strokeWidth={1.7} />
+                    <Trans>Edit message</Trans>
+                  </DropdownMenuItem>
+                ) : null}
                 {onMarkUnread && canMarkMessageUnread(message) && !markedUnread ? (
                   <DropdownMenuItem
                     onClick={() => {
@@ -360,6 +387,7 @@ function MessageActions({
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
+        {side === "start" ? editButton : null}
         <span role="status" className="sr-only">
           {copied ? t`Copied` : null}
         </span>

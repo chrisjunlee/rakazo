@@ -550,3 +550,116 @@ it("captions a finished bot reply with the run's wall clock and hides it without
   renderView("bot", [{ kind: "text", text: "Done." }]);
   expect(container.querySelector('[data-testid="message-duration"]')).toBeNull();
 });
+
+it("renders a subtle (edited) indicator inside edited user bubbles and hides it when unedited", () => {
+  const editedAt = "2026-06-15T12:30:00.000Z";
+  renderView("user", [{ kind: "text", text: "Updated message" }], {
+    message: {
+      id: "u1",
+      threadId: "thread",
+      seq: 1,
+      role: "user",
+      createdAt: "2026-06-15T12:00:00.000Z",
+      editedAt,
+      blocks: [{ kind: "text", text: "Updated message" }],
+    },
+  });
+  const indicator = container.querySelector<HTMLElement>(
+    '[data-testid="message-edited-indicator"]',
+  );
+  expect(indicator?.textContent).toBe("(edited)");
+  expect(indicator?.getAttribute("title")).toBeTruthy();
+  expect(container.querySelector('[data-testid="message-user-bubble"]')?.contains(indicator)).toBe(
+    true,
+  );
+
+  renderView("user", [{ kind: "text", text: "Original message" }]);
+  expect(container.querySelector('[data-testid="message-edited-indicator"]')).toBeNull();
+});
+
+it("shows the inline message editor with keyboard shortcuts and hides hover actions while editing", async () => {
+  const onCancelEdit = vi.fn();
+  const onSaveEdit = vi.fn(async () => true);
+  const message: ThreadMessage = {
+    id: "u1",
+    threadId: "thread",
+    seq: 1,
+    role: "user",
+    createdAt: "2026-06-15T12:00:00.000Z",
+    editedAt: "2026-06-15T12:05:00.000Z",
+    blocks: [{ kind: "text", text: "Original" }],
+  };
+
+  renderView("user", message.blocks, {
+    message,
+    editing: true,
+    onEdit: vi.fn(),
+    onCancelEdit,
+    onSaveEdit,
+  });
+
+  expect(container.querySelector('[data-testid="message-hover-actions"]')).toBeNull();
+  expect(container.querySelector('[data-testid="message-edited-indicator"]')).toBeNull();
+  const form = container.querySelector<HTMLFormElement>('[data-testid="message-edit-form"]');
+  const textarea = container.querySelector<HTMLTextAreaElement>(
+    '[data-testid="message-edit-input"]',
+  );
+  expect(form).not.toBeNull();
+  expect(textarea?.value).toBe("Original");
+  expect(document.activeElement).toBe(textarea);
+  expect(textarea?.selectionStart).toBe("Original".length);
+  expect(textarea?.selectionEnd).toBe("Original".length);
+
+  const saveButton = () =>
+    [...form!.querySelectorAll<HTMLButtonElement>("button")].find(
+      (btn) => btn.textContent === "Save",
+    )!;
+  const cancelButton = () =>
+    [...form!.querySelectorAll<HTMLButtonElement>("button")].find(
+      (btn) => btn.textContent === "Cancel",
+    )!;
+
+  // Save is disabled when text is unchanged.
+  expect(saveButton().disabled).toBe(true);
+
+  const setDraft = (value: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+        textarea,
+        value,
+      );
+      textarea!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+  // Save is disabled when whitespace-only.
+  setDraft("   ");
+  expect(saveButton().disabled).toBe(true);
+
+  // Shift+Enter does not submit.
+  setDraft("Updated text");
+  expect(saveButton().disabled).toBe(false);
+  await act(async () => {
+    textarea!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true }),
+    );
+  });
+  expect(onSaveEdit).not.toHaveBeenCalled();
+
+  // Plain Enter submits.
+  await act(async () => {
+    textarea!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(onSaveEdit).toHaveBeenCalledWith(message, "Updated text");
+
+  // Escape cancels.
+  await act(async () => {
+    textarea!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(onCancelEdit).toHaveBeenCalledTimes(1);
+
+  // Cancel button cancels.
+  await act(async () => {
+    cancelButton().click();
+  });
+  expect(onCancelEdit).toHaveBeenCalledTimes(2);
+});

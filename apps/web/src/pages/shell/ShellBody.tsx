@@ -1,7 +1,7 @@
-import type { Bot, Me, ThreadSnapshot } from "@rakazo/contracts";
+import type { Bot, Me, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import { shownBotThreadId } from "@rakazo/core";
 import type { ComponentProps, Dispatch, SetStateAction } from "react";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { CallCard } from "../../components/call/CallCard";
 import { LazyIncomingCall } from "../../components/call/LazyIncomingCall";
@@ -10,6 +10,7 @@ import { PageViewHost } from "../../components/pages/PageViewHost";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { multiviewOpenPreference } from "../../lib/preferences/multiview-pref";
 import { screenDockPreference } from "../../lib/screen-dock";
+import { useMessageEdit } from "./chat/message-edit/use-message-edit";
 import { MessageSelectionBar } from "./chat/message-selection-bar";
 import { useMessageDelete } from "./chat/use-message-delete";
 import { HostComputerPrompt } from "./host-computer-prompt";
@@ -508,6 +509,21 @@ export function ShellBody({
     replyTargetId: composer.replyTarget?.id,
     clearReplyTarget: composer.clearReply,
   });
+  const messageEdit = useMessageEdit({
+    rpc,
+    target: deleteTarget,
+    threadKey: activeSnapshot?.threadId,
+    canEditChat,
+    meId: userId,
+    updateSnapshot: thread.updateSnapshot,
+  });
+  const startMessageSelection = useCallback(
+    (message: ThreadMessage) => {
+      messageEdit.cancelEdit();
+      messageDelete.startSelection(message);
+    },
+    [messageEdit.cancelEdit, messageDelete.startSelection],
+  );
   const transcriptProps = {
     sideChats: sideChats.receipts,
     scrollRef: thread.messageScroll,
@@ -545,10 +561,15 @@ export function ShellBody({
     onOpenAgentImport: openAgentImport,
     onOpenApprovalSettings: openApprovalSettings,
     canEditChat,
+    onEditMessage: messageEdit.startEdit,
+    editingMessageId: messageEdit.editingMessageId,
+    editingMessageBusy: messageEdit.saving,
+    onCancelEditMessage: messageEdit.cancelEdit,
+    onSaveEditMessage: messageEdit.saveEdit,
     onDeleteMessage: messageDelete.requestDeleteSingle,
     onDeleteTurn: messageDelete.requestDeleteTurn,
     selectedMessageIds: messageDelete.selectedIds,
-    onStartMessageSelection: messageDelete.startSelection,
+    onStartMessageSelection: startMessageSelection,
     onToggleMessageSelection: messageDelete.toggleSelection,
     rpc,
   } as ComponentProps<typeof ShellWorkspaceBody>["transcriptProps"];

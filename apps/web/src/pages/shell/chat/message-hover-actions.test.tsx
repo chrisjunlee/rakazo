@@ -274,3 +274,74 @@ it("offers Select messages, Delete turn, and Delete message in More when wired",
   await click(menuItem("Delete message"));
   expect(onDelete).toHaveBeenCalledWith(message);
 });
+
+it("renders a quick-access pencil button adjacent to the bubble and Edit message in More when onEdit is provided", async () => {
+  const onEdit = vi.fn();
+  const userMessage: ThreadMessage = {
+    ...message,
+    id: "u1",
+    role: "user",
+    blocks: [{ kind: "text", text: "Hello" }],
+  };
+
+  act(() =>
+    root.render(
+      <MessageHoverActions
+        message={userMessage}
+        side="start"
+        onReply={vi.fn()}
+        onReact={vi.fn<() => Promise<void>>()}
+        onEdit={onEdit}
+      />,
+    ),
+  );
+
+  const railButtons = [
+    ...container.querySelectorAll<HTMLButtonElement>(
+      '[data-testid="message-hover-actions"] button',
+    ),
+  ];
+  const editButton = container.querySelector<HTMLButtonElement>(
+    '[data-testid="message-edit-button"]',
+  );
+  expect(editButton).not.toBeNull();
+  expect(editButton?.getAttribute("aria-label")).toBe("Edit message");
+  expect(editButton?.getAttribute("title")).toBe("Edit message");
+  // Rightmost button on side="start" so it sits right beside the user bubble edge.
+  expect(railButtons.at(-1)).toBe(editButton);
+
+  await click(editButton);
+  expect(onEdit).toHaveBeenCalledWith(userMessage);
+
+  await click(document.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
+  const editMenuItem = menuItem("Edit message");
+  expect(editMenuItem).toBeDefined();
+  await click(editMenuItem);
+  expect(onEdit).toHaveBeenCalledTimes(2);
+  expect(onEdit).toHaveBeenLastCalledWith(userMessage);
+
+  // Leftmost button on side="end".
+  act(() =>
+    root.render(
+      <MessageHoverActions
+        message={userMessage}
+        side="end"
+        onReply={vi.fn()}
+        onReact={vi.fn<() => Promise<void>>()}
+        onEdit={onEdit}
+      />,
+    ),
+  );
+  const endRailButtons = [
+    ...container.querySelectorAll<HTMLButtonElement>(
+      '[data-testid="message-hover-actions"] button',
+    ),
+  ];
+  expect(endRailButtons[0]?.getAttribute("data-testid")).toBe("message-edit-button");
+});
+
+it("hides the pencil button and Edit message menu item when onEdit is omitted", async () => {
+  expect(container.querySelector('[data-testid="message-edit-button"]')).toBeNull();
+  await click(document.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
+  expect(menuItem("Edit message")).toBeUndefined();
+});

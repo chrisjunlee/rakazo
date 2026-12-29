@@ -12,7 +12,11 @@ export function bubbleFrameWidth(role: ThreadMessage["role"]) {
     : "max-w-[min(88%,calc(100%_-_8rem),39rem)] [@media(hover:none)]:max-w-[min(88%,39rem)]";
 }
 
-function messageBubbleFrameClass(message: ThreadMessage, hasPages: boolean): string {
+function messageBubbleFrameClass(
+  message: ThreadMessage,
+  hasPages: boolean,
+  editing: boolean,
+): string {
   if (
     message.blocks.some(
       (block) =>
@@ -27,6 +31,7 @@ function messageBubbleFrameClass(message: ThreadMessage, hasPages: boolean): str
     return "relative w-full min-w-0 max-w-[calc(100%_-_8rem)] [@media(hover:none)]:max-w-none";
   }
   const fullWidth =
+    editing ||
     message.blocks.some(
       (block) =>
         block.kind === "app_connect" ||
@@ -34,7 +39,8 @@ function messageBubbleFrameClass(message: ThreadMessage, hasPages: boolean): str
         block.kind === "computer" ||
         block.kind === "phone_call" ||
         block.kind === "routine_event",
-    ) || hasPages;
+    ) ||
+    hasPages;
   return `relative ${fullWidth ? "w-full" : "w-fit"} min-w-0 ${bubbleFrameWidth(message.role)}`;
 }
 
@@ -43,6 +49,7 @@ export function TranscriptMessageFrame({
   message,
   peerReceipt,
   hasPages,
+  editing = false,
   selecting,
   deletable,
   selected,
@@ -54,6 +61,7 @@ export function TranscriptMessageFrame({
   message: ThreadMessage;
   peerReceipt: boolean;
   hasPages: boolean;
+  editing?: boolean;
   selecting: boolean;
   deletable: boolean;
   selected: boolean;
@@ -103,7 +111,7 @@ export function TranscriptMessageFrame({
         <div
           {...swipe}
           data-testid={peerReceipt ? undefined : "message-bubble-frame"}
-          className={peerReceipt ? undefined : messageBubbleFrameClass(message, hasPages)}
+          className={peerReceipt ? undefined : messageBubbleFrameClass(message, hasPages, editing)}
         >
           {swipe ? (
             <Reply

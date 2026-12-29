@@ -9,6 +9,7 @@ export function ChatBubble({
   quoteMessageId,
   otherAuthor,
   durationMs,
+  edited,
 }: {
   speaker: "user" | "bot";
   children: ReactNode;
@@ -17,6 +18,8 @@ export function ChatBubble({
   otherAuthor?: boolean;
   /** The run's wall clock, captioned faintly at the bubble's lower right once it finished. */
   durationMs?: number;
+  /** Subtle caption shown at the lower end of an edited user bubble. */
+  edited?: { label: string; title?: string };
 }) {
   const duration = speaker === "bot" ? formatRunDuration(durationMs) : null;
   return (
@@ -42,6 +45,18 @@ export function ChatBubble({
           className="mt-1 text-end text-label leading-4 text-muted-foreground/70"
         >
           {duration}
+        </div>
+      ) : null}
+      {speaker === "user" && edited ? (
+        <div
+          data-testid="message-edited-indicator"
+          title={edited.title}
+          className={cn(
+            "mt-1 text-end text-label leading-4",
+            otherAuthor ? "text-muted-foreground/70" : "text-chat-user-foreground/75",
+          )}
+        >
+          {edited.label}
         </div>
       ) : null}
     </div>

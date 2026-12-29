@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@rakazo/chat-ui/web";
@@ -13,6 +14,8 @@ import { consecutiveImageRun } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
   blocksWithoutQuoteComments,
+  editableMessageText,
+  formatTimeSeparator,
   isPeerReceiptBlocks,
   isToolActivityBlock,
   messageAuthorName,
@@ -21,7 +24,6 @@ import {
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
-import { UserRound } from "lucide-react";
 import { memo, Suspense, use, useCallback, useMemo } from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
@@ -29,6 +31,7 @@ import { ComputerCard } from "../../../components/computers/ComputerCard";
 import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import { ArtifactFileCard } from "../../../components/messages/ArtifactFileCard";
 import { AskCard } from "../../../components/messages/AskCard";
+import { BotMention } from "../../../components/messages/BotMention";
 import { ChatBubble } from "../../../components/messages/ChatBubble";
 import { CloudAgentCard } from "../../../components/messages/CloudAgentCard";
 import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCard";
@@ -72,6 +75,7 @@ import {
   ChoiceCard,
   McpApprovalCard,
 } from "./message-cards";
+import { InlineMessageEditor } from "./message-edit/inline-message-editor";
 import { MessageHoverActions } from "./message-hover-actions";
 import { RoutineEventRow } from "./routine-event-row";
 
@@ -134,6 +138,11 @@ export const MessageView = memo(function MessageView({
   markedUnread = false,
   onReact,
   selecting = false,
+  onEdit,
+  editing = false,
+  editingBusy = false,
+  onCancelEdit,
+  onSaveEdit,
   onDelete,
   onDeleteTurn,
   onSelectMessages,
@@ -196,6 +205,11 @@ export const MessageView = memo(function MessageView({
   markedUnread?: boolean;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
   selecting?: boolean;
+  onEdit?: (message: ThreadMessage) => void;
+  editing?: boolean;
+  editingBusy?: boolean;
+  onCancelEdit?: () => void;
+  onSaveEdit?: (message: ThreadMessage, nextText: string) => Promise<boolean> | undefined;
   onDelete?: (message: ThreadMessage) => void;
   onDeleteTurn?: () => void;
   onSelectMessages?: (message: ThreadMessage) => void;
@@ -279,8 +293,19 @@ export const MessageView = memo(function MessageView({
   const hoverAnchorIndex =
     textAnchorIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : textAnchorIndex;
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
+  const editedCaption =
+    message.role === "user" && message.editedAt && !editing
+      ? {
+          label: t`(edited)`,
+          title:
+            formatTimeSeparator(message.editedAt, i18n.locale || "en", {
+              today: t`Today`,
+              yesterday: t`Yesterday`,
+            }) || undefined,
+        }
+      : undefined;
   const hoverActions =
-    peerReceipt || pointPanel || selecting ? null : (
+    peerReceipt || pointPanel || selecting || editing ? null : (
       <MessageHoverActions
         message={message}
         side={message.role === "user" ? "start" : "end"}
@@ -291,6 +316,7 @@ export const MessageView = memo(function MessageView({
         pageTarget={isLive ? undefined : artifactTarget}
         skipImageTarget={meId && message.author?.id === meId ? artifactTarget : undefined}
         onReact={onReact}
+        onEdit={onEdit}
         onDelete={onDelete}
         onDeleteTurn={onDeleteTurn}
         onSelectMessages={onSelectMessages}
@@ -793,6 +819,19 @@ export const MessageView = memo(function MessageView({
             );
           }
           if (block.kind === "text" && message.role === "user") {
+            if (editing && i === firstTextIndex) {
+              return (
+                <div key={i} className="flex w-full flex-col items-end gap-1.5">
+                  {quoteWells}
+                  <InlineMessageEditor
+                    initialText={editableMessageText(message)}
+                    busy={editingBusy}
+                    onCancel={() => onCancelEdit?.()}
+                    onSave={(nextText) => onSaveEdit?.(message, nextText)}
+                  />
+                </div>
+              );
+            }
             // User bubbles stay literal text on web and mobile. Only explicit URLs,
             // email addresses and page links are links, so a sent address is tappable
             // without formatting bold or headings.
@@ -806,6 +845,7 @@ export const MessageView = memo(function MessageView({
                   speaker="user"
                   quoteMessageId={quoteMessageId}
                   otherAuthor={Boolean(author)}
+                  edited={i === lastTextIndex ? editedCaption : undefined}
                   className={pointPanel ? "point-bubble" : undefined}
                 >
                   {i === firstTextIndex ? quoteWells : null}
@@ -929,48 +969,3 @@ export const MessageView = memo(function MessageView({
     </>
   );
 });
-
-/** A bot named inline in its color. A deleted, archived, or missing bot keeps only its name. */
-function BotMention({
-  block,
-  color,
-  avatarSet,
-  onOpenBot,
-}: {
-  block: ChildBotBlock;
-  color: string | undefined;
-  avatarSet?: BotAvatarSet;
-  onOpenBot: (botId: string) => void;
-}) {
-  const live = block.status === "created" && color;
-  const name = (
-    <span
-      dir="auto"
-      className="font-medium"
-      style={live ? { color: resolvePersonaColorDef(block.botId, color).hex } : undefined}
-    >
-      {block.name}
-    </span>
-  );
-  if (!live) {
-    return (
-      <span data-testid="bot-mention" className="inline-flex items-baseline gap-1.5">
-        <UserRound className="size-4 self-center text-muted-foreground" aria-hidden="true" />
-        {name}
-      </span>
-    );
-  }
-  return (
-    <button
-      type="button"
-      data-testid="bot-mention"
-      onClick={() => onOpenBot(block.botId)}
-      className="-mx-1 inline-flex items-baseline gap-1.5 rounded-md px-1 transition-colors hover:bg-accent"
-    >
-      <span className="self-center">
-        <BotAvatar avatarSet={avatarSet} color={color} identity={block.botId} size={18} />
-      </span>
-      {name}
-    </button>
-  );
-}
