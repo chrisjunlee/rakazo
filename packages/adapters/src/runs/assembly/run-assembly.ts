@@ -19,12 +19,15 @@ import type { ConnectedRun } from "./run-assembly-records.js";
 import { connectRun, loadRunRecords, loadSavedTurn } from "./run-assembly-records.js";
 import { loadComputerInstructions } from "./run-computer-instructions.js";
 import { loadModelFallbacks } from "./run-model-fallbacks.js";
+import { preflightRunCredentials } from "./run-preflight-credentials.js";
 
 /** Undefined when setup ended the run or handed it back, so there is no turn to run. */
 export async function assembleRunTurn(services: RunExecutorServices, hold: RunHold) {
   const saved = await loadSavedTurn(services, hold);
   const records = await loadRunRecords(services, hold, { saved });
   const connected = await connectRun(services, hold, { records });
+  const preflight = await preflightRunCredentials(hold, { saved, records, connected });
+  if (preflight.paused) return;
   const thread = await readThreadHistory(hold, { records });
   const model = await startTurnModel(hold, { saved, records });
   if (!model) return;
