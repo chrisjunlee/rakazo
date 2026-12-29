@@ -365,6 +365,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   audit_events: { skip: AUDIT },
   audit_event_forwarding: { skip: AUDIT },
   security_events: { skip: AUDIT },
+  deployment_computer_machines: { skip: INSTALL },
   deployment_settings: { skip: INSTALL },
   integration_provider_configs: { skip: INSTALL },
   plugin_submissions: { skip: INSTALL },
