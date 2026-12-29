@@ -27,6 +27,7 @@ import { computersAreUnavailable } from "../../components/computers/ComputersUna
 import { PhonePairingSettings } from "../../components/computers/PhonePairingSettings";
 import { DesktopUpdateSection } from "../../components/DesktopUpdates";
 import { ApprovalRulesSettings } from "../../components/settings/ApprovalRulesSettings";
+import { ConnectedAccountsSettings } from "../../components/settings/ConnectedAccountsSettings";
 import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";
 import { VaultSettings } from "../../components/vault/VaultSettings";
 import { VpnSettingsPanel } from "../../components/vpn/VpnSettingsPanel";
@@ -212,7 +213,7 @@ export function SettingsOverlay({
   const spaceId =
     section === "space"
       ? (space?.id ?? null)
-      : section === "billing" || section === "organization"
+      : section === "billing" || section === "organization" || section === "accounts"
         ? undefined
         : null;
   const releaseComputerRecovery = useCallback(() => setRecoveryHold(null), []);
@@ -557,6 +558,9 @@ export function SettingsOverlay({
                   ) : null}
                   {section === "confirmations" ? <ApprovalRulesSettings scope="account" /> : null}
                   {section === "vault" ? <VaultSettings scope="account" /> : null}
+                  {section === "accounts" ? (
+                    <ConnectedAccountsSettings onSectionChange={onSectionChange} />
+                  ) : null}
                   {section === "messaging" && messagingEnabled ? (
                     <MessagingSettingsPanel
                       onAdminSetup={showServerAdmin ? () => onSectionChange("general") : undefined}

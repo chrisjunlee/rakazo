@@ -15,4 +15,5 @@ it("places Sounds immediately after Voice", () => {
     { live: true },
   );
   expect(ids.indexOf("sounds")).toBe(ids.indexOf("voice") + 1);
+  expect(ids).toContain("accounts");
 });

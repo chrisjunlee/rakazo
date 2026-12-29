@@ -68,6 +68,11 @@ export * from "./ids.js";
 export * from "./integrations/agent-import.js";
 export * from "./integrations/agent-import-setup.js";
 export * from "./integrations/approvals.js";
+export type {
+  ConnectedAccountHealth,
+  ConnectedAccountScope,
+  ConnectedAccountsOverview,
+} from "./integrations/connected-accounts.js";
 export * from "./integrations/connection-setup-error.js";
 export * from "./integrations/connections.js";
 export * from "./integrations/connector-errors.js";

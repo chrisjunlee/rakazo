@@ -126,6 +126,8 @@ export type McpOAuthSummary = {
   hasRequestHeaders?: boolean;
   /** An operator default client is configured for this server, so no client needs entering. */
   defaultClient: boolean;
+  /** ISO timestamp when the current OAuth access token expires, if known. */
+  expiresAt?: string;
 };
 
 /** Whether the material holds anything beyond OAuth bookkeeping. */
@@ -147,6 +149,11 @@ export function summarize(
   endpoint: string | null,
 ): McpOAuthSummary {
   const status = material.oauth?.tokens ? "connected" : material.oauth ? "reconnect" : "none";
+  const expiresAtMs = accessTokenExpiresAt(material.oauth);
+  const expiresAt =
+    expiresAtMs !== undefined && Number.isFinite(expiresAtMs)
+      ? new Date(expiresAtMs).toISOString()
+      : undefined;
   return {
     status,
     clientId: material.oauthClient?.client_id ?? null,
@@ -158,5 +165,6 @@ export function summarize(
     hasBearerToken: Boolean(material.secret),
     ...(Object.values(material.headers ?? {}).some(Boolean) ? { hasRequestHeaders: true } : {}),
     defaultClient: defaultClientApplies(defaults, material, endpoint),
+    ...(expiresAt ? { expiresAt } : {}),
   };
 }

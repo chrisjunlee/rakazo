@@ -11,6 +11,7 @@ import {
   Globe,
   KeyRound,
   Layers,
+  Link2,
   MessageCircle,
   Monitor,
   MousePointer2,
@@ -51,6 +52,7 @@ export function settingsNavSectionIds(
     "models",
     "confirmations",
     "vault",
+    "accounts",
     ...(available.wallet ? (["wallet"] as const) : []),
     ...(available.computer ? (["computer"] as const) : []),
     ...(available.vpn ? (["vpn"] as const) : []),
@@ -108,6 +110,13 @@ export function useSettingsNavItems(available: {
       label: t`Vault`,
       icon: KeyRound,
       description: t`Logins and keys your bots can use.`,
+    },
+    {
+      id: "accounts",
+      label: t`Connected accounts`,
+      icon: Link2,
+      keywords: [t`OAuth`, t`MCP`, t`Browser`, t`Cookies`, t`Connections`, t`Vault`],
+      description: t`App connectors, MCP OAuth servers, shared browser sessions, and vault credentials.`,
     },
     ...(available.wallet
       ? [

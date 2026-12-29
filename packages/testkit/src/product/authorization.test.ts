@@ -815,6 +815,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["capabilities/pluginPreview"],
       ["connections/catalog", {}],
       ["connections/list"],
+      ["connections/connectedAccounts"],
       ["connections/begin", connectionInput("Unauthenticated")],
       ["connections/beginForOrganization", connectionInput("Unauthenticated")],
       ["connections/reconnectOrganization", { connectionId: "missing-connection" }],

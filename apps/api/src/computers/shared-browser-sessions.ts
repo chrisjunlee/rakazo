@@ -1,16 +1,21 @@
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { access } from "node:fs/promises";
+import path from "node:path";
+import { promisify } from "node:util";
 import { ORPCError } from "@orpc/server";
 import type { AdapterContext, SandboxProvider } from "@rakazo/adapter-kit";
 import {
   releaseComputerExecutionLease,
   removeAgentHomeFolders,
   removeComputerWorkspaceDirectories,
+  resolveAgentHomePath,
   sandboxKindCapabilities,
   screenLeaseIdForRun,
   teamBrowserProfileName,
   toComputerRef,
 } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, ConnectedAccountsOverview } from "@rakazo/contracts";
 import { BROWSER_STILL_RUNNING_EXIT, stopBrowserCommand } from "@rakazo/core/node/desktop-runtime";
 import { sharedTeamScreenId } from "@rakazo/core/node/shared-browser-profile";
 import { IsolationError } from "@rakazo/db";
@@ -21,6 +26,47 @@ import {
   assertNotAnotherPersonsControl,
   getComputerBot,
 } from "./computer-control.js";
+
+const execFileAsync = promisify(execFile);
+const SHARED_BROWSER_DOMAIN_CAP = 100;
+const CHROMIUM_COOKIES_QUERY_TIMEOUT_MS = 5_000;
+
+// STRICT SECURITY INVARIANT: Only selects distinct normalized host_key and last_access_utc
+// timestamps from Chromium's Cookies SQLite DB in read-only immutable mode. Never selects
+// cookie names, values, encrypted_value, or paths.
+const COOKIE_DOMAINS_PYTHON_SCRIPT = [
+  "import json, sqlite3, sys, urllib.parse",
+  "from datetime import datetime, timezone",
+  "p = sys.argv[1]",
+  'uri = "file:" + urllib.parse.quote(p) + "?mode=ro&immutable=1"',
+  "conn = sqlite3.connect(uri, uri=True)",
+  "try:",
+  '  cols = {r[1] for r in conn.execute("PRAGMA table_info(cookies)")}',
+  '  if "host_key" not in cols:',
+  '    print("[]")',
+  "    raise SystemExit(0)",
+  '  if "last_access_utc" in cols:',
+  "    rows = conn.execute(\"SELECT host_key, MAX(last_access_utc) FROM cookies WHERE host_key IS NOT NULL AND host_key != '' GROUP BY host_key\").fetchall()",
+  "  else:",
+  "    rows = [(r[0], None) for r in conn.execute(\"SELECT DISTINCT host_key FROM cookies WHERE host_key IS NOT NULL AND host_key != ''\").fetchall()]",
+  "finally:",
+  "  conn.close()",
+  "out = {}",
+  "for host, last_us in rows:",
+  '  d = str(host).strip().lstrip(".").lower()',
+  "  if not d:",
+  "    continue",
+  "  iso = None",
+  "  if isinstance(last_us, (int, float)) and last_us > 0:",
+  "    ts = (last_us / 1_000_000) - 11644473600",
+  "    if ts > 0:",
+  "      iso = datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()",
+  "  prev = out.get(d)",
+  "  if prev is None or (iso is not None and iso > prev):",
+  "    out[d] = iso",
+  `items = [{"domain": k, "lastUsedAt": out[k]} for k in sorted(out)[:${SHARED_BROWSER_DOMAIN_CAP}]]`,
+  "print(json.dumps(items))",
+].join("\n");
 
 function serverOwnsTeamHome(sandbox: SandboxProvider, kind: string) {
   const { serverOwnsStoredTeamHome, serverHomeMount } = sandboxKindCapabilities(kind);
@@ -151,4 +197,178 @@ export async function clearSharedBrowserSessions(
   } finally {
     if (owned) await ops.releaseComputerExecutionLease(deps.prisma, lease);
   }
+}
+
+type SharedBrowserDomain = ConnectedAccountsOverview["sharedBrowser"]["domains"][number];
+type SharedBrowserOverview = ConnectedAccountsOverview["sharedBrowser"];
+
+function parseSharedBrowserDomains(rawOutput: string): SharedBrowserDomain[] {
+  const trimmed = rawOutput.trim();
+  if (!trimmed) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const byDomain = new Map<string, string | null>();
+  for (const entry of parsed) {
+    if (!entry || typeof entry !== "object") continue;
+    const rawDomain = "domain" in entry && typeof entry.domain === "string" ? entry.domain : "";
+    const domain = rawDomain.trim().replace(/^\.+/, "").toLowerCase();
+    if (!domain) continue;
+    const rawLastUsed =
+      "lastUsedAt" in entry && typeof entry.lastUsedAt === "string" ? entry.lastUsedAt : null;
+    const prev = byDomain.get(domain);
+    if (prev === undefined || (rawLastUsed !== null && (prev === null || rawLastUsed > prev))) {
+      byDomain.set(domain, rawLastUsed);
+    }
+  }
+  return [...byDomain.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(0, SHARED_BROWSER_DOMAIN_CAP)
+    .map(([domain, lastUsedAt]) => ({ domain, lastUsedAt }));
+}
+
+async function readLocalCookiesDomains(cookiesPath: string): Promise<SharedBrowserDomain[]> {
+  try {
+    await access(cookiesPath);
+  } catch {
+    return [];
+  }
+  try {
+    const { stdout } = await execFileAsync(
+      "python3",
+      ["-c", COOKIE_DOMAINS_PYTHON_SCRIPT, cookiesPath],
+      { timeout: CHROMIUM_COOKIES_QUERY_TIMEOUT_MS, maxBuffer: 256 * 1024 },
+    );
+    return parseSharedBrowserDomains(stdout);
+  } catch {
+    return [];
+  }
+}
+
+async function readSandboxCookiesDomains(
+  sandbox: SandboxProvider,
+  ref: ReturnType<typeof toComputerRef>,
+  cookiesRelPath: string,
+  context: AdapterContext,
+): Promise<SharedBrowserDomain[]> {
+  try {
+    let stdout = "";
+    let exitCode: number | undefined;
+    for await (const event of sandbox.execute(
+      ref,
+      {
+        argv: ["python3", "-c", COOKIE_DOMAINS_PYTHON_SCRIPT, cookiesRelPath],
+        cwd: ".",
+        timeoutMs: CHROMIUM_COOKIES_QUERY_TIMEOUT_MS,
+      },
+      context,
+    )) {
+      if (event.type === "stdout") stdout += event.data;
+      if (event.type === "exit") exitCode = event.code;
+    }
+    if (exitCode !== undefined && exitCode !== 0) return [];
+    return parseSharedBrowserDomains(stdout);
+  } catch {
+    return [];
+  }
+}
+
+type SharedBrowserDomainListDeps = {
+  ownsStoredTeamHome: typeof serverOwnsTeamHome;
+  teamBrowserProfileName: typeof teamBrowserProfileName;
+  toComputerRef: typeof toComputerRef;
+  resolveAgentHomePath: typeof resolveAgentHomePath;
+  readLocalCookiesDomains: typeof readLocalCookiesDomains;
+  readSandboxCookiesDomains: typeof readSandboxCookiesDomains;
+};
+
+const defaultListOps: SharedBrowserDomainListDeps = {
+  ownsStoredTeamHome: serverOwnsTeamHome,
+  teamBrowserProfileName,
+  toComputerRef,
+  resolveAgentHomePath,
+  readLocalCookiesDomains,
+  readSandboxCookiesDomains,
+};
+
+export async function listSharedBrowserDomains(
+  deps: Pick<RouterContext["deps"], "prisma" | "sandbox" | "home" | "dataDir">,
+  actor: Actor,
+  overrides?: Partial<SharedBrowserDomainListDeps>,
+): Promise<SharedBrowserOverview> {
+  const ops: SharedBrowserDomainListDeps = overrides
+    ? { ...defaultListOps, ...overrides }
+    : defaultListOps;
+  const computer = await deps.prisma.computer.findFirst({
+    where: { spaceId: actor.spaceId, scope: "team" },
+    select: {
+      id: true,
+      kind: true,
+      state: true,
+      providerRef: true,
+      homeKey: true,
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  if (!computer) {
+    return {
+      available: false,
+      computerId: null,
+      computerState: null,
+      defaultBotId: null,
+      domains: [],
+      canClear: false,
+    };
+  }
+
+  const defaultBot = await deps.prisma.bot.findFirst({
+    where: { spaceId: actor.spaceId, computerId: computer.id, archivedAt: null },
+    select: { id: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  const defaultBotId = defaultBot?.id ?? null;
+  const ownsStoredHome = ops.ownsStoredTeamHome(deps.sandbox, computer.kind);
+  const canClear = Boolean(defaultBotId) && (computer.state === "running" || ownsStoredHome);
+
+  const screenId = sharedTeamScreenId(actor.spaceId);
+  const profileName = ops.teamBrowserProfileName(screenId);
+  if (!profileName) {
+    return {
+      available: true,
+      computerId: computer.id,
+      computerState: computer.state,
+      defaultBotId,
+      domains: [],
+      canClear,
+    };
+  }
+
+  let domains: SharedBrowserDomain[] = [];
+  if (computer.state === "running" && computer.providerRef) {
+    const cookiesRelPath = path.posix.join(".browser-profiles", profileName, "Default", "Cookies");
+    const ctx = computerContext(actor, defaultBotId ?? computer.id, "inspect");
+    domains = await ops.readSandboxCookiesDomains(
+      deps.sandbox,
+      ops.toComputerRef(computer as Parameters<typeof toComputerRef>[0]),
+      cookiesRelPath,
+      ctx,
+    );
+  } else if (ownsStoredHome) {
+    const homeDir = ops.resolveAgentHomePath(deps.home, computer.homeKey, deps.dataDir);
+    const cookiesPath = path.join(homeDir, ".browser-profiles", profileName, "Default", "Cookies");
+    domains = await ops.readLocalCookiesDomains(cookiesPath);
+  }
+
+  return {
+    available: true,
+    computerId: computer.id,
+    computerState: computer.state,
+    defaultBotId,
+    domains,
+    canClear,
+  };
 }

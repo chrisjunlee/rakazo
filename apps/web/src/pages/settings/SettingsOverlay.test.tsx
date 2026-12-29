@@ -103,6 +103,9 @@ vi.mock("./VoiceSettingsOverlay", () => ({ VoiceSettingsOverlay: recordScope("vo
 vi.mock("../../components/settings/ApprovalRulesSettings", () => ({
   ApprovalRulesSettings: recordScope("confirmations"),
 }));
+vi.mock("../../components/settings/ConnectedAccountsSettings", () => ({
+  ConnectedAccountsSettings: () => <div data-testid="connected-accounts-panel" />,
+}));
 vi.mock("../../components/vault/VaultSettings", () => ({ VaultSettings: recordScope("vault") }));
 vi.mock("./OrganizationSettingsPanel", () => ({
   OrganizationOptionsMenu: ({ onActivityLog }: { onActivityLog: () => void }) => (

@@ -13,6 +13,7 @@ const SETTINGS_SECTIONS = [
   "live",
   "confirmations",
   "vault",
+  "accounts",
   "messaging",
   "wallet",
   "usage",

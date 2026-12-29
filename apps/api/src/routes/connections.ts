@@ -28,6 +28,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { connectionCreatedEvent } from "../auth/security-audit.js";
+import { getConnectedAccountsOverview } from "../integrations/connected-accounts.js";
 import {
   completeConnection,
   reconnectOrganizationConnection,
@@ -325,6 +326,9 @@ export function connectionsRoutes(ctx: RouterContext) {
           return chatApp ? { ...connection, chatApp: true } : connection;
         });
       }),
+      connectedAccounts: authed.connections.connectedAccounts.handler(({ context }) =>
+        getConnectedAccountsOverview(ctx, context.actor),
+      ),
       begin: authed.connections.begin.handler(({ context, input }) =>
         beginConnection(deps, context, input),
       ),

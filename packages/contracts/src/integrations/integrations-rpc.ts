@@ -10,6 +10,7 @@ import {
   EffectiveApprovalTargetSchema,
   parseConnectionToolRuleValue,
 } from "./approvals.js";
+import { ConnectedAccountsOverviewSchema } from "./connected-accounts.js";
 import {
   CATALOG_SEARCH_QUERY_MAX_LENGTH,
   ConnectionCatalogItemSchema,
@@ -354,6 +355,7 @@ export const integrationsRpc = {
       .input(z.object({ query: z.string().optional(), connectorId: z.string().optional() }))
       .output(z.array(ConnectionCatalogItemSchema)),
     list: oc.output(z.array(ConnectionSchema)),
+    connectedAccounts: oc.input(z.object({}).optional()).output(ConnectedAccountsOverviewSchema),
     begin: oc.input(ConnectionBeginInput).output(ConnectionBeginOutput),
     beginForOrganization: oc.input(ConnectionBeginInput).output(ConnectionBeginOutput),
     reconnectOrganization: oc.input(z.object({ connectionId: Id })).output(ConnectionBeginOutput),
