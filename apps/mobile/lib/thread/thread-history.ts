@@ -1,3 +1,4 @@
+import type { MessageBlock } from "@rakazo/contracts";
 import { isComposingProgress, withLiveStreamingProgress } from "@rakazo/core";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -8,7 +9,7 @@ import {
   subscribeResponseStreaming,
 } from "../preferences/response-streaming";
 import { ThreadJumpAnchor } from "./thread-jump";
-import { reconcileVisibleThreadSnapshot } from "./thread-snapshot";
+import { applyEditedThreadMessage, reconcileVisibleThreadSnapshot } from "./thread-snapshot";
 import type { PinnedThreadWindow } from "./thread-window";
 
 /** The chat on screen and the refs that place it on the live thread, loaded history or a pinned page. */
@@ -24,6 +25,8 @@ export type ThreadHistory = {
   clear: () => void;
   /** Removes deleted messages from the local snapshot immediately. */
   removeMessages: (deletedIds: readonly string[]) => void;
+  /** Updates an edited message in the local snapshot immediately. */
+  updateMessage: (messageId: string, patch: { blocks: MessageBlock[]; editedAt: string }) => void;
   snapRef: RefObject<MobileSnapshot | null>;
   /** Runs this chat saw finish, so a late send receipt cannot show one as queued again. */
   terminalRunIds: RefObject<Set<string>>;
@@ -121,6 +124,11 @@ export function useThreadSnapshot(accountStreamReplies?: boolean | null): Thread
     });
   }
 
+  function updateMessage(messageId: string, patch: { blocks: MessageBlock[]; editedAt: string }) {
+    const next = applyEditedThreadMessage(snapRef.current, messageId, patch);
+    if (next && next !== snapRef.current) commitSnap(next);
+  }
+
   return {
     snap,
     composingBots,
@@ -129,6 +137,7 @@ export function useThreadSnapshot(accountStreamReplies?: boolean | null): Thread
     commitSnap,
     clear,
     removeMessages,
+    updateMessage,
     snapRef,
     terminalRunIds,
     snapshotOrigin,

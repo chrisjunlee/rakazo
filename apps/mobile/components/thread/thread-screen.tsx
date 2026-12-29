@@ -103,6 +103,7 @@ import { liveEndRunError } from "../../lib/thread/thread-window";
 import { RunErrorSheet } from "../cards/run-error-sheet";
 import { ThreadComposer } from "../composer/thread-composer";
 import { SelectTextSheet } from "../messages/select-text-sheet";
+import { EditMessageSheet } from "./edit-message-sheet";
 import { FailedSendBubble } from "./failed-send-bubble";
 import { createThreadHeaderStyles } from "./header/thread-header-styles";
 import { QuoteSheet } from "./quote-sheet";
@@ -309,6 +310,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const { error, errorFromFetch, setError } = feedback;
   const setFetchError = (value: string | null) => setError(value, { fetch: true });
   const [selectableText, setSelectableText] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ key?: string; message: MobileMessage } | null>(null);
   const transcript = useThreadTranscript(snap?.messages, inGroup);
   const { reactionView, peerTranscript, setExpandedPeerMarkers } = transcript;
   const visibleMessages = transcript.visibleMessages;
@@ -681,6 +683,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         { text: t`Create page`, onPress: () => replyPage.run(id) },
       ]),
     skipImage: skipImage.run,
+    editMessage: (message) => setEditing({ key: threadKey, message }),
     deleteMessage: (message) => confirmDeleteMessages([message.id], "single"),
     deleteTurn: (ids) => confirmDeleteMessages(ids, ids.length > 1 ? "turn" : "single"),
     helperToggle: scroll.helperToggle,
@@ -981,6 +984,15 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             }}
           />
         ) : null}
+        <EditMessageSheet
+          message={editing && editing.key === threadKey ? editing.message : null}
+          target={groupId ? { groupId } : botId ? { botId, sideThreadId } : undefined}
+          onSaved={(id, result) => {
+            history.updateMessage(id, result);
+            setEditing(null);
+          }}
+          onClose={() => setEditing(null)}
+        />
       </Animated.View>
     </ThreadCartContext>
   );

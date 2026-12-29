@@ -2,19 +2,29 @@ import type { ComponentProps } from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { MessageMenuEntry } from "../../lib/messages/message-context-menu";
 import type { MessageActionProps } from "./message-bubble";
 
 const mocks = vi.hoisted(() => ({
   setStringAsync: vi.fn(async (_text: string) => true),
   // Markdown extraction itself is covered by chat-ui's native parser tests.
   markdownCodeBlocks: vi.fn((_markdown: string): string[] => []),
+  presentMessageMenu: vi.fn(),
+  platformOs: "ios" as "ios" | "android",
   actionProps: undefined as MessageActionProps | undefined,
+  menuActions: undefined as readonly MessageMenuEntry[] | undefined,
+  onMenuAction: undefined as ((id: string) => void) | undefined,
 }));
 
 vi.mock("react-native", () => ({
   ActionSheetIOS: {},
   Alert: { alert: vi.fn() },
-  Platform: { OS: "ios", select: (options: { ios?: unknown }) => options.ios },
+  Platform: {
+    get OS() {
+      return mocks.platformOs;
+    },
+    select: (options: { ios?: unknown; android?: unknown }) => options[mocks.platformOs],
+  },
   View: "div",
 }));
 vi.mock("react-native-reanimated", () => ({
@@ -34,9 +44,23 @@ vi.mock("../../lib/native/native", () => ({
   useResolvedAppearance: () => "light",
 }));
 vi.mock("../../lib/messages/message-action-sheet", () => ({ presentMessageActionSheet: vi.fn() }));
-vi.mock("../messages/message-action-menu", () => ({ presentMessageMenu: vi.fn() }));
+vi.mock("../messages/message-action-menu", () => ({
+  presentMessageMenu: mocks.presentMessageMenu,
+}));
 vi.mock("../messages/message-context-menu", () => ({
-  MessageContextMenu: ({ children }: { children: unknown }) => children,
+  MessageContextMenu: ({
+    actions,
+    onAction,
+    children,
+  }: {
+    actions: readonly MessageMenuEntry[];
+    onAction: (id: string) => void;
+    children: unknown;
+  }) => {
+    mocks.menuActions = actions;
+    mocks.onMenuAction = onAction;
+    return children;
+  },
 }));
 vi.mock("../bots/bot-avatar", () => ({ BotAvatar: () => null }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
@@ -55,10 +79,17 @@ import { MessageRow } from "./message-row";
 
 type RowProps = ComponentProps<typeof MessageRow>;
 
-function messageMenu(role: "bot" | "user", blocks: string[], markedUnread = false) {
+function messageMenu(
+  role: "bot" | "user",
+  blocks: string[],
+  markedUnread = false,
+  overrides: Partial<RowProps> = {},
+) {
   const text = blocks.map((code) => `\`\`\`\n${code}\n\`\`\``).join("\n\n");
   mocks.markdownCodeBlocks.mockReturnValue(blocks);
   mocks.actionProps = undefined;
+  mocks.menuActions = undefined;
+  mocks.onMenuAction = undefined;
   const props = {
     message: {
       id: "message-1",
@@ -85,6 +116,7 @@ function messageMenu(role: "bot" | "user", blocks: string[], markedUnread = fals
     columnWidth: 400,
     enableJump: false,
     index: 0,
+    ...overrides,
   } as unknown as RowProps;
   renderToStaticMarkup(createElement(MessageRow, props));
   const actionProps = mocks.actionProps as MessageActionProps | undefined;
@@ -94,17 +126,22 @@ function messageMenu(role: "bot" | "user", blocks: string[], markedUnread = fals
   const { accessibilityActions, onAccessibilityAction } = actionProps;
   return {
     accessibilityActions,
+    menuActions: (mocks.menuActions ?? []) as readonly MessageMenuEntry[],
+    onLongPress: actionProps.onLongPress,
     run: (actionName: string) =>
       onAccessibilityAction({ nativeEvent: { actionName } } as Parameters<
         typeof onAccessibilityAction
       >[0]),
+    runContextMenu: (id: string) => mocks.onMenuAction?.(id),
     text,
   };
 }
 
 beforeEach(() => {
+  mocks.platformOs = "ios";
   mocks.setStringAsync.mockClear();
   mocks.markdownCodeBlocks.mockClear();
+  mocks.presentMessageMenu.mockClear();
 });
 
 describe("MessageRow code copy accessibility action", () => {
@@ -139,4 +176,59 @@ it("hides the completed unread action while preserving code copy", () => {
   const completed = messageMenu("bot", ["example"], true);
   expect(completed.accessibilityActions.some((action) => action.name === "unread")).toBe(false);
   expect(completed.accessibilityActions).toContainEqual({ name: "copyCode", label: "Copy code" });
+});
+
+describe("MessageRow edit message action", () => {
+  it("exposes Edit message in context menu and accessibility actions when canEdit is true", () => {
+    const editMessage = vi.fn();
+    const menu = messageMenu("user", ["hello"], false, {
+      canEdit: true,
+      actions: { editMessage } as unknown as RowProps["actions"],
+    });
+    expect(menu.accessibilityActions).toContainEqual({ name: "edit", label: "Edit message" });
+    expect(menu.menuActions).toContainEqual({
+      id: "edit",
+      title: "Edit message",
+      symbol: "edit",
+    });
+
+    menu.run("edit");
+    menu.runContextMenu("edit");
+    expect(editMessage).toHaveBeenCalledTimes(2);
+    expect(editMessage.mock.calls[0]?.[0]).toMatchObject({ id: "message-1", role: "user" });
+
+    mocks.platformOs = "android";
+    const androidMenu = messageMenu("user", ["hello"], false, {
+      canEdit: true,
+      actions: { editMessage } as unknown as RowProps["actions"],
+    });
+    androidMenu.onLongPress?.({
+      nativeEvent: { pageX: 10, pageY: 20 },
+    } as Parameters<NonNullable<MessageActionProps["onLongPress"]>>[0]);
+    const spec = mocks.presentMessageMenu.mock.calls[0]?.[0] as {
+      groups: { name: string; text: string; icon: string; onPress: () => void }[][];
+    };
+    const editItem = spec.groups.flat().find((item) => item.name === "edit");
+    expect(editItem).toMatchObject({ name: "edit", text: "Edit message", icon: "pencil-outline" });
+    editItem?.onPress();
+    expect(editMessage).toHaveBeenCalledTimes(3);
+  });
+
+  it("omits Edit message when canEdit is false or readOnly is true", () => {
+    const editMessage = vi.fn();
+    const disabled = messageMenu("user", ["hello"], false, {
+      canEdit: false,
+      actions: { editMessage } as unknown as RowProps["actions"],
+    });
+    expect(disabled.accessibilityActions.some((action) => action.name === "edit")).toBe(false);
+    expect(disabled.menuActions.some((entry) => entry.id === "edit")).toBe(false);
+
+    const readOnly = messageMenu("user", ["hello"], false, {
+      canEdit: true,
+      readOnly: true,
+      actions: { editMessage } as unknown as RowProps["actions"],
+    });
+    expect(readOnly.accessibilityActions.some((action) => action.name === "edit")).toBe(false);
+    expect(readOnly.menuActions.some((entry) => entry.id === "edit")).toBe(false);
+  });
 });

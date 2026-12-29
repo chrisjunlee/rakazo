@@ -148,4 +148,26 @@ describe("message context menu", () => {
       { id: "delete", title: "Delete message", symbol: "delete", destructive: true },
     ]);
   });
+
+  it("offers Edit message right after Reply only when enabled", () => {
+    const menu = buildMessageContextMenu({
+      labels: { ...labels, edit: "Edit message" },
+      reactions,
+      include: { edit: true, quote: false, react: false, speak: false, select: false },
+    });
+    expect(menu.map((entry) => [entry.id, entry.title, entry.symbol])).toEqual([
+      ["reply", "Reply", "reply"],
+      ["edit", "Edit message", "edit"],
+      ["copy", "Copy", "copy"],
+    ]);
+    expect(
+      ids(
+        buildMessageContextMenu({
+          labels: { ...labels, edit: "Edit message" },
+          reactions,
+          include: { edit: false, quote: false, react: false, speak: false, select: false },
+        }),
+      ),
+    ).not.toContain("edit");
+  });
 });

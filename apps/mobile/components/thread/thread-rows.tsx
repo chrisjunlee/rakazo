@@ -3,6 +3,7 @@ import type { ThreadItem } from "@rakazo/core";
 import {
   answerableAskMessageIds,
   canDeleteMessage,
+  canEditMessage,
   continuedSenderMessageIds,
   dismissableAskMessageIds,
   findTurnPairMessageIds,
@@ -87,6 +88,7 @@ export function useLatestRowActions(current: MessageRowActions): MessageRowActio
       react: (message, reaction) => rowActionsRef.current.react(message, reaction),
       markUnread: (message) => rowActionsRef.current.markUnread(message),
       setPin: (pin) => rowActionsRef.current.setPin(pin),
+      editMessage: (message) => rowActionsRef.current.editMessage(message),
       deleteMessage: (message) => rowActionsRef.current.deleteMessage(message),
       deleteTurn: (messageIds) => rowActionsRef.current.deleteTurn(messageIds),
       sharePage: (id, hasChart) => rowActionsRef.current.sharePage(id, hasChart),
@@ -244,6 +246,7 @@ export function useThreadRows({
         ? (snap?.activeRuns?.find((run) => run.botId === activityBotId)?.status ??
           (snap?.run?.botId === activityBotId ? snap.run.status : currentBotStatus))
         : undefined;
+      const canEdit = !readOnly && canEditMessage(message, { canEditChat, meId: userId });
       const canDelete = !readOnly && canDeleteMessage(message, { canEditChat, meId: userId });
       const turnDeleteIds = canDelete
         ? findTurnPairMessageIds(visibleMessages, message.id, { canEditChat, meId: userId })
@@ -264,6 +267,7 @@ export function useThreadRows({
           members={snap?.members}
           readOnly={readOnly}
           canSkipImage={Boolean(userId && message.author?.id === userId)}
+          canEdit={canEdit}
           canDelete={canDelete}
           turnDeleteIds={turnDeleteIds}
           onCall={onCall}

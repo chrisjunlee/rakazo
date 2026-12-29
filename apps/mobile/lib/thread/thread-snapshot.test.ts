@@ -1,7 +1,7 @@
 import { reduceLiveMessageBlocks, withLiveStreamingProgress } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import type { MobileSnapshot } from "../api/mobile-types";
-import { reconcileVisibleThreadSnapshot } from "./thread-snapshot";
+import { applyEditedThreadMessage, reconcileVisibleThreadSnapshot } from "./thread-snapshot";
 
 function snapshot(): MobileSnapshot {
   return {
@@ -162,5 +162,35 @@ describe("visible thread snapshot publication", () => {
     expect(next?.members).toBe(shown.members);
     expect(next?.run).toBe(shown.run);
     expect(next?.messages[0]).toBe(refreshed.messages[0]);
+  });
+
+  it("applies an edited message's blocks and editedAt while keeping sibling messages intact", () => {
+    const shown: MobileSnapshot = {
+      ...snapshot(),
+      messages: [
+        { id: "message-1", role: "user", blocks: [{ kind: "text", text: "Hi" }] },
+        { id: "message-2", role: "bot", blocks: [{ kind: "text", text: "Hello" }] },
+      ],
+    };
+    const editedAt = "2026-06-15T12:30:00.000Z";
+    const updated = applyEditedThreadMessage(shown, "message-1", {
+      blocks: [{ kind: "text", text: "Hi there" }],
+      editedAt,
+    });
+    const reconciled = reconcileVisibleThreadSnapshot(shown, updated);
+
+    expect(reconciled?.messages[0]).toEqual({
+      id: "message-1",
+      role: "user",
+      blocks: [{ kind: "text", text: "Hi there" }],
+      editedAt,
+    });
+    expect(reconciled?.messages[1]).toBe(shown.messages[1]);
+    expect(
+      applyEditedThreadMessage(shown, "missing", {
+        blocks: [{ kind: "text", text: "Nope" }],
+        editedAt,
+      }),
+    ).toBe(shown);
   });
 });

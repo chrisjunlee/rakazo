@@ -1,5 +1,6 @@
 export const messageMenuSymbols = [
   "reply",
+  "edit",
   "copy",
   "copyId",
   "react",
@@ -41,7 +42,11 @@ export function buildMessageContextMenu({
   include,
   pin,
 }: {
-  labels: Record<Exclude<MessageMenuSymbol, "pin" | "unpin" | "delete" | "deleteTurn">, string> & {
+  labels: Record<
+    Exclude<MessageMenuSymbol, "pin" | "unpin" | "edit" | "delete" | "deleteTurn">,
+    string
+  > & {
+    edit?: string;
     delete?: string;
     deleteTurn?: string;
   };
@@ -49,6 +54,7 @@ export function buildMessageContextMenu({
   reactions: readonly string[];
   include: {
     reply?: boolean;
+    edit?: boolean;
     quote: boolean;
     react: boolean;
     speak: boolean;
@@ -77,6 +83,7 @@ export function buildMessageContextMenu({
   ];
   return [
     ...(include.reply !== false ? [entry("reply", labels.reply)] : []),
+    ...(include.edit && labels.edit ? [entry("edit", labels.edit)] : []),
     ...(include.unread ? [entry("unread", labels.unread)] : []),
     ...(pin ? [entry(pin.name, pin.text)] : []),
     entry("copy", labels.copy),

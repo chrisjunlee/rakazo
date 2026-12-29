@@ -77,6 +77,7 @@ export type MessageRowActions = {
   sharePage: (messageId: string, hasChart: boolean) => void;
   skipImage: (input: { messageId: string; artifactId: string }) => void;
   setPin: (input: { messageId: string; pinned: boolean }) => void;
+  editMessage: (message: MobileMessage) => void;
   deleteMessage: (message: MobileMessage) => void;
   deleteTurn: (messageIds: string[]) => void;
   answer: (
@@ -114,6 +115,7 @@ type MessageRowProps = {
   members?: MobileSnapshot["members"];
   readOnly: boolean;
   canSkipImage?: boolean;
+  canEdit?: boolean;
   canDelete?: boolean;
   turnDeleteIds?: string[] | null;
   onCall: boolean;
@@ -162,6 +164,7 @@ export const MessageRow = memo(function MessageRow({
   members,
   readOnly,
   canSkipImage,
+  canEdit = false,
   canDelete = false,
   turnDeleteIds = null,
   onCall,
@@ -242,6 +245,7 @@ export const MessageRow = memo(function MessageRow({
     const includeSpeak =
       message.role === "bot" && !onCall && Boolean(speechFromBlocks(message.blocks));
     const includeSelect = messageText.trim().length > 0;
+    const includeEdit = !readOnly && canEdit;
     const includeDelete = !readOnly && canDelete;
     const includeDeleteTurn = includeDelete && Boolean(turnDeleteIds && turnDeleteIds.length >= 2);
     const includeSelectMessages = canSelectMessage(message) || includeDelete;
@@ -265,6 +269,7 @@ export const MessageRow = memo(function MessageRow({
     const copyId = () => void bestEffort("copy message id", Clipboard.setStringAsync(message.id));
     const react = (reaction: MessageReaction) => actions.react(message, reaction);
     const markUnread = () => actions.markUnread(message);
+    const editMessage = () => actions.editMessage(message);
     const deleteMessage = () => actions.deleteMessage(message);
     const deleteTurn = () => {
       if (turnDeleteIds && turnDeleteIds.length >= 2) actions.deleteTurn(turnDeleteIds);
@@ -309,6 +314,7 @@ export const MessageRow = memo(function MessageRow({
         : undefined;
     const menuActions = [
       ...(!readOnly ? [{ name: "reply", text: t`Reply`, onPress: reply }] : []),
+      ...(includeEdit ? [{ name: "edit", text: t`Edit message`, onPress: editMessage }] : []),
       ...(includeUnread ? [{ name: "unread", text: t`Mark as unread`, onPress: markUnread }] : []),
       ...(pinAction ? [pinAction] : []),
       ...(includeQuote ? [{ name: "quote", text: t`Cite`, onPress: quote }] : []),
@@ -352,6 +358,7 @@ export const MessageRow = memo(function MessageRow({
     const menu = buildMessageContextMenu({
       labels: {
         reply: t`Reply`,
+        edit: t`Edit message`,
         copy: t`Copy`,
         react: t`React`,
         quote: t`Cite`,
@@ -367,6 +374,7 @@ export const MessageRow = memo(function MessageRow({
       reactions: MESSAGE_REACTIONS,
       include: {
         reply: !readOnly,
+        edit: includeEdit,
         quote: includeQuote,
         react: includeReact,
         speak: includeSpeak,
@@ -395,6 +403,16 @@ export const MessageRow = memo(function MessageRow({
                     text: t`Reply`,
                     icon: "arrow-undo-outline" as const,
                     onPress: reply,
+                  },
+                ]
+              : []),
+            ...(includeEdit
+              ? [
+                  {
+                    name: "edit",
+                    text: t`Edit message`,
+                    icon: "pencil-outline" as const,
+                    onPress: editMessage,
                   },
                 ]
               : []),
@@ -515,6 +533,7 @@ export const MessageRow = memo(function MessageRow({
           return;
         }
         if (id === "reply") reply();
+        if (id === "edit") editMessage();
         if (id === sharePage?.name) sharePage.onPress();
         if (id === "copy") copy();
         if (id === "copyId") copyId();
@@ -545,6 +564,7 @@ export const MessageRow = memo(function MessageRow({
     pinned,
     readOnly,
     canSkipImage,
+    canEdit,
     canDelete,
     turnDeleteIds,
     onCall,

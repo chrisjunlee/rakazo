@@ -25,6 +25,7 @@ export function MessageTextCard({
   quoteLines,
   message,
   durationMs,
+  edited = false,
   outgoing,
   speaker,
   speakerColor,
@@ -36,6 +37,8 @@ export function MessageTextCard({
   message: MobileMessage;
   /** The run's wall clock, captioned faintly at the bubble's lower right once it finished. */
   durationMs?: number;
+  /** Subtle caption shown at the lower right of an edited user bubble. */
+  edited?: boolean;
   outgoing: boolean;
   speaker?: string;
   speakerColor?: string;
@@ -131,6 +134,20 @@ export function MessageTextCard({
           }}
         >
           {duration}
+        </Text>
+      ) : null}
+      {edited ? (
+        <Text
+          testID="message-edited-indicator"
+          style={{
+            color: outgoing ? tokens.chatUserForeground : tokens.mutedForeground,
+            ...typeScale.footnote,
+            textAlign: "right",
+            marginTop: 2,
+            opacity: 0.75,
+          }}
+        >
+          {t`(edited)`}
         </Text>
       ) : null}
     </Surface>

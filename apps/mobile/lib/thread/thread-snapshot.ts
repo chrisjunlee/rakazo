@@ -1,3 +1,4 @@
+import type { MessageBlock } from "@rakazo/contracts";
 import type { MobileGroup, MobileSnapshot } from "../api/mobile-types";
 
 function equalValue(previous: unknown, next: unknown): boolean {
@@ -94,4 +95,20 @@ export function threadGroupMembers(
   return groupId
     ? (snap?.members ?? groups.find((group) => group.id === groupId)?.members)
     : undefined;
+}
+
+/** Updates an edited message's blocks and editedAt inside a local thread snapshot. */
+export function applyEditedThreadMessage(
+  snap: MobileSnapshot | null,
+  messageId: string,
+  patch: { blocks: MessageBlock[]; editedAt: string },
+): MobileSnapshot | null {
+  if (!snap) return snap;
+  let changed = false;
+  const messages = snap.messages.map((message) => {
+    if (message.id !== messageId) return message;
+    changed = true;
+    return { ...message, blocks: patch.blocks, editedAt: patch.editedAt };
+  });
+  return changed ? { ...snap, messages } : snap;
 }

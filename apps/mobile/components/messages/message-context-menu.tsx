@@ -9,6 +9,7 @@ import type { MessageMenuEntry, MessageMenuSymbol } from "../../lib/messages/mes
 
 const symbols = {
   reply: "arrowshape.turn.up.left",
+  edit: "pencil",
   copy: "doc.on.doc",
   copyId: "number",
   react: "face.smiling",

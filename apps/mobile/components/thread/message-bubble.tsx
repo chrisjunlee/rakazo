@@ -676,6 +676,20 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                 streaming={message.id.startsWith("progress:")}
               />
             ) : null}
+            {message.role === "user" && message.editedAt ? (
+              <Text
+                testID="message-edited-indicator"
+                style={{
+                  color: outgoing ? tokens.chatUserForeground : tokens.mutedForeground,
+                  ...typeScale.footnote,
+                  textAlign: "right",
+                  marginTop: 2,
+                  opacity: 0.75,
+                }}
+              >
+                {t`(edited)`}
+              </Text>
+            ) : null}
           </View>
         ) : null}
         {attachments.map((group) =>
@@ -805,6 +819,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   // The run's wall clock captions the reply's last bubble, once it is no longer streaming.
   const bubbleDurationMs =
     message.role === "bot" && !message.id.startsWith("progress:") ? message.durationMs : undefined;
+  const showEdited = message.role === "user" && Boolean(message.editedAt);
   const choiceBlocks = message.blocks.filter(
     (block): block is Extract<MessageBlock, { kind: "choice" }> => block.kind === "choice",
   );
@@ -823,6 +838,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
           quoteLines={index === firstContent ? quoteLines : undefined}
           message={{ ...message, blocks: segment.blocks }}
           durationMs={index === lastContent ? bubbleDurationMs : undefined}
+          edited={index === lastContent && showEdited}
           outgoing={outgoing}
           speaker={showSpeaker && index === firstContent ? speaker : undefined}
           speakerColor={showSpeaker && index === firstContent ? speakerColor : undefined}

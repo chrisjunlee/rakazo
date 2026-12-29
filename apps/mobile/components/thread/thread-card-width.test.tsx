@@ -345,6 +345,60 @@ describe("thread cards", () => {
     expect(container.textContent).not.toContain("1h 9m");
   });
 
+  it("shows a subtle (edited) indicator on edited user bubbles and hides it on unedited or bot bubbles", () => {
+    const blocks = [text("Updated prompt")];
+    renderBlocks(
+      blocks,
+      {
+        message: {
+          id: "message-1",
+          role: "user",
+          blocks,
+          editedAt: "2026-06-15T12:30:00.000Z",
+        } as MobileMessage,
+      },
+      "user",
+    );
+    expect(container.textContent).toContain("(edited)");
+
+    renderBlocks(blocks, {}, "user");
+    expect(container.textContent).not.toContain("(edited)");
+
+    renderBlocks(blocks, {
+      message: {
+        id: "message-2",
+        role: "bot",
+        blocks,
+        editedAt: "2026-06-15T12:30:00.000Z",
+      } as MobileMessage,
+    });
+    expect(container.textContent).not.toContain("(edited)");
+
+    const attachmentBlocks: MessageBlock[] = [
+      text("Edited caption"),
+      {
+        kind: "file",
+        artifactId: "file-1",
+        name: "notes.txt",
+        mimeType: "text/plain",
+        size: 10,
+      },
+    ];
+    renderBlocks(
+      attachmentBlocks,
+      {
+        message: {
+          id: "message-3",
+          role: "user",
+          blocks: attachmentBlocks,
+          editedAt: "2026-06-15T12:30:00.000Z",
+        } as MobileMessage,
+      },
+      "user",
+    );
+    expect(container.textContent).toContain("(edited)");
+  });
+
   it.each(["user", "bot"] as const)(
     "keeps %s image attachments outside the caption and file bubbles",
     (role) => {
