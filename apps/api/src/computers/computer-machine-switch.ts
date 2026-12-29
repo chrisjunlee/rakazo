@@ -400,15 +400,15 @@ export async function switchBotComputerMachine(
     }
 
     // Step 2: commit the new target and clear the old providerRef.
-    await deps.prisma.$transaction([
-      deps.prisma.bot.update({
+    await deps.prisma.$transaction(async (tx) => {
+      await tx.bot.update({
         where: { id: bot.id },
         data: {
           computerMachineId: target.machineId,
           computerOverrides: overridesDbValue(nextOverrides),
         },
-      }),
-      deps.prisma.computer.update({
+      });
+      await tx.computer.update({
         where: { id: computer.id },
         data: {
           ...stoppedComputer({ machine: "gone", control: "release" }),
@@ -421,8 +421,8 @@ export async function switchBotComputerMachine(
           diskFreeBytes: null,
           diskDismissedPercent: null,
         },
-      }),
-    ]);
+      });
+    });
 
     if (oldHostStopped) {
       await ops.recordComputerRunEnd(deps.prisma, computer, "replaced");
