@@ -103,6 +103,7 @@ export function ShellSidePanelHost({
       computerOpen={computerOpen}
       vpn={vpn}
       computerHost={active && computer?.botId === active.id ? computer.host : undefined}
+      computerStatus={active && computer?.botId === active.id ? computer : undefined}
       computerUsage={active ? <BotUsageLine botId={active.id} computer={computer} /> : null}
       computerPanel={
         active ? (

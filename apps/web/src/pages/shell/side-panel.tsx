@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, ComputerStatus, Group, ThreadSnapshot } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import type { ComponentProps, Dispatch, ReactNode, SetStateAction } from "react";
@@ -56,6 +57,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   computerOpen,
   computerPanel,
   computerHost,
+  computerStatus,
   computerUsage,
   vpn,
   routineList,
@@ -85,6 +87,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   computerOpen: boolean;
   computerPanel: ReactNode;
   computerHost?: ComputerStatus["host"];
+  computerStatus?: ComputerStatus;
   computerUsage?: ReactNode;
   vpn?: ComputerVpnController;
   routineList: Omit<ComponentProps<typeof RoutineList>, "preview">;
@@ -234,10 +237,14 @@ export const ShellSidePanel = memo(function ShellSidePanel({
                   onConnectProvider={onConnectModelProvider}
                   computer={computerPanel}
                   computerHost={computerHost}
+                  computerStatus={computerStatus}
                   usage={computerUsage}
                   vpn={vpn}
                   routines={routineList}
                   focusModel={modelFocusRequest}
+                  onComputerChanged={() =>
+                    void bestEffort("refresh bots after machine switch", refreshBots())
+                  }
                   onSave={async ({ computerMode, ...patch }) => {
                     if (computerMode !== undefined && computerMode !== active.computerMode) {
                       await rpc.bots.setComputer({

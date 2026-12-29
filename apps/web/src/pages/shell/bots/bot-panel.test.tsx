@@ -19,9 +19,22 @@ vi.mock("../../../lib/query/rpc", () => {
       status: vi.fn(async () => ({ state: "stopped" })),
       homeVersions: vi.fn(async () => []),
     },
+    computerMachines: {
+      list: vi.fn(async () => ({
+        machines: [],
+        defaultMachineId: "env:docker",
+        canManage: false,
+        providers: [],
+      })),
+      get: vi.fn(),
+      test: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+    },
     bots: {
       get: vi.fn(),
       update: vi.fn(),
+      switchComputerMachine: vi.fn(),
       browserEgress: vi.fn(async () => ({ available: false, setting: null })),
       clearBrowserEgress: vi.fn(async () => null),
       restoreInstructions: vi.fn(),
@@ -56,8 +69,11 @@ vi.mock("../../../lib/query/rpc", () => {
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
   const original = await importOriginal<typeof UiWeb>();
   const { OptionSelect } = original;
-  const { createContext, useContext } = await import("react");
-  const PopoverOpen = createContext<(open: boolean) => void>(() => undefined);
+  const { createContext, isValidElement, cloneElement, useContext, useState } = await import("react");
+  const PopoverCtx = createContext<{ open: boolean; setOpen: (open: boolean) => void }>({
+    open: false,
+    setOpen: () => undefined,
+  });
   return {
     useCopyText: () => [false, () => {}],
     SectionHeading: ({
@@ -110,17 +126,44 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
       ...props
     }: ComponentProps<"button"> & { variant?: string }) => <button type="button" {...props} />,
     Popover: ({
+      open: controlledOpen,
       onOpenChange,
       children,
     }: {
-      onOpenChange: (open: boolean) => void;
+      open?: boolean;
+      onOpenChange?: (open: boolean) => void;
       children: ReactNode;
-    }) => <PopoverOpen.Provider value={onOpenChange}>{children}</PopoverOpen.Provider>,
-    PopoverTrigger: (props: ComponentProps<"button">) => {
-      const setOpen = useContext(PopoverOpen);
-      return <button type="button" {...props} onClick={() => setOpen(true)} />;
+    }) => {
+      const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+      const isOpen = controlledOpen ?? uncontrolledOpen;
+      const setOpen = (next: boolean) => {
+        if (controlledOpen === undefined) setUncontrolledOpen(next);
+        onOpenChange?.(next);
+      };
+      return <PopoverCtx.Provider value={{ open: isOpen, setOpen }}>{children}</PopoverCtx.Provider>;
     },
-    PopoverContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    PopoverTrigger: ({
+      render,
+      onClick,
+      ...props
+    }: ComponentProps<"button"> & { render?: ReactNode }) => {
+      const { open, setOpen } = useContext(PopoverCtx);
+      const handleClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+        onClick?.(event);
+        setOpen(!open);
+      };
+      if (isValidElement(render)) {
+        return cloneElement(render as React.ReactElement<ComponentProps<"button">>, {
+          ...props,
+          onClick: handleClick,
+        });
+      }
+      return <button type="button" {...props} onClick={handleClick} />;
+    },
+    PopoverContent: ({ children }: { children: ReactNode }) => {
+      const { open } = useContext(PopoverCtx);
+      return open ? <div>{children}</div> : null;
+    },
     Command: ({ children }: { children: ReactNode }) => <div>{children}</div>,
     CommandList: ({ children }: { children: ReactNode }) => <div>{children}</div>,
     CommandEmpty: () => null,
@@ -141,6 +184,20 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
       </label>
     ),
     ListSearchInput: () => null,
+    Badge: original.Badge,
+    Disclosure: original.Disclosure,
+    Spinner: original.Spinner,
+    Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
+    TooltipTrigger: ({
+      render,
+      children,
+    }: {
+      render?: ReactNode;
+      children?: ReactNode;
+    }) => <>{render ?? children}</>,
+    TooltipContent: ({ children }: { children: ReactNode }) => (
+      <span role="tooltip">{children}</span>
+    ),
   };
 });
 vi.mock("../../../components/pages/PagesList", () => ({ PagesList: () => null }));
@@ -1140,6 +1197,10 @@ describe("BotSettings cached data", () => {
   });
 
   it.each([
+    [
+      { locality: "remote" as const, address: "100.71.218.115", machineName: "M4 LAN Incus" },
+      "Computer: M4 LAN Incus (100.71.218.115)",
+    ],
     [{ locality: "remote" as const, address: "100.71.218.115" }, "Remote 100.71.218.115"],
     [{ locality: "remote" as const }, "Remote"],
     [{ locality: "local" as const }, "Local"],
@@ -1163,5 +1224,66 @@ describe("BotSettings cached data", () => {
     const preview = container.querySelector('[data-testid="preview"]');
     const heading = preview?.parentElement?.querySelector("h3");
     expect(heading?.textContent).toBe(expected);
+  });
+
+  it("opens host popover with details and focuses Machine selector on Change machine, without auto-saving switches", async () => {
+    vi.mocked(rpc.computerMachines.list).mockResolvedValue({
+      machines: [
+        {
+          id: "cm_m4",
+          name: "M4 LAN Incus",
+          providerKind: "incus",
+          displayName: "Incus",
+          source: "ui",
+          locality: "remote",
+          hostAddress: "100.71.218.115",
+          isDefault: false,
+          assignedBotCount: 1,
+          defaults: { cpuLimit: "2", memoryLimit: "4GiB" },
+          supportsResourceOverrides: true,
+          supportsVpn: false,
+        },
+      ],
+      defaultMachineId: "cm_m4",
+      canManage: true,
+      providers: [],
+    });
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <BotSettings
+            bot={bot("Billing", {
+              computerMachineId: "cm_m4",
+              computerOverrides: { cpuLimit: "4", memoryLimit: "8GiB" },
+            })}
+            computer={<div data-testid="preview" />}
+            computerHost={{
+              locality: "remote",
+              address: "100.71.218.115",
+              machineId: "cm_m4",
+              machineName: "M4 LAN Incus",
+              providerKind: "incus",
+            }}
+            onSave={onSave}
+            onExport={onExport}
+            onClear={() => undefined}
+          />
+        </QueryClientProvider>,
+      );
+    });
+    await act(flush);
+    const pill = container.querySelector<HTMLButtonElement>('[data-testid="computer-host-pill"]');
+    expect(pill?.textContent).toBe("Computer: M4 LAN Incus (100.71.218.115)");
+    await act(async () => pill!.click());
+    await act(flush);
+    expect(container.textContent).toContain("4 vCPU, 8GiB");
+    const changeBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="computer-host-change-machine"]',
+    );
+    expect(changeBtn).not.toBeNull();
+    await act(async () => changeBtn!.click());
+    await act(flush);
+    expect(document.activeElement?.getAttribute("data-testid")).toBe("bot-machine-select");
+    expect(rpc.bots.switchComputerMachine).not.toHaveBeenCalled();
   });
 });

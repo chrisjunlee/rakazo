@@ -21,6 +21,18 @@ vi.mock("../../../lib/query/rpc", () => {
       status: vi.fn(async () => ({ state: "stopped" })),
       homeVersions: vi.fn(async () => []),
     },
+    computerMachines: {
+      list: vi.fn(async () => ({
+        machines: [],
+        defaultMachineId: "env:docker",
+        canManage: false,
+        providers: [],
+      })),
+      get: vi.fn(),
+      test: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+    },
     botAvatars: { generation: vi.fn(async () => ({ available: false })) },
     voice: { voices: vi.fn(async () => []) },
     models: {
@@ -100,6 +112,27 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
     </label>
   ),
   ListSearchInput: () => null,
+  Badge: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  Disclosure: ({ summary, children }: { summary: ReactNode; children: ReactNode }) => (
+    <div>
+      {summary}
+      {children}
+    </div>
+  ),
+  Spinner: () => <span />,
+  Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
+  TooltipTrigger: ({ render, children }: { render?: ReactNode; children?: ReactNode }) => (
+    <>{render ?? children}</>
+  ),
+  TooltipContent: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  AlertDialog: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  AlertDialogAction: (props: ComponentProps<"button">) => <button type="button" {...props} />,
+  AlertDialogCancel: (props: ComponentProps<"button">) => <button type="button" {...props} />,
+  AlertDialogContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  AlertDialogDescription: ({ children }: { children: ReactNode }) => <p>{children}</p>,
+  AlertDialogFooter: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  AlertDialogHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  AlertDialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
 }));
 vi.mock("./memory-suggestions-section", () => ({ MemorySuggestionsSection: () => null }));
 vi.mock("../../space/ScratchpadSection", () => ({ ScratchpadSection: () => null }));

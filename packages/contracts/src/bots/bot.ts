@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { ComputerModeSchema } from "../computers/computer.js";
+import { ComputerResourceOverridesSchema } from "../computers/computer-machines.js";
 import { FleetHelperSummarySchema } from "../fleet/fleet.js";
 import { ConversationModeSchema, Id, ReplyModeSchema, ThinkingLevelSchema } from "../ids.js";
 import { AGENT_SECRET_NAME_PATTERN } from "./agent-secret-name.js";
@@ -127,6 +128,8 @@ export const BotSchema = z.object({
   threadStatus: z.string().optional(),
   runErrorId: Id.nullable().default(null),
   computerMode: ComputerModeSchema,
+  computerMachineId: z.string().min(1).max(128).nullable().optional(),
+  computerOverrides: ComputerResourceOverridesSchema.nullable().optional(),
   updatedAt: z.string(),
   createdAt: z.string(),
   voiceId: z.string().nullable(),

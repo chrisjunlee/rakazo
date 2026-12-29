@@ -1,5 +1,34 @@
-import type { Bot } from "@rakazo/contracts";
+import type {
+  Bot,
+  BotAvatarSet,
+  ComputerMode,
+  ConversationMode,
+  ReplyMode,
+  ThinkingLevel,
+} from "@rakazo/contracts";
 import { botModelKey } from "@rakazo/core";
+
+export type BotSettingsSavePatch = {
+  name?: string;
+  description?: string;
+  instructions?: string;
+  color?: string;
+  avatarSet?: BotAvatarSet;
+  notifyOnFinish?: boolean;
+  computerMode?: ComputerMode;
+  browserProfileMode?: "shared" | "isolated";
+  autoSpeak?: boolean;
+  fleetManagement?: boolean;
+  crossSpaceCommunication?: boolean;
+  dailyCheckIns?: boolean;
+  replyMode?: ReplyMode;
+  conversationMode?: ConversationMode;
+  voiceId?: string | null;
+  modelProvider?: string | null;
+  modelId?: string | null;
+  thinkingLevel?: ThinkingLevel | null;
+  disabledBuiltinTools?: string[];
+};
 
 /** The fields saved together as soon as one changes, in the order their saved snapshot keeps them. */
 export function advancedValues(bot: Bot) {

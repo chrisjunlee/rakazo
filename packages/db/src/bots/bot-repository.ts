@@ -9,6 +9,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
+  ComputerResourceOverridesSchema,
   DEFAULT_NEW_BOT_AVATAR_SET,
   disabledBuiltinToolSet,
   InstructionVersionSchema,
@@ -152,6 +153,8 @@ function mapBot(
       lastReadAt?: Date | null;
     } | null;
     computer: { scope: string } | null;
+    computerMachineId?: string | null;
+    computerOverrides?: unknown;
     voiceId?: string | null;
     autoSpeak?: boolean;
     modelProvider?: string | null;
@@ -204,6 +207,12 @@ function mapBot(
     status,
     runErrorId,
     computerMode: bot.computer ? parseComputerMode(bot.computer.scope) : "team",
+    computerMachineId: bot.computerMachineId ?? null,
+    computerOverrides: (() => {
+      if (!bot.computerOverrides) return null;
+      const parsed = ComputerResourceOverridesSchema.safeParse(bot.computerOverrides);
+      return parsed.success ? parsed.data : null;
+    })(),
     createdAt: bot.createdAt.toISOString(),
     updatedAt: updatedAt.toISOString(),
     voiceId: bot.voiceId ?? null,

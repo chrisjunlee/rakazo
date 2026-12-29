@@ -2,7 +2,6 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   Bot,
   BotAvatarSet,
-  ComputerMode,
   ComputerStatus,
   ConversationMode,
   ReplyMode,
@@ -24,6 +23,7 @@ import { ChevronLeft, ChevronRight, MoreHorizontal, Plus, X } from "lucide-react
 import type { ComponentProps, ReactNode } from "react";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
+import { BotMachineSettings } from "../../../components/computers/BotMachineSettings";
 import { ComputerAwake } from "../../../components/computers/ComputerAwake";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
 import { ErrorBoundary, lazyOverlay, SectionLoadFailed } from "../../../components/ErrorBoundary";
@@ -48,6 +48,7 @@ import { BotAccessSection } from "./bot-access-section";
 import { BotModelLabel, InlineProfileField } from "./bot-inline-profile-field";
 import {
   advancedValues,
+  type BotSettingsSavePatch,
   botValuesSnapshot,
   changedBotSettings,
   DIRECT_SAVE_KEYS,
@@ -56,8 +57,8 @@ import {
   sameStringList,
 } from "./bot-panel-state";
 import {
+  ComputerHostHeader,
   ConversationModeRow,
-  computerSectionLabel,
   DescriptionGroup,
   ModelRow,
   PanelSection,
@@ -99,10 +100,12 @@ export function BotSettings({
   onClose,
   computer,
   computerHost,
+  computerStatus,
   usage,
   vpn,
   routines,
   onSave,
+  onComputerChanged,
   onExport,
   onClear,
   onConnectProvider,
@@ -114,32 +117,14 @@ export function BotSettings({
   onClose?: () => void;
   computer?: ReactNode;
   computerHost?: ComputerStatus["host"];
+  computerStatus?: ComputerStatus;
   /** The computer's resource reading, shown as compact chips beside the name. */
   usage?: ReactNode;
   vpn?: ComputerVpnController;
   routines?: Omit<ComponentProps<typeof RoutineList>, "preview">;
   focusModel?: number;
-  onSave: (patch: {
-    name?: string;
-    description?: string;
-    instructions?: string;
-    color?: string;
-    avatarSet?: BotAvatarSet;
-    notifyOnFinish?: boolean;
-    computerMode?: ComputerMode;
-    browserProfileMode?: "shared" | "isolated";
-    autoSpeak?: boolean;
-    fleetManagement?: boolean;
-    crossSpaceCommunication?: boolean;
-    dailyCheckIns?: boolean;
-    replyMode?: ReplyMode;
-    conversationMode?: ConversationMode;
-    voiceId?: string | null;
-    modelProvider?: string | null;
-    modelId?: string | null;
-    thinkingLevel?: ThinkingLevel | null;
-    disabledBuiltinTools?: string[];
-  }) => Promise<void>;
+  onSave: (patch: BotSettingsSavePatch) => Promise<void>;
+  onComputerChanged?: () => void;
   onExport: () => Promise<void>;
   onClear: () => void;
   /** Opens Settings → Models directly on a local CLI provider's setup form. */
@@ -148,6 +133,7 @@ export function BotSettings({
   const { t } = useLingui();
   const ids = useId();
   const modelRef = useRef<HTMLDivElement>(null);
+  const machinePickerRef = useRef<HTMLDivElement>(null);
   // A model deep link opens Settings, then focuses the model once Settings is shown: a control
   // inside a hidden section cannot take focus.
   useEffect(() => {
@@ -561,7 +547,9 @@ export function BotSettings({
     onClose?.();
   };
   const routineCount = routines?.routines.length ?? 0;
+  const effectiveComputerHost = computerHost ?? computerStatus?.host;
   const botVpn = vpn?.overview?.supported ? vpn.overview.bots[bot.id] : undefined;
+  const vpnConfigured = Boolean(botVpn || (vpn?.overview?.supported && (vpn.overview.profiles?.length ?? 0) > 0));
   const vpnOutage =
     vpn?.overview?.supported && isBotVpnBroken(botVpn) && botVpn
       ? { status: botVpn, label: vpnOutageLabel(botVpn, vpn.overview) }
@@ -725,7 +713,20 @@ export function BotSettings({
             </div>
           ) : null}
           {computer ? (
-            <PanelSection label={computerSectionLabel(computerHost)}>{computer}</PanelSection>
+            <PanelSection
+              label={
+                <ComputerHostHeader
+                  host={effectiveComputerHost}
+                  overrides={bot.computerOverrides}
+                  onChangeMachine={() => {
+                    machinePickerRef.current?.scrollIntoView?.({ block: "nearest" });
+                    machinePickerRef.current?.querySelector<HTMLElement>('[id$="-machine"]')?.focus();
+                  }}
+                />
+              }
+            >
+              {computer}
+            </PanelSection>
           ) : null}
           {vpn && botVpn ? (
             <PanelSection label="Network">
@@ -833,6 +834,15 @@ export function BotSettings({
                 checked={computerMode === "dedicated"}
                 disabled={saving || !canEdit || bot.access === "selected"}
                 onChange={(checked) => setComputerMode(checked ? "dedicated" : "team")}
+              />
+              <BotMachineSettings
+                bot={bot}
+                computerHost={effectiveComputerHost}
+                computerStatus={computerStatus}
+                vpnConfigured={vpnConfigured}
+                disabled={saving || !canEdit}
+                pickerRef={machinePickerRef}
+                onChanged={onComputerChanged}
               />
               {computerMode === "team" ? (
                 <BrowserProfileSetting

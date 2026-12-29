@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   ComputerMode,
+  ComputerResourceOverrides,
   ComputerStatus,
   ConversationMode,
   ThinkingLevel,
@@ -17,6 +18,9 @@ import {
   Field,
   FieldLabel,
   OptionSelect,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   SectionHeading,
   Switch,
   Textarea,
@@ -54,7 +58,27 @@ export function ComputerModePicker({
   );
 }
 
-export function computerSectionLabel(host?: ComputerStatus["host"]) {
+function formatLimitsSummary(overrides?: ComputerResourceOverrides | null): string | null {
+  if (!overrides) return null;
+  const parts: string[] = [];
+  if (overrides.cpuLimit) parts.push(`${overrides.cpuLimit} vCPU`);
+  if (overrides.memoryLimit) parts.push(overrides.memoryLimit);
+  if (overrides.computerImage) parts.push(overrides.computerImage);
+  return parts.length > 0 ? parts.join(", ") : null;
+}
+
+function computerSectionLabel(host?: ComputerStatus["host"]) {
+  if (host?.machineName) {
+    const label = host.address ? `${host.machineName} (${host.address})` : host.machineName;
+    if (host.locality === "remote") {
+      return (
+        <span className="font-bold text-blue-600 dark:text-blue-400">
+          <Trans>Computer: {label}</Trans>
+        </span>
+      );
+    }
+    return <Trans>Computer: {label}</Trans>;
+  }
   if (host?.locality === "remote") {
     return (
       <span className="font-bold text-blue-600 dark:text-blue-400">
@@ -64,6 +88,90 @@ export function computerSectionLabel(host?: ComputerStatus["host"]) {
   }
   if (host?.locality === "local") return <Trans>Local</Trans>;
   return <Trans>Computer</Trans>;
+}
+
+export function ComputerHostHeader({
+  host,
+  overrides,
+  onChangeMachine,
+}: {
+  host?: ComputerStatus["host"];
+  overrides?: ComputerResourceOverrides | null;
+  onChangeMachine?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const label = computerSectionLabel(host);
+  const limitsSummary = formatLimitsSummary(overrides);
+  if (!host) return label;
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            data-testid="computer-host-pill"
+            className="inline-flex cursor-pointer items-center gap-1 rounded-sm text-start outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        }
+      >
+        {label}
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-64 space-y-2.5 p-3">
+        <div className="space-y-1">
+          <div className="text-body-sm font-medium text-foreground">
+            {host.machineName ?? (host.locality === "remote" ? <Trans>Remote host</Trans> : <Trans>Local host</Trans>)}
+          </div>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-caption">
+            <dt className="text-muted-foreground">
+              <Trans>Locality</Trans>
+            </dt>
+            <dd className="text-foreground capitalize">
+              {host.locality === "remote" ? <Trans>Remote</Trans> : <Trans>Local</Trans>}
+            </dd>
+            {host.address ? (
+              <>
+                <dt className="text-muted-foreground">
+                  <Trans>Address</Trans>
+                </dt>
+                <dd className="truncate font-mono text-foreground">{host.address}</dd>
+              </>
+            ) : null}
+            {host.providerKind ? (
+              <>
+                <dt className="text-muted-foreground">
+                  <Trans>Provider</Trans>
+                </dt>
+                <dd className="text-foreground">{host.providerKind}</dd>
+              </>
+            ) : null}
+            {limitsSummary ? (
+              <>
+                <dt className="text-muted-foreground">
+                  <Trans>Limits</Trans>
+                </dt>
+                <dd className="text-foreground">{limitsSummary}</dd>
+              </>
+            ) : null}
+          </dl>
+        </div>
+        {onChangeMachine ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="w-full"
+            data-testid="computer-host-change-machine"
+            onClick={() => {
+              setOpen(false);
+              onChangeMachine();
+            }}
+          >
+            <Trans>Change machine</Trans>
+          </Button>
+        ) : null}
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 /** A panel section: its label, an optional control beside it, then its content. */
