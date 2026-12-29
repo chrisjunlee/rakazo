@@ -314,7 +314,7 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
       "mail",
       "fixture-request",
       [],
-      second,
+      null,
       team,
     );
     expect(publishSpaceChange).toHaveBeenCalledWith(second, "integrations");
@@ -332,7 +332,8 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
     for (const displayName of ["First inbox", "Second inbox"])
       await client("member", second).begin({ ...request, displayName });
     expect(await client("member", second).list()).toHaveLength(3);
-    expect(await client("member").list()).toHaveLength(1);
+    // Personal connections default to account-scoped (spaceId=null), visible in every Space.
+    expect(await client("member").list()).toHaveLength(3);
   });
 
   it("keeps organization rows inaccessible to guests and other organizations at the database", async () => {
@@ -687,7 +688,7 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
         app.provider,
         app.provider,
         ["orphan"],
-        second,
+        null,
         team,
       );
     } finally {
