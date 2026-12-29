@@ -24,6 +24,7 @@ import {
   createConnectorRuntime,
   createDeadJobPruner,
   createLifecycleEmailSender,
+  createMcpOAuthRefreshReconciler,
   createMediaGenerationProvider,
   createMeetingServices,
   createPaymentWalletProvider,
@@ -306,6 +307,15 @@ async function main() {
       reconcileHomeCache: homeCacheSweeper(home, { pool, sandbox, signal: shutdown.signal }),
       reconcileHomeStorage: homeStorageSweeper(home, shutdown.signal),
       reconcileDeadJobs: inMemoryJobs ? undefined : createDeadJobPruner(pool),
+      reconcileMcpOAuthRefresh: createMcpOAuthRefreshReconciler({
+        prisma,
+        secrets,
+        defaultClients: connectors.mcpOAuthDefaults,
+        allowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
+        jobs,
+        events,
+        notifications,
+      }),
     },
     { messagingDelivery, teamChat },
   );
