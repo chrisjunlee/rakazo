@@ -30,7 +30,9 @@ it.skipIf(!databaseUrl)(
           emailVerified: true,
         },
       });
-      const space = await bootstrapUserSpace(db.prisma, { id: userId });
+      const space = await runAsSystem("computer machine switch test fixture", () =>
+        bootstrapUserSpace(db.prisma, { id: userId }),
+      );
       spaceId = space.spaceId;
       const actor = {
         userId,
