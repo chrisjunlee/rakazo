@@ -23,11 +23,23 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@rakazo/ui-web";
-import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
-import type { ReactNode } from "react";
-import { useId, useMemo, useState } from "react";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  GripVerticalIcon,
+  PlusIcon,
+  RotateCcwIcon,
+} from "lucide-react";
+import type { KeyboardEvent, ReactNode } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { ModelMarkIcon } from "../../../components/models/ModelMarkIcon";
 import { TextOnlyMark } from "../../../components/models/TextOnlyMark";
+import type { ModelDropEdge } from "../../../lib/models/model-order-preference";
+import {
+  applyModelOrder,
+  modelOrderPreference,
+  reorderModelKeys,
+} from "../../../lib/models/model-order-preference";
 
 /**
  * A bot's model as one settings row, or as a small button in the message box (`compact`): either
@@ -97,20 +109,19 @@ export function ChatModelPicker({
   const { query, setQuery, showSearch, visible } = useListSearch(rows, {
     text: (row) => modelChoiceSearchText(row.choice),
   });
+  const modelOrder = modelOrderPreference.use();
+  const isSearching = query.trim().length > 0;
   // Older versions of each model wait behind Show more, one provider at a time.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const sections = useMemo(
-    () =>
-      collapseOlderModels(
-        groupModelChoices(
-          visible.flatMap((row) => (row.connect ? [] : [row.choice])),
-          "",
-        ),
-        value,
-        expanded,
-      ),
-    [visible, value, expanded],
-  );
+  const sections = useMemo(() => {
+    const grouped = groupModelChoices(
+      visible.flatMap((row) => (row.connect ? [] : [row.choice])),
+      "",
+    ).map((section) =>
+      section.heading ? { ...section, data: applyModelOrder(section.data, modelOrder) } : section,
+    );
+    return collapseOlderModels(grouped, value, expanded);
+  }, [visible, value, expanded, modelOrder]);
   const visibleConnectProviders = useMemo(
     () => visible.flatMap((row) => (row.connect ? [row.choice] : [])),
     [visible],
@@ -119,9 +130,66 @@ export function ChatModelPicker({
   const textOnly = selected?.images === false;
   const model = selectedLabel ?? selected?.label ?? t`Choose a model`;
 
+  type DragItem = { key: string; sectionKey: string };
+  type DropTarget = { key: string; sectionKey: string; edge: ModelDropEdge };
+  const [drag, setDrag] = useState<DragItem | null>(null);
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const dragRef = useRef<DragItem | null>(null);
+  const suppressSelectKeyRef = useRef<string | null>(null);
+
+  function clearDrag() {
+    dragRef.current = null;
+    setDrag(null);
+    setDropTarget(null);
+  }
+
+  function commitReorder(
+    sectionChoices: readonly ChatModelChoice[],
+    draggedKey: string,
+    targetKey: string,
+    edge: ModelDropEdge,
+  ) {
+    const sectionKeys = sectionChoices.map((item) => item.key).filter(Boolean);
+    const next = reorderModelKeys(
+      sectionKeys,
+      modelOrderPreference.get(),
+      draggedKey,
+      targetKey,
+      edge,
+    );
+    modelOrderPreference.set(next);
+  }
+
+  function handleCommandKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (disabled || isSearching || !event.altKey) return;
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    const activeItem = event.currentTarget.querySelector<HTMLElement>(
+      '[data-slot="command-item"][data-selected="true"][data-model-key]',
+    );
+    const activeKey = activeItem?.getAttribute("data-model-key");
+    if (!activeKey) return;
+    const section = sections.find(
+      (entry) => entry.heading && entry.data.some((item) => item.key === activeKey),
+    );
+    if (!section || section.data.length <= 1) return;
+    const index = section.data.findIndex((item) => item.key === activeKey);
+    const neighbor = section.data[index + (event.key === "ArrowUp" ? -1 : 1)];
+    if (!neighbor?.key) return;
+    event.preventDefault();
+    event.stopPropagation();
+    commitReorder(
+      section.data,
+      activeKey,
+      neighbor.key,
+      event.key === "ArrowUp" ? "before" : "after",
+    );
+  }
+
   // A list closed by its owner (a keyboard shortcut) starts unfiltered next time too.
   if (!open && query) setQuery("");
   if (!open && expanded.size) setExpanded(new Set());
+  if (!open && (drag || dropTarget)) clearDrag();
+  const hasCustomOrder = modelOrder.length > 0 && !isSearching;
 
   function openChange(next: boolean) {
     setOpen(next);
@@ -190,6 +258,7 @@ export function ChatModelPicker({
         >
           <Command
             shouldFilter={false}
+            onKeyDown={handleCommandKeyDown}
             className={`h-auto min-h-0 max-h-(--available-height) rounded-none bg-popover *:data-[slot=command-input-wrapper]:shrink-0 ${sidePanel ? "sm:flex-1" : ""}`}
           >
             {showSearch ? (
@@ -207,53 +276,164 @@ export function ChatModelPicker({
               <CommandEmpty>
                 <Trans>No matching models</Trans>
               </CommandEmpty>
-              {sections.map((section) => (
-                <CommandGroup
-                  key={section.key}
-                  heading={
-                    section.heading ? (
-                      <span className="flex items-center gap-1.5">
-                        {sectionMark(section.data) ? (
-                          <ModelMarkIcon mark={sectionMark(section.data)} className="size-3" />
-                        ) : null}
-                        {section.heading}
-                      </span>
-                    ) : undefined
-                  }
-                >
-                  {section.data.map((choice) => (
-                    <CommandItem
-                      key={choice.key}
-                      aria-label={choice.label}
-                      value={choice.key}
-                      data-checked={choice.key === value}
-                      aria-describedby={choice.images === false ? imagesHintId : undefined}
-                      onSelect={() => {
-                        onChange(choice.key);
-                        if (!staysOpen?.(choice.key)) openChange(false);
-                      }}
-                    >
-                      <span className="min-w-0 flex-1 wrap-anywhere">
-                        {choice.title ?? choice.label}
-                      </span>
-                      {choice.images === false ? (
-                        <span className="shrink-0 text-muted-foreground">
-                          <TextOnlyMark />
+              {sections.map((section) => {
+                const canReorderSection =
+                  Boolean(section.heading) && !disabled && !isSearching && section.data.length > 1;
+                return (
+                  <CommandGroup
+                    key={section.key}
+                    heading={
+                      section.heading ? (
+                        <span className="flex items-center gap-1.5">
+                          {sectionMark(section.data) ? (
+                            <ModelMarkIcon mark={sectionMark(section.data)} className="size-3" />
+                          ) : null}
+                          {section.heading}
                         </span>
-                      ) : null}
-                    </CommandItem>
-                  ))}
-                  {section.collapsed ? (
-                    <CommandItem
-                      value={`more:${section.key}`}
-                      className="text-muted-foreground"
-                      onSelect={() => setExpanded(new Set(expanded).add(section.key))}
-                    >
-                      {t`Show more`}
-                    </CommandItem>
-                  ) : null}
-                </CommandGroup>
-              ))}
+                      ) : undefined
+                    }
+                  >
+                    {section.data.map((choice) => {
+                      const canDrag = canReorderSection && Boolean(choice.key);
+                      const isDragging =
+                        drag?.sectionKey === section.key && drag.key === choice.key;
+                      const activeDropEdge =
+                        dropTarget?.sectionKey === section.key && dropTarget.key === choice.key
+                          ? dropTarget.edge
+                          : null;
+                      return (
+                        <CommandItem
+                          key={choice.key}
+                          aria-label={choice.label}
+                          value={choice.key}
+                          data-model-key={canDrag ? choice.key : undefined}
+                          data-drop-edge={activeDropEdge ?? undefined}
+                          data-checked={choice.key === value}
+                          aria-describedby={choice.images === false ? imagesHintId : undefined}
+                          aria-keyshortcuts={canDrag ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
+                          draggable={canDrag}
+                          className={`${isDragging ? "opacity-50" : ""} ${
+                            activeDropEdge === "before"
+                              ? "before:absolute before:inset-x-2 before:top-0 before:h-0.5 before:rounded-full before:bg-primary"
+                              : activeDropEdge === "after"
+                                ? "after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary"
+                                : ""
+                          }`}
+                          onPointerDown={() => {
+                            suppressSelectKeyRef.current = null;
+                          }}
+                          onDragStart={(event) => {
+                            if (!canDrag) return;
+                            event.stopPropagation();
+                            const item = { key: choice.key, sectionKey: section.key };
+                            dragRef.current = item;
+                            suppressSelectKeyRef.current = choice.key;
+                            setDrag(item);
+                            setDropTarget(null);
+                            if (event.dataTransfer) {
+                              event.dataTransfer.effectAllowed = "move";
+                              event.dataTransfer.setData("text/plain", choice.key);
+                            }
+                          }}
+                          onDragOver={(event) => {
+                            const active = dragRef.current;
+                            if (
+                              !canDrag ||
+                              !active ||
+                              active.sectionKey !== section.key ||
+                              active.key === choice.key
+                            ) {
+                              return;
+                            }
+                            event.preventDefault();
+                            event.stopPropagation();
+                            if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+                            const box = event.currentTarget.getBoundingClientRect();
+                            const edge: ModelDropEdge =
+                              event.clientY > box.top + box.height / 2 ? "after" : "before";
+                            if (
+                              dropTarget?.key !== choice.key ||
+                              dropTarget.sectionKey !== section.key ||
+                              dropTarget.edge !== edge
+                            ) {
+                              setDropTarget({ key: choice.key, sectionKey: section.key, edge });
+                            }
+                          }}
+                          onDragLeave={(event) => {
+                            if (
+                              dropTarget?.key === choice.key &&
+                              dropTarget.sectionKey === section.key &&
+                              !event.currentTarget.contains(event.relatedTarget as Node | null)
+                            ) {
+                              setDropTarget(null);
+                            }
+                          }}
+                          onDrop={(event) => {
+                            const active = dragRef.current;
+                            if (
+                              !canDrag ||
+                              !active ||
+                              active.sectionKey !== section.key ||
+                              active.key === choice.key
+                            ) {
+                              return;
+                            }
+                            event.preventDefault();
+                            event.stopPropagation();
+                            const box = event.currentTarget.getBoundingClientRect();
+                            const edge: ModelDropEdge =
+                              dropTarget?.key === choice.key &&
+                              dropTarget.sectionKey === section.key &&
+                              event.clientY === 0
+                                ? dropTarget.edge
+                                : event.clientY > box.top + box.height / 2
+                                  ? "after"
+                                  : "before";
+                            commitReorder(section.data, active.key, choice.key, edge);
+                            clearDrag();
+                          }}
+                          onDragEnd={() => {
+                            clearDrag();
+                          }}
+                          onSelect={() => {
+                            if (dragRef.current) return;
+                            if (suppressSelectKeyRef.current === choice.key) {
+                              suppressSelectKeyRef.current = null;
+                              return;
+                            }
+                            onChange(choice.key);
+                            if (!staysOpen?.(choice.key)) openChange(false);
+                          }}
+                        >
+                          {canDrag ? (
+                            <GripVerticalIcon
+                              aria-hidden="true"
+                              className="size-3.5 shrink-0 cursor-grab text-muted-foreground/40 transition-opacity group-hover/command-item:text-muted-foreground group-data-selected/command-item:text-muted-foreground active:cursor-grabbing"
+                            />
+                          ) : null}
+                          <span className="min-w-0 flex-1 wrap-anywhere">
+                            {choice.title ?? choice.label}
+                          </span>
+                          {choice.images === false ? (
+                            <span className="shrink-0 text-muted-foreground">
+                              <TextOnlyMark />
+                            </span>
+                          ) : null}
+                        </CommandItem>
+                      );
+                    })}
+                    {section.collapsed ? (
+                      <CommandItem
+                        value={`more:${section.key}`}
+                        className="text-muted-foreground"
+                        onSelect={() => setExpanded(new Set(expanded).add(section.key))}
+                      >
+                        {t`Show more`}
+                      </CommandItem>
+                    ) : null}
+                  </CommandGroup>
+                );
+              })}
               {visibleConnectProviders.length && onConnectProvider ? (
                 <CommandGroup>
                   {visibleConnectProviders.map((item) => {
@@ -298,6 +478,18 @@ export function ChatModelPicker({
                 </CommandGroup>
               ) : null}
             </CommandList>
+            {hasCustomOrder ? (
+              <div className="flex shrink-0 items-center justify-end border-t border-border px-2 py-1">
+                <button
+                  type="button"
+                  onClick={() => modelOrderPreference.set([])}
+                  className="flex items-center gap-1.5 rounded-sm px-2 py-1 text-body-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <RotateCcwIcon className="size-3 shrink-0" aria-hidden="true" />
+                  <Trans>Reset order</Trans>
+                </button>
+              </div>
+            ) : null}
           </Command>
           {sidePanel ? (
             <div className="shrink-0 border-t border-border sm:w-52 sm:border-s sm:border-t-0">
