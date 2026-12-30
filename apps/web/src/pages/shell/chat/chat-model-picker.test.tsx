@@ -262,7 +262,7 @@ describe("ChatModelPicker", () => {
 
     const resetButton = () =>
       [...document.querySelectorAll("button")].find(
-        (button) => button.textContent?.trim() === "Reset order",
+        (button) => button.textContent?.trim() === "Reset to defaults",
       );
 
     const mockRect = (el: HTMLElement) =>

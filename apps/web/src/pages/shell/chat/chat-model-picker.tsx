@@ -486,7 +486,7 @@ export function ChatModelPicker({
                   className="flex items-center gap-1.5 rounded-sm px-2 py-1 text-body-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <RotateCcwIcon className="size-3 shrink-0" aria-hidden="true" />
-                  <Trans>Reset order</Trans>
+                  <Trans>Reset to defaults</Trans>
                 </button>
               </div>
             ) : null}
