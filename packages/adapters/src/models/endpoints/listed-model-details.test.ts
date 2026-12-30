@@ -56,6 +56,7 @@ describe("listedModelDetails", () => {
       listedModelDetails({
         model_name: "M4-qwen4-35b-a3b-heretic-v3-gsq-rco-q2-k-xl",
         model_info: {
+          display_name: "Qwen4-M4-Q2-Uncensored",
           max_input_tokens: 65_536,
           max_output_tokens: 16_384,
           max_tokens: 65_536,
@@ -64,11 +65,56 @@ describe("listedModelDetails", () => {
         },
       }),
     ).toEqual({
+      displayName: "Qwen4-M4-Q2-Uncensored",
       contextWindow: 65_536,
       maxTokens: 16_384,
       images: true,
       reasoning: true,
     });
+  });
+
+  it("uses display_name precedence [model.display_name, model_info.display_name, model.name] and ignores null/invalid values", () => {
+    expect(
+      listedModelDetails({
+        display_name: "Top Level Label",
+        name: "Fallback Name",
+        model_info: { display_name: "Model Info Label" },
+      }),
+    ).toEqual({ displayName: "Top Level Label" });
+    expect(
+      listedModelDetails({
+        name: "Fallback Name",
+        model_info: { display_name: "  dsFlash-Direct  " },
+      }),
+    ).toEqual({ displayName: "dsFlash-Direct" });
+    expect(
+      listedModelDetails({
+        name: "Fallback Name",
+        model_info: { display_name: null },
+      }),
+    ).toEqual({ displayName: "Fallback Name" });
+    expect(
+      listedModelDetails({
+        name: "Fallback Name",
+        model_info: { display_name: "   " },
+      }),
+    ).toEqual({ displayName: "Fallback Name" });
+    expect(
+      listedModelDetails({
+        model_info: { display_name: 123, max_output_tokens: 1000 },
+      }),
+    ).toEqual({ maxTokens: 1000 });
+    expect(
+      listedModelDetails({
+        name: "Fallback Name",
+        model_info: { display_name: "Bad\u202eLabel" },
+      }),
+    ).toEqual({ displayName: "Fallback Name" });
+    expect(
+      listedModelDetails({
+        model_info: { display_name: "x".repeat(300), max_output_tokens: 1000 },
+      }),
+    ).toEqual({ maxTokens: 1000 });
   });
 
   it("ignores null LiteLLM model_info fields and drops equal input/output limits", () => {

@@ -89,7 +89,7 @@ export function listedModelDetails(
   if (!modelOutputLeavesInputRoom(details.maxTokens, details.contextWindow))
     details.maxTokens = undefined;
   const parsed = ModelSettingsSchema.safeParse(details);
-  const displayName = [model.display_name, model.name]
+  const displayName = [model.display_name, info?.display_name, model.name]
     .map((value) => modelName.safeParse(value).data)
     .find((name) => name && !containsSecret?.(name));
   return listedDetails({
