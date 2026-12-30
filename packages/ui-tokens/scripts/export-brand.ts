@@ -15,8 +15,17 @@ async function roundedCorners(input: Buffer) {
     .png()
     .toBuffer();
 }
-const square = await sharp(source).resize(1024, 1024).png().toBuffer();
+const square = await sharp(source)
+  .resize(1024, 1024, { kernel: sharp.kernel.lanczos3 })
+  .png()
+  .toBuffer();
 const rounded = await roundedCorners(square);
+const crispSquare = await sharp(source)
+  .resize(1024, 1024, { kernel: sharp.kernel.lanczos3 })
+  .sharpen({ sigma: 0.65, m1: 0.5, m2: 1.5 })
+  .png()
+  .toBuffer();
+const crispRounded = await roundedCorners(crispSquare);
 
 // Keep the Icon Composer source PNG in sync with the primary hyrax artwork.
 await writeFile(path("packages/ui-tokens/assets/Rakazo.icon/Assets/hyrax.png"), square);
@@ -89,12 +98,15 @@ await png(square, "apps/desktop/assets/icon.png", 1024);
 await writeFile(path("apps/desktop/assets/icon-macos.png"), macDock);
 await ico(rounded, "apps/desktop/assets/icon.ico", [16, 32, 48, 64, 128, 256]);
 
-// Centered rounded hyrax mark on a transparent 1024px splash canvas.
-await sharp(rounded)
-  .resize(620, 620)
+// Centered rounded hyrax mark on a transparent 1024px splash canvas (Android 12+ safe area).
+await sharp(crispRounded)
+  .resize(620, 620, { kernel: sharp.kernel.lanczos3 })
   .extend({ top: 202, bottom: 202, left: 202, right: 202, background: "transparent" })
   .png()
   .toFile(path("apps/mobile/assets/splash-icon.png"));
+
+// Full-bleed rounded hyrax mark for iOS splash so expo-splash-screen imageWidth equals visible width.
+await writeFile(path("apps/mobile/assets/splash-icon-ios.png"), crispRounded);
 
 // Android monochrome / notification silhouette: rounded rock-hyrax head with ears,
 // transparent eyes, and transparent nose cutout for themed launchers.
