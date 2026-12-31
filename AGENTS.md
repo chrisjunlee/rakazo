@@ -51,7 +51,7 @@ Rules a check cannot hold. `pnpm checks`, `pnpm lint`, typecheck and the PR meta
 A verified fix ships in this order; the local install never waits on CI.
 
 1. Commit locally (run the checks above first).
-2. Build and deploy to the local OrbStack stack (`~/srv/rakazo`) immediately: `bash ~/projects/openbot/ops/deploy-local.sh` — it builds `infra/compose/Dockerfile` from the commit with `GIT_SHA=<commit>`, tags `sha-<commit>`, backs up + updates `~/srv/rakazo/.env`, runs `docker compose up -d --wait --pull never --no-build`, then verifies `/internal/health` `revision` and the newest migration. No GHCR pull, no CI wait; minutes, not hours — a step silent for ~10 minutes means stop and diagnose.
+2. Build and deploy to the local OrbStack stack (`~/srv/rakazo`) immediately: `bash ~/projects/rockhyraxo-config/ops/deploy-local.sh` — it builds `infra/compose/Dockerfile` from the commit with `GIT_SHA=<commit>`, tags `sha-<commit>`, backs up + updates `~/srv/rakazo/.env`, runs `docker compose up -d --wait --pull never --no-build`, then verifies `/internal/health` `revision` and the newest migration. No GHCR pull, no CI wait; minutes, not hours — a step silent for ~10 minutes means stop and diagnose.
 3. Only then push to `origin/main` and monitor `ci` + `publish-server-image` to green in the background under the 5-minute watchdog; fix failures and re-push.
 4. Close the bead with receipts (commit SHA, local health revision, CI run IDs) — never leave a claimed bead `in_progress`.
 
