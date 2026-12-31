@@ -1,12 +1,23 @@
+import {
+  BOT_MAX_PARALLEL_SUBAGENTS_MAX,
+  BOT_MAX_PARALLEL_SUBAGENTS_MIN,
+  DEFAULT_MAX_PARALLEL_SUBAGENTS,
+} from "@rakazo/contracts";
 import { clipToolResultText } from "../pi-runtime-limits.js";
 
-const DEFAULT_MAX_PARALLEL_SUBAGENTS = 8;
-
 /**
- * How many helpers one bot may have working at once: `RAKAZO_MAX_PARALLEL_SUBAGENTS` when it is a
- * positive integer, else 8.
+ * How many helpers one bot may have working at once: the bot's override when it is a positive
+ * integer (clamped to `1..BOT_MAX_PARALLEL_SUBAGENTS_MAX`), else `RAKAZO_MAX_PARALLEL_SUBAGENTS`
+ * when it is a positive integer, else 8.
  */
-export function maxParallelSubagents(): number {
+export function maxParallelSubagents(botOverride?: number | null): number {
+  if (
+    typeof botOverride === "number" &&
+    Number.isSafeInteger(botOverride) &&
+    botOverride >= BOT_MAX_PARALLEL_SUBAGENTS_MIN
+  ) {
+    return Math.min(botOverride, BOT_MAX_PARALLEL_SUBAGENTS_MAX);
+  }
   const raw = Number(process.env.RAKAZO_MAX_PARALLEL_SUBAGENTS?.trim());
   return Number.isSafeInteger(raw) && raw >= 1 ? raw : DEFAULT_MAX_PARALLEL_SUBAGENTS;
 }

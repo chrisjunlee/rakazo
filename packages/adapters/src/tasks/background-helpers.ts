@@ -429,7 +429,8 @@ export async function startBackgroundHelper(
           status: { in: [...QUEUE_HOLDING_RUN_STATUSES] },
         },
       });
-      if (running >= maxParallelSubagents()) return { status: "full" as const };
+      if (running >= maxParallelSubagents(bot.maxParallelSubagents))
+        return { status: "full" as const };
       // Re-verify the depth-2 cap under the lock so a concurrent/forged chain can never hit depth 3.
       if (run.trigger === BACKGROUND_HELPER_TRIGGER) {
         const currentParent = await tx.run.findUnique({
@@ -611,7 +612,7 @@ export async function startBackgroundHelper(
   }
   if (committed.status === "full") {
     return {
-      error: backgroundHelperLimitNote(maxParallelSubagents()),
+      error: backgroundHelperLimitNote(maxParallelSubagents(bot.maxParallelSubagents)),
     };
   }
   if (committed.status === "context_too_small") {

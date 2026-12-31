@@ -467,7 +467,13 @@ it("stages large steering image uploads without marking them unavailable", async
     [],
     imageContext,
     [],
-    { hasImages: false, computerAvailable: true, maxInlineImages: 5, canDelegate: true },
+    {
+      hasImages: false,
+      computerAvailable: true,
+      maxInlineImages: 5,
+      canDelegate: true,
+      maxParallelSubagents: 3,
+    },
   );
 
   expect(get).not.toHaveBeenCalled();
@@ -475,5 +481,6 @@ it("stages large steering image uploads without marking them unavailable", async
   expect(claimed[0]?.images).toBeUndefined();
   expect(claimed[0]?.text).toContain("7 images from this turn were staged");
   expect(claimed[0]?.text).toContain("batches of 1–5 images per subagent");
+  expect(claimed[0]?.text).toContain("keep at most 3 subagents running at once");
   expect(claimed[0]?.text).not.toContain("could not be loaded");
 });

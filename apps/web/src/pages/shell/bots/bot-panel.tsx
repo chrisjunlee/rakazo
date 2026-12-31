@@ -1,13 +1,15 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   Bot,
-  BotAvatarSet,
   ComputerStatus,
-  ConversationMode,
-  ReplyMode,
   ThinkingLevel,
 } from "@rakazo/contracts";
-import { BOT_NAME_MAX_LENGTH, isBuiltinToolName, resolveBotAvatarSet } from "@rakazo/contracts";
+import {
+  BOT_NAME_MAX_LENGTH,
+  DEFAULT_MAX_PARALLEL_SUBAGENTS,
+  isBuiltinToolName,
+  resolveBotAvatarSet,
+} from "@rakazo/contracts";
 import { botModelKey, botModelState, composerDraftKey } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import {
@@ -60,6 +62,7 @@ import {
   ComputerHostHeader,
   ConversationModeRow,
   DescriptionGroup,
+  MaxParallelSubagentsRow,
   ModelRow,
   PanelSection,
   SettingsCard,
@@ -181,6 +184,16 @@ export function BotSettings({
     () => setBrowserProfileMode(bot.browserProfileMode ?? "shared"),
     [bot.browserProfileMode],
   );
+  const [maxParallelSubagentsInput, setMaxParallelSubagentsInput] = useState(
+    bot.maxParallelSubagents != null ? String(bot.maxParallelSubagents) : "",
+  );
+  useEffect(
+    () =>
+      setMaxParallelSubagentsInput(
+        bot.maxParallelSubagents != null ? String(bot.maxParallelSubagents) : "",
+      ),
+    [bot.maxParallelSubagents],
+  );
   const [conversationMode, setConversationMode] = useState(bot.conversationMode);
   useEffect(() => setConversationMode(bot.conversationMode), [bot.conversationMode]);
   // A setting this panel no longer offers still shows while the bot has it changed from the
@@ -248,19 +261,7 @@ export function BotSettings({
   const saveQueueRef = useRef(Promise.resolve());
   const executeSaveRef = useRef<
     (
-      patchOverrides?: {
-        name?: string;
-        description?: string;
-        color?: string;
-        avatarSet?: BotAvatarSet;
-        notifyOnFinish?: boolean;
-        fleetManagement?: boolean;
-        crossSpaceCommunication?: boolean;
-        dailyCheckIns?: boolean;
-        replyMode?: ReplyMode;
-        disabledBuiltinTools?: string[];
-        baseDisabledBuiltinTools?: string[];
-      },
+      patchOverrides?: BotSettingsSavePatch & { baseDisabledBuiltinTools?: string[] },
       revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
     ) => Promise<void>
   >(async () => undefined);
@@ -324,21 +325,7 @@ export function BotSettings({
   const currentModelLabel = lockedModelLabel ?? selectedName;
 
   async function executeSave(
-    patchOverrides?: {
-      name?: string;
-      description?: string;
-      color?: string;
-      avatarSet?: BotAvatarSet;
-      notifyOnFinish?: boolean;
-      fleetManagement?: boolean;
-      crossSpaceCommunication?: boolean;
-      dailyCheckIns?: boolean;
-      replyMode?: ReplyMode;
-      conversationMode?: ConversationMode;
-      browserProfileMode?: "shared" | "isolated";
-      disabledBuiltinTools?: string[];
-      baseDisabledBuiltinTools?: string[];
-    },
+    patchOverrides?: BotSettingsSavePatch & { baseDisabledBuiltinTools?: string[] },
     revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
   ) {
     try {
@@ -466,6 +453,10 @@ export function BotSettings({
         setBrowserProfileMode(
           patchOverrides.browserProfileMode === "isolated" ? "shared" : "isolated",
         );
+      if (patchOverrides?.maxParallelSubagents !== undefined)
+        setMaxParallelSubagentsInput(
+          bot.maxParallelSubagents != null ? String(bot.maxParallelSubagents) : "",
+        );
       // A refused model, computer or voice change goes back to what the server still holds.
       if (!patchOverrides) {
         const saved = JSON.parse(savedAdvanced) as ReturnType<typeof advancedValues>;
@@ -497,20 +488,7 @@ export function BotSettings({
     void enqueueSave({ disabledBuiltinTools: next });
   }
 
-  function enqueueSave(patchOverrides?: {
-    name?: string;
-    description?: string;
-    color?: string;
-    avatarSet?: BotAvatarSet;
-    notifyOnFinish?: boolean;
-    fleetManagement?: boolean;
-    crossSpaceCommunication?: boolean;
-    dailyCheckIns?: boolean;
-    replyMode?: ReplyMode;
-    conversationMode?: ConversationMode;
-    browserProfileMode?: "shared" | "isolated";
-    disabledBuiltinTools?: string[];
-  }) {
+  function enqueueSave(patchOverrides?: BotSettingsSavePatch) {
     // Serialize auto-saves so an older in-flight request cannot
     // finish after a newer one and clobber fields. Always call through a ref so
     // queued work reads the latest field values, not a stale render closure.
@@ -910,6 +888,18 @@ export function BotSettings({
                 onChange={(checked) => {
                   setFleetManagement(checked);
                   void enqueueSave({ fleetManagement: checked });
+                }}
+              />
+              <MaxParallelSubagentsRow
+                ids={ids}
+                value={maxParallelSubagentsInput}
+                defaultLimit={me?.defaultMaxParallelSubagents ?? DEFAULT_MAX_PARALLEL_SUBAGENTS}
+                disabled={saving || !canEdit}
+                onValueChange={setMaxParallelSubagentsInput}
+                onCommit={(next) => {
+                  const current = bot.maxParallelSubagents ?? null;
+                  if (next === current) return;
+                  void enqueueSave({ maxParallelSubagents: next });
                 }}
               />
               {changed.replyMode || briefUpdatesLab ? (

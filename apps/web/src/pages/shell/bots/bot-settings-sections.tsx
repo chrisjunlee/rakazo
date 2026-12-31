@@ -9,6 +9,8 @@ import type {
 import {
   BOT_COMPUTER_MODES,
   BOT_DESCRIPTION_MAX_LENGTH,
+  BOT_MAX_PARALLEL_SUBAGENTS_MAX,
+  BOT_MAX_PARALLEL_SUBAGENTS_MIN,
   BUILTIN_TOOL_NAMES,
 } from "@rakazo/contracts";
 import type { ChatModelChoice, ConnectableCliProvider } from "@rakazo/core";
@@ -16,7 +18,9 @@ import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import {
   Button,
   Field,
+  FieldError,
   FieldLabel,
+  Input,
   OptionSelect,
   Popover,
   PopoverContent,
@@ -326,6 +330,97 @@ export function VoiceRow({
         ]}
       />
     </Field>
+  );
+}
+
+/** Optional per-bot cap on concurrent background helpers; blank inherits the global default. */
+export function MaxParallelSubagentsRow({
+  ids,
+  value,
+  defaultLimit,
+  disabled,
+  onValueChange,
+  onCommit,
+}: {
+  ids: string;
+  value: string;
+  defaultLimit: number;
+  disabled?: boolean;
+  onValueChange: (value: string) => void;
+  onCommit: (next: number | null) => void;
+}) {
+  const { t } = useLingui();
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const inputId = `${ids}-max-parallel-subagents`;
+  const hintId = `${ids}-max-parallel-subagents-hint`;
+
+  function commit() {
+    const trimmed = value.trim();
+    if (!trimmed) {
+      setValidationError(null);
+      onCommit(null);
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (
+      !/^\d+$/.test(trimmed) ||
+      !Number.isSafeInteger(parsed) ||
+      parsed < BOT_MAX_PARALLEL_SUBAGENTS_MIN ||
+      parsed > BOT_MAX_PARALLEL_SUBAGENTS_MAX
+    ) {
+      setValidationError(
+        t`Enter a whole number from ${BOT_MAX_PARALLEL_SUBAGENTS_MIN} to ${BOT_MAX_PARALLEL_SUBAGENTS_MAX}, or leave blank to use the default (${defaultLimit}).`,
+      );
+      return;
+    }
+    setValidationError(null);
+    onCommit(parsed);
+  }
+
+  return (
+    <div className="py-1">
+      <Field orientation="horizontal" className="min-h-12 justify-between gap-3">
+        <FieldLabel htmlFor={inputId} className="font-normal text-foreground">
+          <Trans>Max parallel subagents</Trans>
+        </FieldLabel>
+        <Input
+          id={inputId}
+          type="number"
+          inputMode="numeric"
+          min={BOT_MAX_PARALLEL_SUBAGENTS_MIN}
+          max={BOT_MAX_PARALLEL_SUBAGENTS_MAX}
+          step={1}
+          value={value}
+          placeholder={t`Default (${defaultLimit})`}
+          aria-describedby={hintId}
+          aria-invalid={validationError ? true : undefined}
+          disabled={disabled}
+          className="w-28 text-right tabular-nums"
+          onChange={(e) => {
+            onValueChange(e.target.value);
+            if (validationError) setValidationError(null);
+          }}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.currentTarget.blur();
+            }
+          }}
+        />
+      </Field>
+      {validationError ? (
+        <FieldError id={hintId} className="pb-1">
+          {validationError}
+        </FieldError>
+      ) : (
+        <p id={hintId} className="pb-1 text-caption text-muted-foreground">
+          <Trans>
+            Blank inherits global default ({defaultLimit}). Allowed:{" "}
+            {BOT_MAX_PARALLEL_SUBAGENTS_MIN} to {BOT_MAX_PARALLEL_SUBAGENTS_MAX}.
+          </Trans>
+        </p>
+      )}
+    </div>
   );
 }
 

@@ -10,6 +10,15 @@ import { BrowserProfileModeSchema, MemoryScopeSchema } from "./bot-memory.js";
 /** The spawn key of the bot a new account starts with. */
 export const FIRST_BOT_SPAWN_KEY = "onboarding:first";
 
+export const DEFAULT_MAX_PARALLEL_SUBAGENTS = 8;
+export const BOT_MAX_PARALLEL_SUBAGENTS_MIN = 1;
+export const BOT_MAX_PARALLEL_SUBAGENTS_MAX = 32;
+export const MaxParallelSubagentsSchema = z
+  .number()
+  .int()
+  .min(BOT_MAX_PARALLEL_SUBAGENTS_MIN)
+  .max(BOT_MAX_PARALLEL_SUBAGENTS_MAX);
+
 export const AgentSecretSchema = z.object({
   id: Id,
   name: z.string().regex(AGENT_SECRET_NAME_PATTERN),
@@ -122,6 +131,7 @@ export const BotSchema = z.object({
   parentBotId: Id.nullable(),
   memoryScope: MemoryScopeSchema.nullable(),
   browserProfileMode: BrowserProfileModeSchema.nullable().optional(),
+  maxParallelSubagents: MaxParallelSubagentsSchema.nullable().optional(),
   threadId: Id,
   preview: z.string(),
   status: z.string(),

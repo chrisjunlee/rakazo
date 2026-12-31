@@ -88,6 +88,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
       <button type="button" {...props} />
     ),
     Input: (props: ComponentProps<"input">) => <input {...props} />,
+    FieldError: original.FieldError,
     Label: original.Label,
     Textarea: (props: ComponentProps<"textarea">) => <textarea {...props} />,
     toast: { success: vi.fn(), error: vi.fn() },
@@ -411,7 +412,73 @@ it("shows the profile with settings always expanded", async () => {
     "Own computer",
     "Separate browser profile",
     "Manage other bots",
+    "Max parallel subagents",
   ]);
+});
+
+it("shows inherited global default and saves or clears maxParallelSubagents", async () => {
+  vi.mocked(rpc.me).mockResolvedValueOnce({ defaultMaxParallelSubagents: 6 } as never);
+  await render("Ops", { maxParallelSubagents: null });
+  await act(flush);
+  const input = container.querySelector<HTMLInputElement>('input[id$="-max-parallel-subagents"]')!;
+  expect(input).not.toBeNull();
+  expect(input.value).toBe("");
+  expect(input.placeholder).toBe("Default (6)");
+  expect(container.textContent).toContain("Blank inherits global default (6)");
+
+  const setInput = (next: string) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, next);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+
+  await act(async () => {
+    setInput("12");
+  });
+  await act(async () => {
+    input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  });
+  await act(flush);
+  expect(onSave).toHaveBeenCalledWith({ maxParallelSubagents: 12 });
+
+  onSave.mockClear();
+  await act(async () => {
+    setInput("33");
+  });
+  await act(async () => {
+    input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  });
+  await act(flush);
+  expect(onSave).not.toHaveBeenCalled();
+  expect(container.textContent).toContain("Enter a whole number from 1 to 32");
+
+  await act(async () => {
+    setInput("2.5");
+  });
+  await act(async () => {
+    input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  });
+  await act(flush);
+  expect(onSave).not.toHaveBeenCalled();
+
+  await render("Ops", { maxParallelSubagents: 12 });
+  await act(flush);
+  const populated = container.querySelector<HTMLInputElement>(
+    'input[id$="-max-parallel-subagents"]',
+  )!;
+  expect(populated.value).toBe("12");
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(populated, "");
+    populated.dispatchEvent(new Event("input", { bubbles: true }));
+    populated.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => {
+    populated.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  });
+  await act(flush);
+  expect(onSave).toHaveBeenCalledWith({ maxParallelSubagents: null });
 });
 
 it("saves the browser profile mode toggle on Team Computer", async () => {

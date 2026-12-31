@@ -143,6 +143,7 @@ function mapBot(
     parentBotId: string | null;
     memoryScope: string | null;
     browserProfileMode?: string | null;
+    maxParallelSubagents?: number | null;
     createdAt: Date;
     updatedAt: Date;
     thread: {
@@ -202,6 +203,7 @@ function mapBot(
     parentBotId: bot.parentBotId,
     memoryScope: bot.memoryScope as "isolated" | "shared" | null,
     browserProfileMode: (bot.browserProfileMode as "shared" | "isolated" | null) ?? null,
+    maxParallelSubagents: bot.maxParallelSubagents ?? null,
     threadId: bot.thread.id,
     preview,
     status,

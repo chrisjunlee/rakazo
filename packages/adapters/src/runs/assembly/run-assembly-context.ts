@@ -414,7 +414,7 @@ export async function buildTurnPrompt(
           1,
           Math.min(DEFAULT_INLINE_TURN_IMAGE_LIMIT, currentTurnImageInlineLimit),
         ),
-        maxParallelSubagents: maxParallelSubagents(),
+        maxParallelSubagents: maxParallelSubagents(parts.records.bot.maxParallelSubagents),
         computerAvailable: parts.computer.computerAvailable,
       })
     : undefined;

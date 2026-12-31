@@ -438,6 +438,7 @@ export async function claimRunSteering(
     computerAvailable?: boolean;
     maxInlineImages?: number;
     canDelegate?: boolean;
+    maxParallelSubagents?: number | null;
     resumeAnswerReplyContexts?: ReadonlyMap<string, string>;
   },
 ): Promise<AgentSteeringMessage[]> {
@@ -470,7 +471,7 @@ export async function claimRunSteering(
               1,
               Math.min(DEFAULT_INLINE_TURN_IMAGE_LIMIT, currentTurn.maxInlineImages!),
             ),
-            maxParallelSubagents: maxParallelSubagents(),
+            maxParallelSubagents: maxParallelSubagents(currentTurn.maxParallelSubagents),
             computerAvailable: currentTurn.computerAvailable !== false,
           })
         : "";

@@ -474,6 +474,7 @@ function modelTurnRequest(
           computerAvailable: turn.computer.computerAvailable,
           maxInlineImages: turn.turnContext.currentTurnImageInlineLimit,
           canDelegate: tools.some((tool) => tool.name === "run_subagent"),
+          maxParallelSubagents: bot.maxParallelSubagents,
           resumeAnswerReplyContexts,
         },
       );

@@ -1448,6 +1448,8 @@ model Bot {
   /// Browser profile mode on a Team Computer: "shared" (default when null) or "isolated".
   /// Private computers always use a dedicated profile regardless of this value.
   browserProfileMode String?
+  /// Optional per-bot cap on concurrent background helpers; null inherits RAKAZO_MAX_PARALLEL_SUBAGENTS (default 8).
+  maxParallelSubagents Int?
   parent            Bot?              @relation("BotChildren", fields: [parentBotId], references: [id], onDelete: SetNull)
   children          Bot[]             @relation("BotChildren")
   createdAt         DateTime          @default(now())

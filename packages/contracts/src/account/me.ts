@@ -18,6 +18,8 @@ export const MeSchema = z.object({
   inboundOrigin: z.string().optional(),
   maxUploadSizeBytes: z.number().int().positive().optional(),
   maxAttachmentsPerMessage: z.number().int().positive().optional(),
+  /** Deployment default for max parallel subagents per bot (`RAKAZO_MAX_PARALLEL_SUBAGENTS`, else 8). */
+  defaultMaxParallelSubagents: z.number().int().positive().optional(),
   /** Labs features this account turned on. Absent from servers that predate Labs. */
   labs: z.array(LabFeatureSchema).default([]),
   /** Labs features this account can switch; the deployment turns the rest on for everyone. */

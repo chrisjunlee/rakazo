@@ -6,6 +6,7 @@ import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
+  MaxParallelSubagentsSchema,
 } from "./bot.js";
 import {
   BOT_AVATAR_VALUE_MAX_LENGTH,
@@ -34,6 +35,7 @@ export const UpdateBotInput = z
     pinned: z.boolean().optional(),
     memoryScope: MemoryScopeSchema.nullable().optional(),
     browserProfileMode: BrowserProfileModeSchema.nullable().optional(),
+    maxParallelSubagents: MaxParallelSubagentsSchema.nullable().optional(),
     sectionId: Id.nullable().optional(),
     voiceId: z.string().max(120).nullable().optional(),
     autoSpeak: z.boolean().optional(),

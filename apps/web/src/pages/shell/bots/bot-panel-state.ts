@@ -17,6 +17,7 @@ export type BotSettingsSavePatch = {
   notifyOnFinish?: boolean;
   computerMode?: ComputerMode;
   browserProfileMode?: "shared" | "isolated";
+  maxParallelSubagents?: number | null;
   autoSpeak?: boolean;
   fleetManagement?: boolean;
   crossSpaceCommunication?: boolean;
@@ -63,6 +64,7 @@ export const DIRECT_SAVE_KEYS = [
   "replyMode",
   "conversationMode",
   "browserProfileMode",
+  "maxParallelSubagents",
 ] as const;
 
 export function changedBotSettings(bot: Bot) {

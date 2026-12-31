@@ -56,6 +56,7 @@ function harness(
     threadBotId?: string | null;
     providers?: string[];
     helperStatuses?: string[];
+    maxParallelSubagents?: number | null;
     secretPlaintext?: string;
   } = {},
 ) {
@@ -135,7 +136,7 @@ function harness(
     },
     run: { id: "run-1", spaceId: "space", userId: "user", trigger: overrides.trigger ?? "user" },
     runId: "run-1",
-    bot: { id: "bot" },
+    bot: { id: "bot", maxParallelSubagents: overrides.maxParallelSubagents },
     secrets: [],
     thread: {
       id: "chat",
@@ -203,6 +204,27 @@ describe("starting a background helper", () => {
       error: expect.stringContaining(`${limit} subagents are already working`),
     });
     const free = harness({ helperStatuses: Array(limit - 1).fill("running") });
+    await expect(startBackgroundHelper(free.ctx, START)).resolves.toMatchObject({ ok: true });
+  });
+
+  it.each([
+    { label: "null inherits global", env: "5", botOverride: null, limit: 5 },
+    { label: "lower than global override", env: "8", botOverride: 2, limit: 2 },
+    { label: "higher than global override", env: "3", botOverride: 10, limit: 10 },
+    { label: "clamps oversized override to safe ceiling", env: "4", botOverride: 999, limit: 32 },
+  ])("enforces per-bot maxParallelSubagents: $label", async ({ env, botOverride, limit }) => {
+    vi.stubEnv("RAKAZO_MAX_PARALLEL_SUBAGENTS", env);
+    const full = harness({
+      helperStatuses: Array(limit).fill("running"),
+      maxParallelSubagents: botOverride,
+    });
+    await expect(startBackgroundHelper(full.ctx, START)).resolves.toEqual({
+      error: expect.stringContaining(`${limit} subagents are already working`),
+    });
+    const free = harness({
+      helperStatuses: Array(limit - 1).fill("running"),
+      maxParallelSubagents: botOverride,
+    });
     await expect(startBackgroundHelper(free.ctx, START)).resolves.toMatchObject({ ok: true });
   });
 

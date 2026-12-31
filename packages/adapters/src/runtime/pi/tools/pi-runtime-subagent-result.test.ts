@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { helperResultText } from "./pi-runtime-subagent.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { helperResultText, maxParallelSubagents } from "./pi-runtime-subagent.js";
 
 const limit = 100;
 
@@ -30,5 +30,38 @@ describe("helper result text", () => {
 
   it("returns the stop text alone when it leaves no room for narration", () => {
     expect(helperResultText("x".repeat(50), "y".repeat(99), limit)).toBe("y".repeat(99));
+  });
+});
+
+describe("maxParallelSubagents", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("inherits RAKAZO_MAX_PARALLEL_SUBAGENTS or default 8 when override is null or undefined", () => {
+    vi.stubEnv("RAKAZO_MAX_PARALLEL_SUBAGENTS", "");
+    expect(maxParallelSubagents()).toBe(8);
+    expect(maxParallelSubagents(null)).toBe(8);
+    expect(maxParallelSubagents(undefined)).toBe(8);
+
+    vi.stubEnv("RAKAZO_MAX_PARALLEL_SUBAGENTS", "6");
+    expect(maxParallelSubagents(null)).toBe(6);
+    expect(maxParallelSubagents(undefined)).toBe(6);
+  });
+
+  it("applies lower-than-global and higher-than-global per-bot overrides", () => {
+    vi.stubEnv("RAKAZO_MAX_PARALLEL_SUBAGENTS", "6");
+    expect(maxParallelSubagents(2)).toBe(2);
+    expect(maxParallelSubagents(12)).toBe(12);
+    expect(maxParallelSubagents(32)).toBe(32);
+  });
+
+  it("clamps oversized overrides and ignores invalid non-positive or fractional overrides", () => {
+    vi.stubEnv("RAKAZO_MAX_PARALLEL_SUBAGENTS", "5");
+    expect(maxParallelSubagents(999)).toBe(32);
+    expect(maxParallelSubagents(0)).toBe(5);
+    expect(maxParallelSubagents(-3)).toBe(5);
+    expect(maxParallelSubagents(2.5)).toBe(5);
+    expect(maxParallelSubagents(Number.NaN)).toBe(5);
   });
 });
