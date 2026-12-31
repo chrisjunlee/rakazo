@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 
+import type { ModelCredential } from "@rakazo/contracts";
+import { connectedModelChoices } from "@rakazo/core";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   applyModelOrder,
+  connectionModelKeyResolver,
   MODEL_ORDER_STORAGE_KEY,
   modelOrderPreference,
   parseModelOrder,
@@ -117,6 +120,127 @@ describe("model-order-preference", () => {
         "b1",
         "b2",
       ]);
+    });
+  });
+
+  describe("connectionModelKeyResolver", () => {
+    const compat = (
+      id: string,
+      label: string,
+      enabledModelIds: string[],
+      extra?: Partial<ModelCredential>,
+    ): ModelCredential => ({
+      id,
+      provider: "openai-compatible",
+      label,
+      hasKey: true,
+      isDefault: false,
+      enabledModelIds,
+      ...extra,
+    });
+
+    it("omits @credentialId for single-connection models and matches connectedModelChoices", () => {
+      const litellm = compat("cred-1", "LiteLLM", ["alpha", "beta"]);
+      const resolve = connectionModelKeyResolver({
+        provider: "openai-compatible",
+        credential: litellm,
+        credentials: [litellm],
+        catalog: [],
+      });
+      const pickerKeys = connectedModelChoices([litellm], [], { byConnection: true }).map(
+        (c) => c.key,
+      );
+      expect(["alpha", "beta"].map(resolve)).toEqual(pickerKeys);
+      expect(resolve("alpha")).toBe("openai-compatible::alpha");
+    });
+
+    it("matches ChatModelPicker disambiguation across multiple OpenAI-compatible servers", () => {
+      const litellm = compat("cred-a", "LiteLLM", ["shared", "only-a"], {
+        isDefault: true,
+        preferenceRank: 0,
+      });
+      const ollama = compat("cred-b", "Ollama", ["shared", "only-b"], {
+        preferenceRank: 1,
+      });
+      const creds = [litellm, ollama];
+      const choices = connectedModelChoices(creds, [], { byConnection: true });
+      const keyFor = (cred: ModelCredential, modelId: string) =>
+        connectionModelKeyResolver({
+          provider: cred.provider,
+          credential: cred,
+          credentials: creds,
+          catalog: [],
+        })(modelId);
+
+      expect(keyFor(litellm, "shared")).toBe(
+        choices.find((c) => c.credentialId === "cred-a" && c.modelId === "shared")?.key,
+      );
+      expect(keyFor(ollama, "shared")).toBe(
+        choices.find((c) => c.credentialId === "cred-b" && c.modelId === "shared")?.key,
+      );
+      expect(keyFor(litellm, "only-a")).toBe("openai-compatible::only-a");
+      expect(keyFor(ollama, "only-b")).toBe("openai-compatible::only-b");
+      // Probed/unsaved models on ollama: shared with litellm pins @cred-b; unique omits it.
+      expect(keyFor(ollama, "only-a")).toBe("openai-compatible@cred-b::only-a");
+      expect(keyFor(ollama, "brand-new")).toBe("openai-compatible::brand-new");
+    });
+
+    it("pins @credentialId for multiple connections of a catalog provider", () => {
+      const first: ModelCredential = {
+        id: "cred-1",
+        provider: "anthropic",
+        label: "Work",
+        hasKey: true,
+        isDefault: true,
+      };
+      const second: ModelCredential = {
+        id: "cred-2",
+        provider: "anthropic",
+        label: "Personal",
+        hasKey: true,
+        isDefault: false,
+      };
+      const catalog = [
+        {
+          provider: "anthropic",
+          providerName: "Anthropic",
+          id: "claude-sonnet-4",
+          label: "Claude Sonnet 4",
+          billing: "API key",
+          auth: "api-key" as const,
+          authHint: "API key",
+        },
+      ];
+      const creds = [first, second];
+      const choices = connectedModelChoices(creds, catalog, { byConnection: true });
+      const resolveFirst = connectionModelKeyResolver({
+        provider: "anthropic",
+        credential: first,
+        credentials: creds,
+        catalog,
+      });
+      const resolveSecond = connectionModelKeyResolver({
+        provider: "anthropic",
+        credential: second,
+        credentials: creds,
+        catalog,
+      });
+      expect(resolveFirst("claude-sonnet-4")).toBe(
+        choices.find((c) => c.credentialId === "cred-1")?.key,
+      );
+      expect(resolveSecond("claude-sonnet-4")).toBe(
+        choices.find((c) => c.credentialId === "cred-2")?.key,
+      );
+    });
+
+    it("omits @credentialId when credential is unsaved", () => {
+      const resolve = connectionModelKeyResolver({
+        provider: "openai-compatible",
+        credential: undefined,
+        credentials: [],
+        catalog: [],
+      });
+      expect(resolve("qwen-apex")).toBe("openai-compatible::qwen-apex");
     });
   });
 });

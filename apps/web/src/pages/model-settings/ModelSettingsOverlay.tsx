@@ -28,6 +28,7 @@ import { OverlayDialog } from "../../components/OverlayDialog";
 import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
 import { SettingsCard } from "../../components/settings/SettingsRows";
 import type { ModelCredential } from "../../lib/models/model-auth";
+import { connectionModelKeyResolver } from "../../lib/models/model-order-preference";
 import { useSpaceQueries } from "../../lib/query/query";
 import { CompatibleModelFields } from "./compatible-model-fields";
 import { CompatibleKeyInput, ConnectionControls } from "./connection-controls";
@@ -311,7 +312,16 @@ export function ModelSettingsOverlay({
   const connection = selected ? (
     isOpenAiCompatible ? (
       <>
-        <CompatibleModelFields {...model} keyField={<CompatibleKeyInput {...model} />} />
+        <CompatibleModelFields
+          {...model}
+          modelKey={connectionModelKeyResolver({
+            provider: provider || OPENAI_COMPATIBLE_PROVIDER_ID,
+            credential,
+            credentials,
+            catalog,
+          })}
+          keyField={<CompatibleKeyInput {...model} />}
+        />
         <FormActions className="mt-3">
           <Button
             type="button"
@@ -619,6 +629,12 @@ export function ModelSettingsOverlay({
             connection={connectionPanel}
             footer={connectionFooter}
             models={providerModels(pageCredential)}
+            modelKey={connectionModelKeyResolver({
+              provider: pageCredential.provider,
+              credential: pageCredential,
+              credentials,
+              catalog,
+            })}
             onBack={() => {
               model.leaveForm();
               setPage(null);

@@ -165,6 +165,7 @@ export function SettingsListRow({
   disabled,
   onClick,
   className,
+  "aria-keyshortcuts": ariaKeyShortcuts,
   children,
 }: {
   leading?: ReactNode;
@@ -173,12 +174,14 @@ export function SettingsListRow({
   disabled?: boolean;
   onClick: () => void;
   className?: string;
+  "aria-keyshortcuts"?: string;
   children?: ReactNode;
 }) {
   return (
     <button
       type="button"
       disabled={disabled}
+      aria-keyshortcuts={ariaKeyShortcuts}
       onClick={onClick}
       className={cn(
         "flex min-h-[52px] w-full items-center gap-2.5 py-2 ps-3 pe-3 text-start outline-none first:rounded-t-xl hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-ring/50",
