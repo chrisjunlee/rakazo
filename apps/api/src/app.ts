@@ -649,8 +649,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           syncBilling: (customerId) => billing.sync(customerId),
         }
       : undefined,
+    spaceDeletionDeps,
   );
-
   const stopOrganizationDeletions = startPeriodicSweep(
     finishStalledOrganizationDeletions({
       ...spaceDeletionDeps,

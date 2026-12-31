@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { access } from "node:fs/promises";
+import { access, readdir } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { ORPCError } from "@orpc/server";
@@ -18,7 +18,7 @@ import {
 import type { Actor, ConnectedAccountsOverview } from "@rakazo/contracts";
 import { BROWSER_STILL_RUNNING_EXIT, stopBrowserCommand } from "@rakazo/core/node/desktop-runtime";
 import { sharedTeamScreenId } from "@rakazo/core/node/shared-browser-profile";
-import { IsolationError } from "@rakazo/db";
+import { IsolationError, runAsSystem } from "@rakazo/db";
 import type { RouterContext } from "../routes/context.js";
 import { computerContext } from "../routes/shared.js";
 import {
@@ -371,4 +371,194 @@ export async function listSharedBrowserDomains(
     domains,
     canClear,
   };
+}
+
+const BOT_BROWSER_PROFILE_PATTERN = /^chromium-bot-[0-9a-f]{32}$/;
+
+function filterOrphanedBrowserProfiles(
+  entries: readonly string[],
+  keepProfiles: ReadonlySet<string>,
+): string[] {
+  const orphans = new Set<string>();
+  for (const entry of entries) {
+    const name = entry.startsWith(".browser-profiles/")
+      ? entry.slice(".browser-profiles/".length)
+      : entry;
+    if (!BOT_BROWSER_PROFILE_PATTERN.test(name)) continue;
+    if (keepProfiles.has(name)) continue;
+    orphans.add(name);
+  }
+  return [...orphans].sort();
+}
+
+async function listLocalBrowserProfiles(profilesDir: string): Promise<string[]> {
+  try {
+    return await readdir(profilesDir);
+  } catch {
+    return [];
+  }
+}
+
+async function listSandboxBrowserProfiles(
+  sandbox: SandboxProvider,
+  ref: ReturnType<typeof toComputerRef>,
+  context: AdapterContext,
+): Promise<string[]> {
+  if (sandbox.workspaceDirectories) {
+    return sandbox.workspaceDirectories(ref, { action: "list" }, context);
+  }
+  let stdout = "";
+  let exitCode: number | undefined;
+  for await (const event of sandbox.execute(
+    ref,
+    {
+      argv: [
+        "bash",
+        "-eu",
+        "-c",
+        'if [ -d .browser-profiles ] && [ ! -L .browser-profiles ]; then for e in .browser-profiles/*; do if [ -e "$e" ] || [ -L "$e" ]; then printf \'%s\\n\' "$e"; fi; done; fi',
+      ],
+      cwd: ".",
+    },
+    context,
+  )) {
+    if (event.type === "stdout") stdout += event.data;
+    if (event.type === "exit") exitCode = event.code;
+  }
+  if (exitCode !== undefined && exitCode !== 0) {
+    throw new Error("Could not list browser profiles");
+  }
+  return stdout.split("\n").filter(Boolean);
+}
+
+type SweepOrphanedBrowserProfilesDeps = {
+  ownsStoredTeamHome: typeof serverOwnsTeamHome;
+  teamBrowserProfileName: typeof teamBrowserProfileName;
+  toComputerRef: typeof toComputerRef;
+  resolveAgentHomePath: typeof resolveAgentHomePath;
+  removeComputerWorkspaceDirectories: typeof removeComputerWorkspaceDirectories;
+  removeAgentHomeFolders: typeof removeAgentHomeFolders;
+  listLocalBrowserProfiles: typeof listLocalBrowserProfiles;
+  listSandboxBrowserProfiles: typeof listSandboxBrowserProfiles;
+};
+
+const defaultSweepOps: SweepOrphanedBrowserProfilesDeps = {
+  ownsStoredTeamHome: serverOwnsTeamHome,
+  teamBrowserProfileName,
+  toComputerRef,
+  resolveAgentHomePath,
+  removeComputerWorkspaceDirectories,
+  removeAgentHomeFolders,
+  listLocalBrowserProfiles,
+  listSandboxBrowserProfiles,
+};
+
+/**
+ * Remove `.browser-profiles/chromium-bot-*` directories on a space's Team Computer
+ * that do not correspond to any existing bot in the space (including archived bots)
+ * or the space's shared team browser profile.
+ */
+export async function sweepOrphanedBrowserProfiles(
+  deps: Pick<RouterContext["deps"], "prisma" | "sandbox" | "home" | "dataDir">,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  overrides?: Partial<SweepOrphanedBrowserProfilesDeps>,
+): Promise<{ swept: number; removed: string[] }> {
+  const ops: SweepOrphanedBrowserProfilesDeps = overrides
+    ? { ...defaultSweepOps, ...overrides }
+    : defaultSweepOps;
+  const computer = await deps.prisma.computer.findFirst({
+    where: { spaceId: actor.spaceId, scope: "team" },
+    select: {
+      id: true,
+      kind: true,
+      state: true,
+      providerRef: true,
+      homeKey: true,
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  if (!computer) return { swept: 0, removed: [] };
+
+  const bots = await deps.prisma.bot.findMany({
+    where: { spaceId: actor.spaceId },
+    select: { id: true },
+  });
+  const keep = new Set<string>();
+  const sharedProfile = ops.teamBrowserProfileName(sharedTeamScreenId(actor.spaceId));
+  if (sharedProfile) keep.add(sharedProfile);
+  for (const bot of bots) {
+    const profile = ops.teamBrowserProfileName(bot.id);
+    if (profile) keep.add(profile);
+  }
+
+  const removed = new Set<string>();
+  const ownsStoredHome = ops.ownsStoredTeamHome(deps.sandbox, computer.kind);
+
+  if (computer.state === "running" && computer.providerRef) {
+    const ref = ops.toComputerRef(computer as Parameters<typeof toComputerRef>[0]);
+    const ctx = computerContext(actor, computer.id, "inspect");
+    const present = await ops.listSandboxBrowserProfiles(deps.sandbox, ref, ctx);
+    const orphans = filterOrphanedBrowserProfiles(present, keep);
+    if (orphans.length > 0) {
+      await ops.removeComputerWorkspaceDirectories(
+        deps.sandbox,
+        ref,
+        ".browser-profiles",
+        orphans,
+        ctx,
+      );
+      for (const name of orphans) removed.add(name);
+    }
+  }
+
+  if (ownsStoredHome) {
+    const homeDir = ops.resolveAgentHomePath(deps.home, computer.homeKey, deps.dataDir);
+    const present = await ops.listLocalBrowserProfiles(path.join(homeDir, ".browser-profiles"));
+    const orphans = filterOrphanedBrowserProfiles(present, keep);
+    if (orphans.length > 0) {
+      await ops.removeAgentHomeFolders(
+        deps.home,
+        computer.homeKey,
+        ".browser-profiles",
+        orphans,
+        deps.dataDir,
+      );
+      for (const name of orphans) removed.add(name);
+    }
+  }
+
+  const sortedRemoved = [...removed].sort();
+  return { swept: sortedRemoved.length, removed: sortedRemoved };
+}
+
+export const BROWSER_PROFILE_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+export function sweepAllOrphanedBrowserProfiles(
+  deps: Pick<RouterContext["deps"], "prisma" | "sandbox" | "home" | "dataDir">,
+  options?: {
+    overrides?: Partial<SweepOrphanedBrowserProfilesDeps>;
+    onError?: (error: unknown) => void;
+  },
+): (signal: AbortSignal) => Promise<void> {
+  return (signal) =>
+    runAsSystem("sweep orphaned browser profiles", async () => {
+      const computers = await deps.prisma.computer.findMany({
+        where: { scope: "team" },
+        select: { spaceId: true, userId: true },
+        distinct: ["spaceId"],
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      });
+      for (const computer of computers) {
+        if (signal.aborted) break;
+        try {
+          await sweepOrphanedBrowserProfiles(
+            deps,
+            { spaceId: computer.spaceId, userId: computer.userId },
+            options?.overrides,
+          );
+        } catch (error) {
+          options?.onError?.(error);
+        }
+      }
+    });
 }

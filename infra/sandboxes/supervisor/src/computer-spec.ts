@@ -783,6 +783,7 @@ export function containerCreateOptions(input: ComputerCreateInput) {
           }),
       PortBindings: ports.PortBindings,
       ShmSize: 256 * 1024 * 1024,
+      Tmpfs: { "/tmp": "rw,exec,nosuid,nodev,size=512m,mode=1777" },
       CapDrop: ["ALL"],
       SecurityOpt: ["no-new-privileges:true"],
       ...computerResourceLimits(),
@@ -886,8 +887,7 @@ export function resolveScreenPublishTarget(input: {
 }): { host: string; port: string } | undefined {
   if (input.screenNetwork === "internal" || input.screenNetwork === "isolated") {
     const address = input.networkMode ? input.networks?.[input.networkMode]?.IPAddress : undefined;
-    if (address) return { host: address, port: input.containerPort };
-    return undefined;
+    return address ? { host: address, port: input.containerPort } : undefined;
   }
   if (input.hostPort) return { host: input.screenHost ?? SCREEN_HOST, port: input.hostPort };
   return undefined;

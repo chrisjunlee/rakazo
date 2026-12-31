@@ -46,7 +46,14 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lo
 
 # Production peers pull in TypeScript 7. Keep its declarations, but leave the Go-based
 # compiler and its embedded standard library out of the runtime on both architectures.
-RUN find node_modules -path '*/@typescript/typescript-linux-*/lib/tsc' -type f -delete
+# Also drop third-party source maps, unused mermaid dist artifacts (script-assets.ts serves only
+# mermaid/package.json and mermaid/dist/mermaid.min.js), and Prisma query compilers for databases
+# this app does not use (matching scripts/build-server-bundle.mjs).
+RUN find node_modules -path '*/@typescript/typescript-linux-*/lib/tsc' -type f -delete \
+  && find node_modules -type f -name '*.map' -delete \
+  && find node_modules -depth -path '*/mermaid/dist/*' ! -path '*/mermaid/dist/mermaid.min.js' -delete \
+  && find node_modules -type f \( -path '*/@prisma/client/runtime/query_compiler_*' -o -path '*/prisma/build/query_compiler_*' \) \
+    \( -name '*.cockroachdb.*' -o -name '*.mysql.*' -o -name '*.sqlite.*' -o -name '*.sqlserver.*' \) -delete
 
 FROM manifests AS build
 # Only what the image runs (api, worker, web, supervisor) and the root build tools, with
@@ -60,11 +67,14 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lo
 # leave the copied tree unreadable to USER node at runtime.
 COPY --chmod=755 . .
 RUN pnpm --filter @rakazo/db generate
-RUN pnpm --filter @rakazo/api --filter @rakazo/worker build
+RUN RAKAZO_SOURCE_MAPS=0 pnpm --filter @rakazo/api --filter @rakazo/worker build
 RUN RAKAZO_ALLOW_DEV_SECRETS=1 pnpm --filter @rakazo/web build
 # Build and test tooling stays here; the runtime takes its dependencies from the deps stage.
+# Keep apps/web/src/pwa because apps/web/server/pwa-plugin.ts imports it during `vite preview`.
 RUN find . -name node_modules -type d -prune -exec rm -rf {} + \
-  && rm -rf apps/desktop apps/mobile apps/www docs examples
+  && find apps packages infra -type f \( -name '*.map' -o -name '*.test.*' -o -name '*.spec.*' \) -delete \
+  && find apps/web/src -mindepth 1 -maxdepth 1 ! -name pwa -exec rm -rf {} + \
+  && rm -rf apps/desktop apps/mobile apps/www apps/exact apps/web/e2e apps/web/test-results packages/testkit docs examples
 
 FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 COPY infra/sandboxes/computer/apt-security.sh /tmp/apt-security.sh

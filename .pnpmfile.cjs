@@ -10,6 +10,15 @@ function readPackage(pkg) {
       }
     }
   }
+  // Neither rakazo nor @composio/core/@earendil-works/pi-ai uses openai's Bedrock or X.509 mTLS
+  // entrypoints. Pruning those two optional peers prevents pnpm from splitting openai@7.76.0 into
+  // duplicate snapshots on differing parent versions of @aws-sdk/credential-provider-node and undici.
+  if (pkg.name === "openai") {
+    for (const name of ["@aws-sdk/credential-provider-node", "undici"]) {
+      delete pkg.peerDependencies?.[name];
+      delete pkg.peerDependenciesMeta?.[name];
+    }
+  }
   return pkg;
 }
 

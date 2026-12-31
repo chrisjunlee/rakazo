@@ -7,7 +7,12 @@ import { BROWSER_STILL_RUNNING_EXIT } from "@rakazo/core/node/desktop-runtime";
 import { sharedTeamScreenId } from "@rakazo/core/node/shared-browser-profile";
 import { describe, expect, it, vi } from "vitest";
 import type { SharedBrowserSessionDeps } from "./shared-browser-sessions.js";
-import { clearSharedBrowserSessions, listSharedBrowserDomains } from "./shared-browser-sessions.js";
+import {
+  clearSharedBrowserSessions,
+  listSharedBrowserDomains,
+  sweepAllOrphanedBrowserProfiles,
+  sweepOrphanedBrowserProfiles,
+} from "./shared-browser-sessions.js";
 
 const actor = { userId: "user-1", spaceId: "space-1", email: "a@example.com" } as const;
 
@@ -355,5 +360,216 @@ describe("listSharedBrowserDomains", () => {
       domains: [],
       canClear: false,
     });
+  });
+});
+
+describe("sweepOrphanedBrowserProfiles", () => {
+  const sharedProfile = "chromium-bot-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const activeProfile = "chromium-bot-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+  const orphanProfile = "chromium-bot-cccccccccccccccccccccccccccccccc";
+
+  const makeSweepProfileName = (id: string) => {
+    if (id === sharedTeamScreenId("space-1")) return sharedProfile;
+    if (id === "bot-1") return activeProfile;
+    return null;
+  };
+
+  it("returns zero swept when no Team Computer exists", async () => {
+    const deps = {
+      prisma: {
+        computer: { findFirst: vi.fn(async () => null) },
+        bot: { findMany: vi.fn() },
+      },
+      sandbox: { execute: vi.fn() },
+      home: {},
+      dataDir: "/tmp/rakazo-test",
+    };
+
+    const result = await sweepOrphanedBrowserProfiles(deps as never, actor as never);
+    expect(result).toEqual({ swept: 0, removed: [] });
+    expect(deps.prisma.bot.findMany).not.toHaveBeenCalled();
+  });
+
+  it("removes only orphaned chromium-bot-* profiles and preserves shared, active, and non-bot directories", async () => {
+    const removeComputerWorkspaceDirectories = vi.fn(async () => undefined);
+    const removeAgentHomeFolders = vi.fn(async () => undefined);
+    const deps = {
+      prisma: {
+        computer: {
+          findFirst: vi.fn(async () => ({
+            id: "comp-1",
+            kind: "docker",
+            state: "running",
+            providerRef: "ref-1",
+            homeKey: "home-1",
+          })),
+        },
+        bot: {
+          findMany: vi.fn(async () => [{ id: "bot-1" }]),
+        },
+      },
+      sandbox: { execute: vi.fn() },
+      home: { kind: "home" },
+      dataDir: "/tmp/rakazo-test",
+    };
+
+    const result = await sweepOrphanedBrowserProfiles(deps as never, actor as never, {
+      ownsStoredTeamHome: () => true,
+      teamBrowserProfileName: makeSweepProfileName,
+      toComputerRef: (computer) => ({ id: "comp-1", providerRef: computer.providerRef }) as never,
+      resolveAgentHomePath: () => "/tmp/rakazo-home",
+      removeComputerWorkspaceDirectories,
+      removeAgentHomeFolders,
+      listSandboxBrowserProfiles: vi.fn(async () => [
+        "bots/bot-1",
+        ".browser-profiles/chromium",
+        `.browser-profiles/${sharedProfile}`,
+        `.browser-profiles/${activeProfile}`,
+        `.browser-profiles/${orphanProfile}`,
+        ".browser-profiles/chromium-screen-2",
+      ]),
+      listLocalBrowserProfiles: vi.fn(async () => [
+        "chromium",
+        sharedProfile,
+        activeProfile,
+        orphanProfile,
+        "not-a-bot-dir",
+      ]),
+    });
+
+    expect(result).toEqual({ swept: 1, removed: [orphanProfile] });
+    expect(removeComputerWorkspaceDirectories).toHaveBeenCalledWith(
+      deps.sandbox,
+      { id: "comp-1", providerRef: "ref-1" },
+      ".browser-profiles",
+      [orphanProfile],
+      expect.objectContaining({ botId: "comp-1" }),
+    );
+    expect(removeAgentHomeFolders).toHaveBeenCalledWith(
+      deps.home,
+      "home-1",
+      ".browser-profiles",
+      [orphanProfile],
+      "/tmp/rakazo-test",
+    );
+  });
+
+  it("sweeps stored home directly when the computer is stopped and server owns the home", async () => {
+    const removeComputerWorkspaceDirectories = vi.fn(async () => undefined);
+    const removeAgentHomeFolders = vi.fn(async () => undefined);
+    const listSandboxBrowserProfiles = vi.fn(async () => []);
+    const tempDir = mkdtempSync(path.join(tmpdir(), "rakazo-sweep-test-"));
+    try {
+      const profilesDir = path.join(tempDir, ".browser-profiles");
+      mkdirSync(path.join(profilesDir, sharedProfile), { recursive: true });
+      mkdirSync(path.join(profilesDir, activeProfile), { recursive: true });
+      mkdirSync(path.join(profilesDir, orphanProfile), { recursive: true });
+      mkdirSync(path.join(profilesDir, "chromium"), { recursive: true });
+
+      const deps = {
+        prisma: {
+          computer: {
+            findFirst: vi.fn(async () => ({
+              id: "comp-1",
+              kind: "docker",
+              state: "stopped",
+              providerRef: null,
+              homeKey: "home-1",
+            })),
+          },
+          bot: {
+            findMany: vi.fn(async () => [{ id: "bot-1" }]),
+          },
+        },
+        sandbox: { execute: vi.fn() },
+        home: { kind: "home" },
+        dataDir: tempDir,
+      };
+
+      const result = await sweepOrphanedBrowserProfiles(deps as never, actor as never, {
+        ownsStoredTeamHome: () => true,
+        teamBrowserProfileName: makeSweepProfileName,
+        resolveAgentHomePath: () => tempDir,
+        removeComputerWorkspaceDirectories,
+        removeAgentHomeFolders,
+        listSandboxBrowserProfiles,
+      });
+
+      expect(result).toEqual({ swept: 1, removed: [orphanProfile] });
+      expect(listSandboxBrowserProfiles).not.toHaveBeenCalled();
+      expect(removeComputerWorkspaceDirectories).not.toHaveBeenCalled();
+      expect(removeAgentHomeFolders).toHaveBeenCalledWith(
+        deps.home,
+        "home-1",
+        ".browser-profiles",
+        [orphanProfile],
+        tempDir,
+      );
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("sweepAllOrphanedBrowserProfiles", () => {
+  it("sweeps each space with a team computer and isolates per-space errors", async () => {
+    const seenSpaces: string[] = [];
+    const onError = vi.fn();
+    const deps = {
+      prisma: {
+        computer: {
+          findMany: vi.fn(async () => [
+            { spaceId: "space-fail", userId: "user-1" },
+            { spaceId: "space-ok", userId: "user-2" },
+          ]),
+          findFirst: vi.fn(async ({ where }: { where: { spaceId: string } }) => {
+            seenSpaces.push(where.spaceId);
+            if (where.spaceId === "space-fail") throw new Error("sandbox unreachable");
+            return null;
+          }),
+        },
+        bot: { findMany: vi.fn(async () => []) },
+      },
+      sandbox: { execute: vi.fn() },
+      home: {},
+      dataDir: "/tmp/rakazo-test",
+    };
+
+    await sweepAllOrphanedBrowserProfiles(deps as never, { onError })(new AbortController().signal);
+    expect(deps.prisma.computer.findMany).toHaveBeenCalledWith({
+      where: { scope: "team" },
+      select: { spaceId: true, userId: true },
+      distinct: ["spaceId"],
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    expect(seenSpaces).toEqual(["space-fail", "space-ok"]);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "sandbox unreachable" }),
+    );
+  });
+
+  it("stops iterating spaces when the abort signal is already aborted", async () => {
+    const findFirst = vi.fn(async () => null);
+    const deps = {
+      prisma: {
+        computer: {
+          findMany: vi.fn(async () => [
+            { spaceId: "space-1", userId: "user-1" },
+            { spaceId: "space-2", userId: "user-2" },
+          ]),
+          findFirst,
+        },
+        bot: { findMany: vi.fn(async () => []) },
+      },
+      sandbox: { execute: vi.fn() },
+      home: {},
+      dataDir: "/tmp/rakazo-test",
+    };
+
+    const controller = new AbortController();
+    controller.abort();
+    await sweepAllOrphanedBrowserProfiles(deps as never)(controller.signal);
+    expect(findFirst).not.toHaveBeenCalled();
   });
 });

@@ -162,6 +162,60 @@ fi
 # full path and without the user's site-packages, so nothing in the home runs inside it.
 PYTHONNOUSERSITE=1 /usr/bin/websockify --heartbeat=30 --web="$NOVNC_ROOT" --token-plugin=TokenFile --token-source=/tmp/rakazo/view-target-1 0.0.0.0:6080 >/tmp/rakazo/novnc.log 2>&1 &
 
+# Reap stale ephemeral scratch in /tmp and enforce the uv cache cap so
+# long-lived sandboxes do not bloat Docker's overlayfs writable layer.
+reap_tmp_and_caches() {
+  local max_age_min="${RAKAZO_TMP_MAX_AGE_MIN:-360}"
+  local uv_max_mb="${RAKAZO_UV_CACHE_MAX_MB:-128}"
+  case "$max_age_min" in ''|*[!0-9]*) max_age_min=360 ;; esac
+  case "$uv_max_mb" in ''|*[!0-9]*) uv_max_mb=128 ;; esac
+  if (( max_age_min < 10 )); then max_age_min=10; fi
+
+  find /tmp -mindepth 1 -maxdepth 1 \
+    ! -name 'rakazo' \
+    ! -name 'rakazo-nss' \
+    ! -name 'rakazo-cache' \
+    ! -name 'chromium-cache' \
+    ! -name 'fluxbox-home' \
+    ! -name '.X11-unix' \
+    ! -name '.X1-lock' \
+    ! -name '.ICE-unix' \
+    ! -name '.font-unix' \
+    ! -name '.XIM-unix' \
+    -print0 2>/dev/null |
+    while IFS= read -r -d '' entry; do
+      if [[ -d "$entry" && ! -L "$entry" ]]; then
+        if [[ -z "$(find "$entry" -mmin "-$max_age_min" -print -quit 2>/dev/null)" ]]; then
+          rm -rf -- "$entry" 2>/dev/null || true
+        fi
+      elif [[ -f "$entry" || -L "$entry" ]]; then
+        if [[ -n "$(find "$entry" -maxdepth 0 -mmin "+$max_age_min" -print -quit 2>/dev/null)" ]]; then
+          rm -f -- "$entry" 2>/dev/null || true
+        fi
+      fi
+    done
+
+  local uv_dir="${UV_CACHE_DIR:-/tmp/rakazo-cache/uv}"
+  if [[ -d "$uv_dir" ]] && command -v uv >/dev/null 2>&1 && ! pgrep -x uv >/dev/null 2>&1; then
+    local uv_mb
+    uv_mb="$(du -sm "$uv_dir" 2>/dev/null | awk '{print $1}')"
+    if [[ "${uv_mb:-0}" =~ ^[0-9]+$ ]] && (( uv_mb > uv_max_mb )); then
+      UV_CACHE_DIR="$uv_dir" timeout 30 uv cache prune --ci >/dev/null 2>&1 || true
+      uv_mb="$(du -sm "$uv_dir" 2>/dev/null | awk '{print $1}')"
+      if [[ "${uv_mb:-0}" =~ ^[0-9]+$ ]] && (( uv_mb > uv_max_mb )); then
+        UV_CACHE_DIR="$uv_dir" timeout 30 uv cache clean >/dev/null 2>&1 || true
+      fi
+    fi
+  fi
+}
+
+(
+  while true; do
+    reap_tmp_and_caches
+    sleep 1800
+  done
+) >/tmp/rakazo/tmp-reaper.log 2>&1 &
+
 wait "$XVFB_PID"
 echo "Xvfb exited" >&2
 exit 1

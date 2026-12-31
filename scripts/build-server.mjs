@@ -25,7 +25,7 @@ export function serverBuildOptions(entry, outfile) {
     platform: "node",
     format: "esm",
     target: "node24",
-    sourcemap: true,
+    sourcemap: process.env.RAKAZO_SOURCE_MAPS !== "0",
     // Stack traces need only the mappings; embedded sources would sit in every process's heap.
     sourcesContent: false,
     define: {
@@ -66,8 +66,34 @@ export function serverBuildOptions(entry, outfile) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const entriesByDir = new Map();
   for (const entry of process.argv.slice(2)) {
     const outfile = path.resolve("dist", path.relative("src", entry).replace(/\.ts$/, ".js"));
-    await build(serverBuildOptions(entry, outfile));
+    const dir = path.dirname(outfile);
+    let group = entriesByDir.get(dir);
+    if (!group) {
+      group = [];
+      entriesByDir.set(dir, group);
+    }
+    group.push({ entry, outfile });
+  }
+  for (const [dir, group] of entriesByDir) {
+    if (group.length === 1) {
+      const [{ entry, outfile }] = group;
+      await build(serverBuildOptions(entry, outfile));
+      continue;
+    }
+    // Group entries sharing an output directory so esbuild splits shared code into chunks at the
+    // same depth, keeping every relative node_modules external path valid without rewriting.
+    const { outfile: _, ...shared } = serverBuildOptions(group[0].entry, group[0].outfile);
+    await build({
+      ...shared,
+      entryPoints: group.map(({ entry }) => entry),
+      outdir: dir,
+      outbase: path.dirname(group[0].entry),
+      entryNames: "[name]",
+      chunkNames: "chunk-[hash]",
+      splitting: true,
+    });
   }
 }

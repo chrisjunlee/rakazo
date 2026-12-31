@@ -90,6 +90,9 @@ overrides:
   engine.io@>=6 <6.6.13: 6.6.13
   # Consumers that still use tar 7 streams are patched to use the tar 8 API.
   tar@>=7 <8.0.3: 8.0.3
+  # Keep a single openai@7.x copy across @composio/core and @earendil-works/pi-ai.
+  # Conflicting unused optional peers are pruned in .pnpmfile.cjs so one snapshot remains.
+  openai@>=7 <7.76.0: 7.76.0
 
 patchedDependencies:
   "eas-cli@27.5.0": patches/eas-cli@27.5.0.patch

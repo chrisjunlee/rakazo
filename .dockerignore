@@ -20,9 +20,42 @@ backups
 design
 PRODUCT_PLAN.md
 playwright-report
+**/playwright-report
 test-results
+**/test-results
 verify-report
+**/verify-report
+test-report
+**/test-report
 *.log
+
+# Non-runtime workspace apps, tests, docs and tooling. Keep package.json manifests for
+# pnpm-lock.yaml and Dockerfile manifest-stage COPY steps.
+apps/desktop/*
+!apps/desktop/package.json
+apps/mobile/*
+!apps/mobile/package.json
+apps/www/*
+!apps/www/package.json
+apps/exact/*
+!apps/exact/package.json
+apps/web/e2e
+packages/testkit/*
+!packages/testkit/package.json
+docs
+examples
+.agents
+.depot
+CHANGELOG.md
+README.*.md
+**/*.test.ts
+**/*.test.tsx
+**/*.test.js
+**/*.test.mjs
+**/*.spec.ts
+**/*.spec.tsx
+**/*.spec.js
+**/*.spec.mjs
 
 # Credentials, dumps and agent scratch never belong in an image. CI builds from a clean checkout;
 # these keep an untracked file out of a fallback build on a host checkout. infra/compose/

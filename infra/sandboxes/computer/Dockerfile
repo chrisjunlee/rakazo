@@ -220,7 +220,11 @@ RUN sed -i 's/^# zh_CN.UTF-8 UTF-8/zh_CN.UTF-8 UTF-8/' /etc/locale.gen && locale
 ENV LANG=C.UTF-8
 ENV UV_TOOL_DIR=/home/rakazo/.local/share/uv/tools \
     UV_TOOL_BIN_DIR=/home/rakazo/.local/bin \
-    UV_PYTHON_INSTALL_DIR=/home/rakazo/.local/share/uv/python
+    UV_PYTHON_INSTALL_DIR=/home/rakazo/.local/share/uv/python \
+    UV_CACHE_DIR=/tmp/rakazo-cache/uv \
+    RAKAZO_BROWSER_MAX_TABS=8 \
+    RAKAZO_UV_CACHE_MAX_MB=128 \
+    RAKAZO_TMP_MAX_AGE_MIN=360
 WORKDIR /home/rakazo
 # --chmod normalizes modes: a restrictive host umask (e.g. 077 on hardened hosts) would
 # otherwise leave these files unreadable to USER 1000 at runtime.

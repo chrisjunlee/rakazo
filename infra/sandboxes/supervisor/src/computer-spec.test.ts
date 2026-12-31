@@ -164,6 +164,9 @@ describe("graphical computer spec", () => {
     expect(screenPorts(0)).toMatchObject({ display: ":1", viewPort: "6080", controlPort: "6080" });
     expect(screenPorts(1)).toMatchObject({ display: ":2", viewPort: "6080", controlPort: "6080" });
     expect(options.HostConfig.ShmSize).toBeGreaterThanOrEqual(256 * 1024 * 1024);
+    expect(options.HostConfig.Tmpfs).toEqual({
+      "/tmp": "rw,exec,nosuid,nodev,size=512m,mode=1777",
+    });
     expect(options.User).toBe("1000:1000");
     expect(options.HostConfig.CapDrop).toEqual(["ALL"]);
     expect(options.HostConfig.SecurityOpt).toEqual(["no-new-privileges:true"]);
@@ -1127,7 +1130,7 @@ describe("graphical computer spec", () => {
       writeFileSync(chromium, '#!/bin/sh\nprintf "%s\\n" "$@" > "$RAKAZO_TEST_ARGS"\n');
       chmodSync(chromium, 0o755);
 
-      const run = (display: string, args: string[] = []) => {
+      const run = (display: string, args: string[] = [], extraEnv: NodeJS.ProcessEnv = {}) => {
         const result = spawnSync("sh", [path.join(root, "rakazo-browser"), ...args], {
           env: {
             ...process.env,
@@ -1135,6 +1138,7 @@ describe("graphical computer spec", () => {
             HOME: home,
             PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
             RAKAZO_TEST_ARGS: capture,
+            ...extraEnv,
           },
           encoding: "utf8",
         });
@@ -1144,7 +1148,10 @@ describe("graphical computer spec", () => {
 
       try {
         expect(run(":1")).toContain(`--user-data-dir=${home}/.browser-profiles/chromium`);
-        expect(run(":1")).toContain("--restore-last-session");
+        expect(run(":1")).not.toContain("--restore-last-session");
+        expect(run(":1", [], { RAKAZO_BROWSER_KEEP_SESSIONS: "1" })).toContain(
+          "--restore-last-session",
+        );
         expect(run(":1")).not.toContain("--disable-software-rasterizer");
         expect(run(":1").some((arg) => arg.startsWith("--remote-debugging-port="))).toBe(true);
         expect(run(":2")).toContain(`--user-data-dir=${home}/.browser-profiles/chromium-screen-2`);
@@ -1158,7 +1165,7 @@ describe("graphical computer spec", () => {
         }
         const explicit = run(":3", [`--user-data-dir=${home}/custom-profile`]);
         expect(explicit).toContain(`--user-data-dir=${home}/custom-profile`);
-        expect(explicit).toContain("--restore-last-session");
+        expect(explicit).not.toContain("--restore-last-session");
         expect(explicit).not.toContain(
           `--user-data-dir=${home}/.browser-profiles/chromium-screen-3`,
         );
