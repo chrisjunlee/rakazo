@@ -131,4 +131,49 @@ describe("helper-tree Option A rules", () => {
     expect(map.has("bot-empty")).toBe(false);
     expect(map.get("bot-1")?.map((h) => h.runId)).toEqual(["blk", "done"]);
   });
+
+  it("applies recursive Option A rules across nested level-2 helpers", () => {
+    const blockedLeaf = makeHelper({
+      runId: "l2-blocked",
+      parentRunId: "l1-done",
+      depth: 2,
+      status: "blocked",
+      completedAt: null,
+    });
+    const doneParentWithBlockedLeaf = makeHelper({
+      runId: "l1-done",
+      depth: 1,
+      status: "done",
+      completedAt: new Date(BASE_MS - 20 * 60 * 1000).toISOString(),
+      children: [blockedLeaf],
+    });
+
+    expect(isHelperGroupExpanded([doneParentWithBlockedLeaf], false, BASE_MS)).toBe(true);
+    expect(nextHelperAutoCollapseDelayMs([doneParentWithBlockedLeaf], BASE_MS)).toBeNull();
+
+    const recentLeaf = makeHelper({
+      runId: "l2-done",
+      parentRunId: "l1-old",
+      depth: 2,
+      status: "done",
+      completedAt: new Date(BASE_MS - 8 * 60 * 1000).toISOString(),
+    });
+    const oldParent = makeHelper({
+      runId: "l1-old",
+      depth: 1,
+      status: "done",
+      completedAt: new Date(BASE_MS - 20 * 60 * 1000).toISOString(),
+      children: [recentLeaf],
+    });
+
+    expect(isHelperGroupDefaultExpanded([oldParent], BASE_MS)).toBe(true);
+    expect(nextHelperAutoCollapseDelayMs([oldParent], BASE_MS)).toBe(2 * 60 * 1000);
+    expect(isHelperGroupDefaultExpanded([oldParent], BASE_MS + 2 * 60 * 1000)).toBe(false);
+
+    const sorted = sortSidebarHelpers([
+      makeHelper({ runId: "l1-plain-done", depth: 1, status: "done", name: "Alpha" }),
+      doneParentWithBlockedLeaf,
+    ]);
+    expect(sorted.map((h) => h.runId)).toEqual(["l1-done", "l1-plain-done"]);
+  });
 });

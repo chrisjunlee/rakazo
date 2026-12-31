@@ -186,7 +186,7 @@ export async function deleteThreadMessages(
       });
       const sideChatIds = sideChats.map((chat) => chat.id);
 
-      const helperThreads = await tx.thread.findMany({
+      const level1HelperThreads = await tx.thread.findMany({
         where: {
           spaceId: input.spaceId,
           runs: {
@@ -203,7 +203,24 @@ export async function deleteThreadMessages(
         },
         select: { id: true },
       });
-      const helperThreadIds = helperThreads.map((helper) => helper.id);
+      const level1HelperThreadIds = level1HelperThreads.map((helper) => helper.id);
+      const level2HelperThreads = level1HelperThreadIds.length
+        ? await tx.thread.findMany({
+            where: {
+              spaceId: input.spaceId,
+              runs: {
+                some: {
+                  trigger: BACKGROUND_HELPER_TRIGGER,
+                  sourceMessage: { threadId: { in: level1HelperThreadIds } },
+                },
+              },
+            },
+            select: { id: true },
+          })
+        : [];
+      const helperThreadIds = [
+        ...new Set([...level1HelperThreadIds, ...level2HelperThreads.map((helper) => helper.id)]),
+      ];
 
       const deletedBotRunIds = [
         ...new Set(

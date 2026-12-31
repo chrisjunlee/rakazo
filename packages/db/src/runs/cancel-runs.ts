@@ -46,10 +46,24 @@ export async function cancelRunsInTransaction<
   return cancelled;
 }
 
-/** Work in a conversation, including delegates whose execution history lives elsewhere. */
+/** Work in a conversation, including delegates (up to depth 2) whose execution history lives elsewhere. */
 export function conversationRunsWhere(threadId: string): Prisma.RunWhereInput {
   return {
-    OR: [{ threadId }, { trigger: BACKGROUND_HELPER_TRIGGER, sourceMessage: { threadId } }],
+    OR: [
+      { threadId },
+      { trigger: BACKGROUND_HELPER_TRIGGER, sourceMessage: { threadId } },
+      {
+        trigger: BACKGROUND_HELPER_TRIGGER,
+        sourceMessage: {
+          thread: {
+            helperBotId: { not: null },
+            runs: {
+              some: { trigger: BACKGROUND_HELPER_TRIGGER, sourceMessage: { threadId } },
+            },
+          },
+        },
+      },
+    ],
   };
 }
 

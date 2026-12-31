@@ -32,7 +32,7 @@ import {
 } from "../../runtime/context/history-speakers.js";
 import { loadAgentScratchpadContext } from "../../runtime/context/scratchpad-context.js";
 import { mapTurnTranscript } from "../../runtime/pi/pi-runtime-transcript.js";
-import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
+import { backgroundHelpersAllowed, resolveHelperDepth } from "../../tasks/background-helpers.js";
 import { loadAgentTicketContext } from "../../tasks/ticket-context.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
 import { isUserProgressClientNonce } from "../lifecycle/user-progress.js";
@@ -429,8 +429,9 @@ export async function loadTurnContext(
           context,
         )
       : Promise.resolve(null);
+  const helperDepth = await resolveHelperDepth(deps.prisma, run);
   const canDelegateImages =
-    backgroundHelpersAllowed(run) &&
+    backgroundHelpersAllowed({ trigger: run.trigger, helperDepth }) &&
     !disabledBuiltinToolSet(bot.disabledBuiltinTools).has("run_subagent");
   const currentTurnImageInlineLimit = resolveTurnImageInlineLimit({
     canDelegate: canDelegateImages,

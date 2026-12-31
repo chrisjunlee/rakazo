@@ -3,6 +3,7 @@ import type { JobPublisher, NotificationProvider } from "@rakazo/adapter-kit";
 import { runContinueJob } from "@rakazo/adapter-kit";
 import {
   BACKGROUND_HELPER_TRIGGER,
+  HELPER_RESULT_TRIGGER,
   mapConcurrent,
   settleWithTimeout,
   stuckWorkStatusMessages,
@@ -359,6 +360,7 @@ export function createJobReconciler(
             spaceId: true,
             botId: true,
             userId: true,
+            threadId: true,
             sourceMessageId: true,
             status: true,
             error: true,
@@ -368,12 +370,26 @@ export function createJobReconciler(
           const expired =
             run.status === "cancelled" && stuckWorkStatusMessages().includes(run.error ?? "");
           await (async () => {
+            const latestWake =
+              run.status === "completed" && run.threadId
+                ? await deps.prisma.run.findFirst({
+                    where: {
+                      threadId: run.threadId,
+                      trigger: HELPER_RESULT_TRIGGER,
+                      status: { in: ["completed", "failed"] },
+                    },
+                    orderBy: [{ completedAt: "desc" }, { createdAt: "desc" }],
+                    select: { id: true, status: true, error: true },
+                  })
+                : null;
             const outcome =
               run.status === "completed"
-                ? {
-                    status: "completed" as const,
-                    text: (await botRunOutcomeText(deps.prisma, run.id)).text,
-                  }
+                ? latestWake?.status === "failed"
+                  ? { status: "failed" as const, text: latestWake.error ?? "unknown error" }
+                  : {
+                      status: "completed" as const,
+                      text: (await botRunOutcomeText(deps.prisma, latestWake?.id ?? run.id)).text,
+                    }
                 : run.status === "failed" || expired
                   ? { status: "failed" as const, text: run.error ?? "unknown error" }
                   : { status: "stopped" as const, text: "" };

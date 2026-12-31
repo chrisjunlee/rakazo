@@ -50,6 +50,7 @@ import {
 } from "../routines/routines.js";
 import { exportChat } from "../threads/chat-export.js";
 import { assertShownThread } from "../threads/chat-moved.js";
+import { fetchHelperDetails } from "../threads/helper-details.js";
 import {
   addThreadCartItem,
   assertCartCheckoutTarget,
@@ -560,6 +561,10 @@ export function threadsRoutes(ctx: RouterContext) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         await stopThreadRuns(deps, context.actor, target, input.messageId);
         return { ok: true as const };
+      }),
+      helperDetails: authed.threads.helperDetails.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        return fetchHelperDetails(deps.prisma, context.actor, target.threadId, input.messageId);
       }),
       clear: authed.threads.clear.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);

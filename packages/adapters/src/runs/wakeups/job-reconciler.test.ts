@@ -722,7 +722,11 @@ describe("createJobReconciler", () => {
       return [];
     });
     const prisma = {
-      run: { findMany: runFindMany, updateMany: vi.fn(async () => ({ count: 1 })) },
+      run: {
+        findFirst: vi.fn(async () => null),
+        findMany: runFindMany,
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
       routine: { findMany: vi.fn(async () => []) },
       computer: { findMany: vi.fn(async () => []) },
       message: {
@@ -778,7 +782,11 @@ describe("createJobReconciler", () => {
       args.where?.trigger === "helper" ? [stuck] : [],
     );
     const prisma = {
-      run: { findMany: runFindMany, updateMany: vi.fn(async () => ({ count: 1 })) },
+      run: {
+        findFirst: vi.fn(async () => null),
+        findMany: runFindMany,
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
       routine: { findMany: vi.fn(async () => []) },
       computer: { findMany: vi.fn(async () => []) },
       message: { findMany: vi.fn(async () => []) },
@@ -813,7 +821,11 @@ describe("createJobReconciler", () => {
       return [];
     });
     const prisma = {
-      run: { findMany: runFindMany, updateMany: vi.fn(async () => ({ count: 1 })) },
+      run: {
+        findFirst: vi.fn(async () => null),
+        findMany: runFindMany,
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
       routine: { findMany: vi.fn(async () => []) },
       computer: { findMany: vi.fn(async () => []) },
       message: {
@@ -908,7 +920,11 @@ describe("createJobReconciler", () => {
       return [];
     });
     const prisma = {
-      run: { findMany: runFindMany, updateMany: vi.fn(async () => ({ count: 1 })) },
+      run: {
+        findFirst: vi.fn(async () => null),
+        findMany: runFindMany,
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
       routine: { findMany: vi.fn(async () => []) },
       computer: { findMany: vi.fn(async () => []) },
       message: {
@@ -958,7 +974,11 @@ describe("createJobReconciler", () => {
       return [];
     });
     const prisma = {
-      run: { findMany: runFindMany, updateMany: vi.fn(async () => ({ count: 1 })) },
+      run: {
+        findFirst: vi.fn(async () => null),
+        findMany: runFindMany,
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
       routine: { findMany: vi.fn(async () => []) },
       computer: { findMany: vi.fn(async () => []) },
       message: {
@@ -1004,7 +1024,11 @@ describe("createJobReconciler", () => {
       return [];
     });
     const prisma = {
-      run: { findMany: runFindMany, updateMany: vi.fn(async () => ({ count: 1 })) },
+      run: {
+        findFirst: vi.fn(async () => null),
+        findMany: runFindMany,
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
       routine: { findMany: vi.fn(async () => []) },
       computer: { findMany: vi.fn(async () => []) },
       message: { findMany: vi.fn(async () => []) },

@@ -6,7 +6,9 @@ import { ChevronDown, CircleAlert, GitBranch } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import {
+  flattenHelpers,
   hasBlockedHelper,
+  hasRunningHelper,
   helperActiveIdsKey,
   helperElapsedLabel,
   isHelperGroupExpanded,
@@ -44,11 +46,15 @@ export function SidebarHelpers({
   botId,
   helpers,
   compact = false,
+  depth = 1,
+  parentRunId,
   onOpenHelper,
 }: {
   botId: string;
   helpers: readonly SidebarHelperSummary[];
   compact?: boolean;
+  depth?: 1 | 2;
+  parentRunId?: string;
   onOpenHelper: (helper: SidebarHelperSummary) => void;
 }) {
   const { t } = useLingui();
@@ -58,16 +64,18 @@ export function SidebarHelpers({
     activeIdsKey: string;
   } | null>(null);
 
+  const flat = flattenHelpers(helpers);
   const activeIdsKey = helperActiveIdsKey(helpers);
   const blocked = hasBlockedHelper(helpers);
-  const hasRunning = helpers.some((helper) => helper.status === "running");
+  const hasRunning = hasRunningHelper(helpers);
   const liveNowMs = useNow(hasRunning ? 1_000 : null);
   const nowMs = hasRunning ? liveNowMs : settledNowMs;
   const collapseDelay = nextHelperAutoCollapseDelayMs(helpers, nowMs);
+  const groupKey = parentRunId ?? botId;
   const restartKey =
     collapseDelay === null
       ? null
-      : `${botId}:${helpers.map((h) => `${h.runId}:${h.completedAt ?? ""}`).join(",")}`;
+      : `${groupKey}:${flat.map((h) => `${h.runId}:${h.completedAt ?? ""}`).join(",")}`;
 
   useTimeout(
     () => setSettledNowMs(Date.now()),
@@ -80,8 +88,12 @@ export function SidebarHelpers({
   const manualOverride =
     manualState && manualState.activeIdsKey === activeIdsKey ? manualState.expanded : undefined;
   const expanded = isHelperGroupExpanded(helpers, manualOverride, nowMs);
-  const runningCount = helpers.filter((helper) => helper.status === "running").length;
-  const blockedCount = helpers.filter((helper) => helper.status === "blocked").length;
+  const blockedCount = flat.filter((helper) => helper.status === "blocked").length;
+  const directRunningCount = helpers.filter((helper) => helper.status === "running").length;
+  const runningCount =
+    directRunningCount > 0
+      ? directRunningCount
+      : flat.filter((helper) => helper.status === "running").length;
 
   const summary =
     blockedCount > 0
@@ -92,18 +104,21 @@ export function SidebarHelpers({
           ? t`1 helper`
           : t`${helpers.length} helpers`;
 
-  const indentClass = compact ? "ps-9 pe-2" : "ps-12 pe-2.5";
+  const indentClass =
+    depth >= 2 ? (compact ? "ps-12 pe-2" : "ps-16 pe-2.5") : compact ? "ps-9 pe-2" : "ps-12 pe-2.5";
 
   return (
     <div
-      data-sidebar-helpers={botId}
+      data-sidebar-helpers={groupKey}
+      data-sidebar-helpers-depth={depth}
+      data-sidebar-helpers-parent={parentRunId}
       data-sidebar-helpers-expanded={expanded ? "true" : "false"}
       data-sidebar-helpers-blocked={blocked ? "true" : undefined}
-      className="flex flex-col gap-0.5 pb-1"
+      className={`flex flex-col gap-0.5 ${depth === 1 ? "pb-1" : "pb-0.5"}`}
     >
       <button
         type="button"
-        data-sidebar-helpers-toggle={botId}
+        data-sidebar-helpers-toggle={groupKey}
         aria-expanded={expanded}
         aria-disabled={blocked ? "true" : undefined}
         title={blocked ? t`Blocked helpers stay visible until resolved` : undefined}
@@ -131,48 +146,63 @@ export function SidebarHelpers({
         )}
       </button>
       {expanded ? (
-        <div data-sidebar-helpers-list={botId} className="flex flex-col gap-0.5">
+        <div data-sidebar-helpers-list={groupKey} className="flex flex-col gap-0.5">
           {helpers.map((helper) => {
             const elapsed = helperElapsedLabel(helper, nowMs);
+            const hasChildren =
+              depth === 1 && helper.children !== undefined && helper.children.length > 0;
             return (
-              <button
-                key={helper.runId}
-                type="button"
-                data-sidebar-helper-id={helper.runId}
-                data-sidebar-helper-status={helper.status}
-                onClick={() => onOpenHelper(helper)}
-                className={`flex min-h-7 w-full items-center gap-1.5 rounded-lg ${indentClass} py-1 text-start transition-colors hover:bg-sidebar-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring`}
-              >
-                {statusIndicator(helper.status)}
-                <span
-                  dir="auto"
-                  className={`min-w-0 flex-1 truncate text-label ${
-                    helper.status === "blocked" || helper.unseen
-                      ? "font-semibold text-foreground"
-                      : "font-medium text-foreground/85"
-                  }`}
+              <div key={helper.runId} className="flex flex-col gap-0.5">
+                <button
+                  type="button"
+                  data-sidebar-helper-id={helper.runId}
+                  data-sidebar-helper-depth={depth}
+                  data-sidebar-helper-parent={parentRunId}
+                  data-sidebar-helper-status={helper.status}
+                  onClick={() => onOpenHelper(helper)}
+                  className={`flex min-h-7 w-full items-center gap-1.5 rounded-lg ${indentClass} py-1 text-start transition-colors hover:bg-sidebar-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring`}
                 >
-                  {helper.name}
-                </span>
-                <span
-                  className={`shrink-0 text-caption tabular-nums ${
-                    helper.status === "blocked"
-                      ? "font-medium text-warning"
-                      : helper.status === "running"
-                        ? "text-status-working"
-                        : "text-muted-foreground"
-                  }`}
-                >
-                  {elapsed}
-                </span>
-                {helper.unseen ? (
+                  {statusIndicator(helper.status)}
                   <span
-                    aria-hidden="true"
-                    data-sidebar-helper-unseen
-                    className="size-1.5 shrink-0 rounded-full bg-unread"
+                    dir="auto"
+                    className={`min-w-0 flex-1 truncate text-label ${
+                      helper.status === "blocked" || helper.unseen
+                        ? "font-semibold text-foreground"
+                        : "font-medium text-foreground/85"
+                    }`}
+                  >
+                    {helper.name}
+                  </span>
+                  <span
+                    className={`shrink-0 text-caption tabular-nums ${
+                      helper.status === "blocked"
+                        ? "font-medium text-warning"
+                        : helper.status === "running"
+                          ? "text-status-working"
+                          : "text-muted-foreground"
+                    }`}
+                  >
+                    {elapsed}
+                  </span>
+                  {helper.unseen ? (
+                    <span
+                      aria-hidden="true"
+                      data-sidebar-helper-unseen
+                      className="size-1.5 shrink-0 rounded-full bg-unread"
+                    />
+                  ) : null}
+                </button>
+                {hasChildren ? (
+                  <SidebarHelpers
+                    botId={botId}
+                    helpers={helper.children!}
+                    compact={compact}
+                    depth={2}
+                    parentRunId={helper.runId}
+                    onOpenHelper={onOpenHelper}
                   />
                 ) : null}
-              </button>
+              </div>
             );
           })}
         </div>

@@ -6,10 +6,23 @@ import { describe, expect, it, vi } from "vitest";
 import { aiRecipient } from "../models/ai-consent.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import type { ToolCall } from "../runs/tools/run-tool-gate.js";
+import { selectBuiltinToolsForRun } from "../runs/tools/run-tool-selection.js";
 import { messagingTools } from "../runs/tools/run-tools-messaging.js";
 import { fleetTools } from "../tools/builtin-fleet.tool-definition.js";
-import { returnHelperOutcome, startBackgroundHelper } from "./background-helpers.js";
-import { HELPER_MODEL_DECLINED, startedNote } from "./background-helpers.prompt.js";
+import {
+  backgroundHelpersAllowed,
+  helperToolAllowed,
+  resolveHelperDepth,
+  returnHelperOutcome,
+  returnParentHelperOutcomeForResultWake,
+  startBackgroundHelper,
+} from "./background-helpers.js";
+import {
+  HELPER_MODEL_DECLINED,
+  helperPrompt,
+  SUBAGENT_DELEGATION_UNAVAILABLE,
+  startedNote,
+} from "./background-helpers.prompt.js";
 
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof Db>()),
@@ -773,7 +786,11 @@ describe("returning a helper's outcome", () => {
   it("waits for the chat's lock with the thread-lock budget", async () => {
     const tx = {
       $queryRaw: vi.fn(async () => []),
-      run: { updateMany: vi.fn(async () => ({ count: 0 })) },
+      run: {
+        findFirst: vi.fn(async () => null),
+        findUnique: vi.fn(async () => null),
+        updateMany: vi.fn(async () => ({ count: 0 })),
+      },
     };
     const prisma = {
       message: { findUnique: vi.fn(async () => ({ threadId: "chat" })) },
@@ -866,6 +883,7 @@ describe("passing a helper's result back in a shared space", () => {
     const tx = {
       $queryRaw: vi.fn(async () => []),
       run: {
+        findFirst: vi.fn(async () => null),
         updateMany: vi.fn(async () => ({ count: 1 })),
         create: createRun,
         findUnique: vi.fn(async () => overrides.runStats ?? null),
@@ -962,5 +980,233 @@ describe("passing a helper's result back in a shared space", () => {
     await h.returned;
     expect(h.createRun).not.toHaveBeenCalled();
     expect(h.enqueue).not.toHaveBeenCalled();
+  });
+});
+
+describe("level-2 subagent helpers (depth capped at 2)", () => {
+  it("computes helper depth and enforces delegation permissions", async () => {
+    const runMap = new Map<string, { trigger: string; delegatedFromRunId: string | null }>([
+      ["root", { trigger: "user", delegatedFromRunId: null }],
+      ["l1", { trigger: "helper", delegatedFromRunId: "root" }],
+      ["l2", { trigger: "helper", delegatedFromRunId: "l1" }],
+    ]);
+    const prisma = {
+      run: {
+        findUnique: vi.fn(
+          async ({ where }: { where: { id: string } }) => runMap.get(where.id) ?? null,
+        ),
+      },
+    };
+
+    expect(await resolveHelperDepth(prisma as never, { trigger: "user" })).toBe(0);
+    expect(
+      await resolveHelperDepth(prisma as never, { trigger: "helper", delegatedFromRunId: "root" }),
+    ).toBe(1);
+    expect(
+      await resolveHelperDepth(prisma as never, { trigger: "helper", delegatedFromRunId: "l1" }),
+    ).toBe(2);
+    expect(
+      await resolveHelperDepth(prisma as never, { trigger: "helper", delegatedFromRunId: null }),
+    ).toBe(2);
+
+    expect(backgroundHelpersAllowed({ trigger: "helper", helperDepth: 1 })).toBe(true);
+    expect(backgroundHelpersAllowed({ trigger: "helper", helperDepth: 2 })).toBe(false);
+    expect(backgroundHelpersAllowed({ trigger: "helper" })).toBe(false);
+    expect(backgroundHelpersAllowed({ trigger: "helper_result", helperDepth: 0 })).toBe(false);
+
+    expect(helperToolAllowed("run_subagent", "helper", 1)).toBe(true);
+    expect(helperToolAllowed("stop_subagent", "helper", 1)).toBe(true);
+    expect(helperToolAllowed("run_subagent", "helper", 2)).toBe(false);
+    expect(helperToolAllowed("stop_subagent", "helper", 2)).toBe(false);
+  });
+
+  it("offers delegation tools to depth-1 helpers and hides them from depth-2 helpers", () => {
+    const l1Tools = selectBuiltinToolsForRun({
+      trigger: "helper",
+      helperDepth: 1,
+      groupId: null,
+      graphicalToolsAllowed: false,
+      semanticMemoryEnabled: false,
+      messagingChannelRun: false,
+    }).map((t) => t.name);
+    expect(l1Tools).toContain("run_subagent");
+    expect(l1Tools).toContain("stop_subagent");
+
+    const l2Tools = selectBuiltinToolsForRun({
+      trigger: "helper",
+      helperDepth: 2,
+      groupId: null,
+      graphicalToolsAllowed: false,
+      semanticMemoryEnabled: false,
+      messagingChannelRun: false,
+    }).map((t) => t.name);
+    expect(l2Tools).not.toContain("run_subagent");
+    expect(l2Tools).not.toContain("stop_subagent");
+  });
+
+  it("allows level-1 helpers to spawn level-2 helpers and blocks depth-3 delegation", async () => {
+    const runMap = new Map<string, { trigger: string; delegatedFromRunId: string | null }>([
+      ["root", { trigger: "user", delegatedFromRunId: null }],
+      ["l1", { trigger: "helper", delegatedFromRunId: "root" }],
+      ["l2", { trigger: "helper", delegatedFromRunId: "l1" }],
+    ]);
+    const h = harness({ trigger: "helper" });
+    Object.assign(h.ctx.run, { id: "l1", delegatedFromRunId: "root" });
+    Object.assign(h.ctx, { runId: "l1" });
+    (h.prisma as Record<string, unknown>).run = {
+      findUnique: vi.fn(
+        async ({ where }: { where: { id: string } }) => runMap.get(where.id) ?? null,
+      ),
+    };
+    (h.tx.run as Record<string, unknown>).findUnique = vi.fn(
+      async ({ where }: { where: { id: string } }) => runMap.get(where.id) ?? null,
+    );
+
+    await expect(startBackgroundHelper(h.ctx, START)).resolves.toMatchObject({ ok: true });
+    expect(h.tx.task.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          prompt: expect.stringContaining("You cannot delegate further"),
+        }),
+      }),
+    );
+
+    // Depth-2 helper attempting depth-3 must be refused.
+    Object.assign(h.ctx.run, { id: "l2", delegatedFromRunId: "l1" });
+    Object.assign(h.ctx, { runId: "l2" });
+    await expect(startBackgroundHelper(h.ctx, START)).resolves.toEqual({
+      error: SUBAGENT_DELEGATION_UNAVAILABLE,
+    });
+
+    // Level-1 prompt explicitly allows optional depth-2 delegation.
+    expect(
+      helperPrompt({ name: "lead", task: "coordinate", instructions: "", canDelegate: true }),
+    ).toContain("capped at depth 2");
+  });
+
+  it("defers settling a level-1 helper until its level-2 children and result wake finish", async () => {
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const tx = {
+      $queryRaw: vi.fn(async () => []),
+      run: {
+        findFirst: vi.fn(async ({ where }: { where: { delegatedFromRunId?: string } }) =>
+          where.delegatedFromRunId === "l1" ? { id: "l2-still-running" } : null,
+        ),
+        findUnique: vi.fn(async () => ({
+          threadId: "l1-thread",
+          modelProvider: "openai",
+          modelId: "gpt-4o",
+          startedAt: new Date(0),
+          completedAt: new Date(1000),
+        })),
+        updateMany,
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
+      message: {
+        findUnique: vi.fn(async () => ({ threadId: "root-thread" })),
+      },
+    };
+    await returnHelperOutcome(
+      { prisma: prisma as never, events: { notify: vi.fn(async () => undefined) } },
+      {
+        id: "l1",
+        spaceId: "space",
+        botId: "bot",
+        userId: "user",
+        threadId: "l1-thread",
+        sourceMessageId: "l1-card",
+      },
+      { status: "completed", text: "dispatched leaf helpers" },
+    );
+    expect(updateMany).not.toHaveBeenCalled();
+
+    // Once the result wake completes with no remaining pending children, parent outcome returns.
+    const parentLookup = vi.fn(async () => ({
+      id: "l1",
+      spaceId: "space",
+      botId: "bot",
+      userId: "user",
+      threadId: "l1-thread",
+      sourceMessageId: "l1-card",
+    }));
+    const settleTx = {
+      $queryRaw: vi.fn(async () => []),
+      run: {
+        findFirst: vi.fn(async () => null),
+        findUnique: vi.fn(async () => ({
+          modelProvider: "openai",
+          modelId: "gpt-4o",
+          startedAt: new Date(0),
+          completedAt: new Date(2000),
+        })),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+        create: vi.fn(async () => ({ id: "root-wake" })),
+      },
+      message: {
+        findFirst: vi.fn(async () => ({
+          id: "l1-card",
+          threadId: "root-thread",
+          blocks: [
+            {
+              kind: "subagent",
+              agentId: "a1",
+              name: "lead",
+              task: "coordinate",
+              status: "running",
+            },
+          ],
+          thread: { groupId: null, memberUserId: null, group: null },
+        })),
+        findMany: vi.fn(async () => []),
+        update: vi.fn(async () => ({})),
+      },
+      usageRecord: {
+        aggregate: vi.fn(async () => ({
+          _sum: { inputTokens: 10, outputTokens: 20, totalTokens: 30 },
+        })),
+      },
+      spaceMember: { findUnique: vi.fn(async () => ({ id: "m1" })) },
+      bot: { findFirst: vi.fn(async () => ({ id: "bot" })) },
+      task: { create: vi.fn(async () => ({ id: "wake-task" })) },
+      steeringMessage: { updateMany: vi.fn(async () => ({ count: 0 })) },
+    };
+    const settlePrisma = {
+      $transaction: vi.fn(async (work: (client: typeof settleTx) => Promise<unknown>) =>
+        work(settleTx),
+      ),
+      run: { findFirst: parentLookup },
+      message: { findUnique: vi.fn(async () => ({ threadId: "root-thread" })) },
+    };
+    const enqueue = vi.fn(async () => undefined);
+    await returnParentHelperOutcomeForResultWake(
+      {
+        prisma: settlePrisma as never,
+        events: { notify: vi.fn(async () => undefined) },
+        jobs: { enqueue } as never,
+      },
+      {
+        id: "l1-wake",
+        spaceId: "space",
+        botId: "bot",
+        userId: "user",
+        threadId: "l1-thread",
+        trigger: "helper_result",
+      },
+      { status: "completed", text: "final synthesized answer" },
+    );
+    expect(parentLookup).toHaveBeenCalledTimes(1);
+    expect(settleTx.run.updateMany).toHaveBeenCalledTimes(1);
+    expect(settleTx.run.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          threadId: "root-thread",
+          trigger: "helper_result",
+          delegatedFromRunId: "l1",
+        }),
+      }),
+    );
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith(runContinueJob("root-wake"));
   });
 });

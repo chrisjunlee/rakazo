@@ -5,6 +5,7 @@ import { BACKGROUND_HELPER_TRIGGER, deadlineSignal, displayName, isAbortError } 
 import { createSealedBoxKey } from "@rakazo/core/node/sealed-box";
 import { takeToolQuestionAnswer } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { resolveHelperConversationThreadId } from "../../tasks/background-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
@@ -37,12 +38,7 @@ async function questionThreadIdFor(ctx: RunContext): Promise<string | undefined>
   if (run.trigger !== BACKGROUND_HELPER_TRIGGER) return run.threadId;
   if (deps.runLease?.runId === run.id && deps.runLease.requestThreadId)
     return deps.runLease.requestThreadId;
-  if (!run.sourceMessageId) return undefined;
-  const card = await deps.prisma.message.findFirst({
-    where: { id: run.sourceMessageId, botId: run.botId, thread: { spaceId: run.spaceId } },
-    select: { threadId: true },
-  });
-  return card?.threadId;
+  return resolveHelperConversationThreadId(deps.prisma, run);
 }
 
 async function askInRun(

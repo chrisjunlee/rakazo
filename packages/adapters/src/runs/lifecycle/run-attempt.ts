@@ -29,6 +29,7 @@ import {
 import { runComputerTarget } from "../../computers/member-computers.js";
 import { sandboxAllowanceUsedUp } from "../../computers/sandbox/sandbox-allowance.js";
 import { lateRoutineRunDueAt } from "../../routines/routine-lateness.js";
+import { resolveHelperConversationThreadId } from "../../tasks/background-helpers.js";
 import type {
   RunComputerUseState,
   RunLeaseState,
@@ -139,18 +140,15 @@ export async function claimRunAttempt(deps: ExecutorDeps, run: ContinuableRun, w
       firstLateSince: undefined,
     };
   }
-  const helperConversation =
-    run.trigger === BACKGROUND_HELPER_TRIGGER && run.sourceMessageId
-      ? await deps.prisma.message.findFirst({
-          where: { id: run.sourceMessageId, botId: run.botId, thread: { spaceId: run.spaceId } },
-          select: { threadId: true },
-        })
-      : null;
+  const helperConversationThreadId =
+    run.trigger === BACKGROUND_HELPER_TRIGGER
+      ? await resolveHelperConversationThreadId(deps.prisma, run)
+      : undefined;
   return {
     ...claim,
     ...started,
     setupFailure,
-    helperConversationThreadId: helperConversation?.threadId,
+    helperConversationThreadId,
   };
 }
 

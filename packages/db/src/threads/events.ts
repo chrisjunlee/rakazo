@@ -2,7 +2,6 @@ import type { ProductAnalytics, RealtimeFanout } from "@rakazo/adapter-kit";
 import type { ChatAlert, MessageBlock, ProductEvent, SpaceChangeKind } from "@rakazo/contracts";
 import { STEP_SCREENSHOT_MIME_TYPES } from "@rakazo/contracts";
 import {
-  BACKGROUND_HELPER_TRIGGER,
   callIdFromClientNonce,
   isConversationalRun,
   messageBypassesTakeoverWait,
@@ -71,6 +70,7 @@ import {
   notifyCommittedEvent,
   notifyRealtime,
 } from "./event-stream.js";
+import { findNestedHelperThreadIds } from "./helper-threads.js";
 import { readMessageBlocks } from "./message-blocks.js";
 import {
   assertRunCanWriteHistory,
@@ -340,25 +340,8 @@ export async function clearThread(
     const runIds = (await cancelRunsInTransaction(tx, activeRuns, now)).map((run) => run.id);
     // Expire as tombstones so a still-open provider screen claim cannot reset fencing to 1.
     await expireComputerExecutionLeases(tx, { runId: { in: runIds } });
-    // Capture hidden histories before deleting their source cards; other chats keep theirs.
-    const helperThreads = await tx.thread.findMany({
-      where: {
-        spaceId: input.spaceId,
-        OR: [
-          {
-            runs: {
-              some: {
-                trigger: BACKGROUND_HELPER_TRIGGER,
-                sourceMessage: { threadId: { in: threadIds } },
-              },
-            },
-          },
-          ...(!input.groupId ? [{ helperBotId: input.botId, runs: { none: {} } }] : []),
-        ],
-      },
-      select: { id: true },
-    });
-    const helperThreadIds = helperThreads.map((thread) => thread.id);
+    // Capture hidden histories (level 1 and level 2) before deleting their source cards; other chats keep theirs.
+    const helperThreadIds = await findNestedHelperThreadIds(tx, input, threadIds);
     const cleared = { threadId: { in: [...threadIds, ...helperThreadIds] } };
     // A reply's kept screenshots belong to its messages, so they go with them.
     const clearedRuns = await tx.message.findMany({

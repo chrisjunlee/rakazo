@@ -143,6 +143,9 @@ function normalizeHelpers(raw: unknown): FleetHelperSummary[] | undefined {
     const spaceId = asString(rec.spaceId);
     const threadId = asString(rec.threadId);
     if (!runId || !botId || !spaceId || !threadId) continue;
+    const children = normalizeHelpers(rec.children);
+    const rawDepth = typeof rec.depth === "number" ? rec.depth : undefined;
+    const depth = rawDepth === 1 || rawDepth === 2 ? rawDepth : undefined;
     helpers.push({
       runId,
       botId,
@@ -156,6 +159,11 @@ function normalizeHelpers(raw: unknown): FleetHelperSummary[] | undefined {
       startedAt: asString(rec.startedAt) || null,
       completedAt: asString(rec.completedAt) || null,
       unseen: rec.unseen === true,
+      ...(rec.parentRunId === null || typeof rec.parentRunId === "string"
+        ? { parentRunId: rec.parentRunId }
+        : {}),
+      ...(depth !== undefined ? { depth } : {}),
+      ...(children ? { children } : {}),
     });
   }
   return helpers.length > 0 ? helpers : undefined;

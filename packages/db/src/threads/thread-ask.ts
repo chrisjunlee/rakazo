@@ -55,6 +55,7 @@ import { publishSpaceChange } from "../spaces/space-changes.js";
 import { notifyCommittedEvent, notifyRealtime } from "./event-stream.js";
 import type { FinalizeRunResult } from "./events.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
+import { helperSourceMessageFilter } from "./helper-threads.js";
 import {
   changeMessageBlocks,
   isRecordingTurn,
@@ -895,14 +896,7 @@ export async function pauseRunForInput(
         spaceId: input.spaceId,
         threadId: input.threadId,
         ...(input.requestThreadId
-          ? {
-              trigger: BACKGROUND_HELPER_TRIGGER,
-              sourceMessage: {
-                threadId: input.requestThreadId,
-                botId: input.botId,
-                thread: { spaceId: input.spaceId },
-              },
-            }
+          ? helperSourceMessageFilter(input.spaceId, input.botId, input.requestThreadId)
           : {}),
         botId: input.botId,
         status: "running",

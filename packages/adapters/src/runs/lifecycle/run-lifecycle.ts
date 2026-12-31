@@ -9,6 +9,7 @@ import {
   assertTransition,
   BACKGROUND_HELPER_TRIGGER,
   displayName,
+  HELPER_RESULT_TRIGGER,
   isConversationalRun,
   isTerminal,
   nextFence,
@@ -42,7 +43,10 @@ import { withComputerScreenAvailability } from "../../computers/screens/computer
 import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
 import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
 import { VaultKeyUnavailableError } from "../../secrets/bot-secrets.js";
-import { returnHelperOutcome } from "../../tasks/background-helpers.js";
+import {
+  returnHelperOutcome,
+  returnParentHelperOutcomeForResultWake,
+} from "../../tasks/background-helpers.js";
 import {
   computerNeedsRecovery,
   computerRunError,
@@ -191,6 +195,11 @@ export async function failRunBeforeTurn(
     await returnHelperOutcome(deps, run, { status: "failed", text: message }).catch((error) =>
       getLogger().error("background helper failure return", error),
     );
+  } else if (run.trigger === HELPER_RESULT_TRIGGER) {
+    await returnParentHelperOutcomeForResultWake(deps, run, {
+      status: "failed",
+      text: message,
+    }).catch((error) => getLogger().error("parent helper failure return", error));
   } else if (!failed.continuationRunId) {
     await notifyRun(deps, run, {
       kind: "failure",

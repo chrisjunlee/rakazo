@@ -67,7 +67,23 @@ export async function sendHelperReply(
     botId: repliedBotId,
     trigger: BACKGROUND_HELPER_TRIGGER,
     sourceMessageId: replyToMessageId,
-    sourceMessage: { threadId: target.threadId },
+    OR: [
+      { sourceMessage: { threadId: target.threadId } },
+      // Allow steering a level-2 helper whose card sits in its parent level-1 helper's thread.
+      {
+        sourceMessage: {
+          thread: {
+            helperBotId: repliedBotId,
+            runs: {
+              some: {
+                trigger: BACKGROUND_HELPER_TRIGGER,
+                sourceMessage: { threadId: target.threadId },
+              },
+            },
+          },
+        },
+      },
+    ],
     status: { in: [...WORKING_RUN_STATUSES] },
     botOutcomeReturnedAt: null,
   };
@@ -88,20 +104,37 @@ export async function sendHelperReply(
   if (!helper) throw unavailable;
   if (helper.userId !== actor.userId)
     throw new ClientError("FORBIDDEN", "Only the person who started this helper can reply.");
-  // A linked messaging run can forward its result outside the app.
-  if (
-    !helper.delegatedFromRunId ||
-    !(await tx.run.findFirst({
+  // Walk up at most 2 hops (level-2 -> level-1 -> root run) so linked messaging runs still stay guarded.
+  let rootOriginId = helper.delegatedFromRunId;
+  let originAllowed = false;
+  for (let hop = 0; rootOriginId && hop < 2; hop += 1) {
+    const parent = await tx.run.findFirst({
       where: {
-        id: helper.delegatedFromRunId,
-        threadId: target.threadId,
+        id: rootOriginId,
         botId: repliedBotId,
         userId: actor.userId,
-        trigger: { in: ["user", "follow_up", "reaction"] },
+        spaceId: actor.spaceId,
       },
-      select: { id: true },
-    }))
-  )
+      select: {
+        id: true,
+        threadId: true,
+        trigger: true,
+        delegatedFromRunId: true,
+      },
+    });
+    if (!parent) break;
+    if (parent.trigger === BACKGROUND_HELPER_TRIGGER) {
+      rootOriginId = parent.delegatedFromRunId;
+      continue;
+    }
+    originAllowed =
+      parent.threadId === target.threadId &&
+      (parent.trigger === "user" ||
+        parent.trigger === "follow_up" ||
+        parent.trigger === "reaction");
+    break;
+  }
+  if (!originAllowed)
     throw new ClientError("CONFLICT", "You can only reply to helpers started in this chat.");
   const blocks = buildUserMessageBlocks(input.text, []);
   const message = await createThreadMessageInTransaction(tx, {

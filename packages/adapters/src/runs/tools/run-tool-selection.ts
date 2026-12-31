@@ -236,7 +236,13 @@ const SUBAGENT_READ_ONLY_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "user_computer_shell",
 ]);
 
-/** Delegation stays one level deep; account settings and direct replies remain the parent's. */
+/** Delegation tools that a level-1 helper may use to spawn/stop leaf (depth-2) helpers. */
+export const SUBAGENT_DELEGATION_TOOLS: ReadonlySet<string> = new Set([
+  "run_subagent",
+  "stop_subagent",
+]);
+
+/** Delegation stays capped at depth 2; account settings and direct replies remain the parent's. */
 export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "run_subagent",
   "stop_subagent",
@@ -359,6 +365,8 @@ export function selectBuiltinToolsForRun(options: {
   /** The inbox may be read and this server can send email. */
   emailSend?: boolean;
   helperReadOnly?: boolean;
+  /** Depth of this run in the subagent hierarchy (0 = root, 1 = level-1 helper, 2 = leaf helper). */
+  helperDepth?: number;
 }) {
   const disabled = disabledBuiltinToolSet(options.disabledBuiltinTools);
   const ownerStartedRun = isOwnerStartedRun(
@@ -423,7 +431,9 @@ export function selectBuiltinToolsForRun(options: {
       ((ownerStartedRun && options.devSandboxesAvailable === true) ||
         tool.name !== DEV_SANDBOX_TOOL) &&
       (options.trigger !== "created" || CREATED_RUN_TOOL_NAMES.has(tool.name)) &&
-      (options.trigger !== BACKGROUND_HELPER_TRIGGER || !SUBAGENT_HIDDEN_TOOLS.has(tool.name)) &&
+      (options.trigger !== BACKGROUND_HELPER_TRIGGER ||
+        !SUBAGENT_HIDDEN_TOOLS.has(tool.name) ||
+        (SUBAGENT_DELEGATION_TOOLS.has(tool.name) && (options.helperDepth ?? 2) < 2)) &&
       (!options.helperReadOnly || !SUBAGENT_READ_ONLY_HIDDEN_TOOLS.has(tool.name)) &&
       (!FLEET_TOOL_NAMES_SET.has(tool.name) || fleetToolsOffered) &&
       (ownerStartedRun || (tool.name !== "update_preferences" && tool.name !== "feedback")) &&

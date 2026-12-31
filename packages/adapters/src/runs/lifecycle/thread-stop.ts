@@ -1,6 +1,11 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER, parseMessagingCommand, runStatusSources } from "@rakazo/core";
+import {
+  BACKGROUND_HELPER_TRIGGER,
+  HELPER_RESULT_TRIGGER,
+  parseMessagingCommand,
+  runStatusSources,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -86,15 +91,30 @@ export function cancelThreadRuns(
   note?: { botId: string },
   scope?: StopScope,
 ) {
-  // Background helpers this chat started work in threads of their own.
-  const helpers = {
-    trigger: BACKGROUND_HELPER_TRIGGER,
-    sourceMessage: { threadId: target.threadId },
-  };
   const helperMessageId = typeof scope === "string" ? scope : undefined;
   const routineRun = typeof scope === "object" ? scope : undefined;
   const work = helperMessageId
-    ? { ...helpers, sourceMessageId: helperMessageId }
+    ? {
+        trigger: BACKGROUND_HELPER_TRIGGER,
+        sourceMessageId: helperMessageId,
+        OR: [
+          { sourceMessage: { threadId: target.threadId } },
+          // Allow stopping a level-2 helper whose card sits in its parent level-1 helper's thread.
+          {
+            sourceMessage: {
+              thread: {
+                helperBotId: { not: null },
+                runs: {
+                  some: {
+                    trigger: BACKGROUND_HELPER_TRIGGER,
+                    sourceMessage: { threadId: target.threadId },
+                  },
+                },
+              },
+            },
+          },
+        ],
+      }
     : routineRun
       ? {
           spaceId: actor.spaceId,
@@ -107,7 +127,7 @@ export function cancelThreadRuns(
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
     const where = { ...work, status: runStatusSources("cancelled") };
     const stoppedAt = new Date();
-    const cancelled = routineRun
+    const initialCancelled = routineRun
       ? await cancelRunsInTransaction(
           tx,
           await tx.run.findMany({ where, select: stopRunSelect }),
@@ -118,6 +138,36 @@ export function cancelThreadRuns(
           data: { status: "cancelled", completedAt: stoppedAt },
           select: stopRunSelect,
         });
+    const cancelled = [...initialCancelled];
+    // Cascade stop to level-2 child helpers and pending helper-result wakes owned by any
+    // cancelled level-1 helper (bounded to depth 2).
+    if (!routineRun && initialCancelled.length > 0) {
+      const parentHelpers = initialCancelled.filter(
+        (run) => run.trigger === BACKGROUND_HELPER_TRIGGER,
+      );
+      if (parentHelpers.length > 0) {
+        const parentIds = parentHelpers.map((run) => run.id);
+        const parentThreadIds = [...new Set(parentHelpers.map((run) => run.threadId))];
+        const cascaded = await tx.run.updateManyAndReturn({
+          where: {
+            spaceId: actor.spaceId,
+            status: runStatusSources("cancelled"),
+            id: { notIn: cancelled.map((run) => run.id) },
+            OR: [
+              { trigger: BACKGROUND_HELPER_TRIGGER, delegatedFromRunId: { in: parentIds } },
+              {
+                trigger: BACKGROUND_HELPER_TRIGGER,
+                sourceMessage: { threadId: { in: parentThreadIds } },
+              },
+              { trigger: HELPER_RESULT_TRIGGER, threadId: { in: parentThreadIds } },
+            ],
+          },
+          data: { status: "cancelled", completedAt: stoppedAt },
+          select: stopRunSelect,
+        });
+        cancelled.push(...cascaded);
+      }
+    }
     const ids = cancelled.map((run) => run.id);
     if (!routineRun) await clearEndedRunState(tx, ids);
     if (!scope) {

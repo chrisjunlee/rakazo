@@ -30,7 +30,7 @@ import {
 } from "../../runtime/context/history-compaction.prompt.js";
 import { maxParallelSubagents } from "../../runtime/pi/tools/pi-runtime-subagent.js";
 import { inferScript } from "../../runtime/scripted-runtime.js";
-import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
+import { backgroundHelpersAllowed, resolveHelperDepth } from "../../tasks/background-helpers.js";
 import { runningHelpersPrompt } from "../../tasks/background-helpers.prompt.js";
 import { runningHelpers } from "../../tasks/running-helpers.js";
 import { partitionTools } from "../../tools/builtin-tool-bridge.js";
@@ -567,6 +567,10 @@ export async function buildTurnPrompt(
     (run.trigger === "user" || run.trigger === "messaging") && !speakers
       ? history.findLast((m) => m.role === "user" && m.id !== currentTurnMessage?.id)
       : undefined;
+  const helperDepth =
+    voiceCall && !callEndRun && isLiveCallClientNonce(callClientNonceForRun)
+      ? await resolveHelperDepth(deps.prisma, run)
+      : undefined;
   const prompt = [
     replyContext,
     parts.meetingContext,
@@ -582,7 +586,8 @@ export async function buildTurnPrompt(
     voiceCall && !callEndRun
       ? voiceCallInstruction(
           disabledBuiltinTools,
-          isLiveCallClientNonce(callClientNonceForRun) && backgroundHelpersAllowed(run),
+          isLiveCallClientNonce(callClientNonceForRun) &&
+            backgroundHelpersAllowed({ trigger: run.trigger, helperDepth }),
         )
       : undefined,
     run.trigger === HELPER_RESULT_TRIGGER &&

@@ -83,7 +83,7 @@ async function claimSteeringOnce(
     if (delegatedResult) {
       let originId = run.delegatedFromRunId;
       let found = false;
-      for (let depth = 0; originId && depth < 2; depth++) {
+      for (let depth = 0; originId && depth < 4; depth++) {
         const origin = await tx.run.findFirst({
           where: { id: originId, botId: input.botId, spaceId: run.spaceId, userId: run.userId },
           select: {
@@ -139,10 +139,13 @@ async function claimSteeringOnce(
             ? [pendingWhere, { runId: input.runId }]
             : [{ runId: input.runId }],
         message: {
-          // A direct reply lives in the chat with the helper's card. Never read
-          // other messages from that chat or another helper's replies.
+          // A direct reply lives in the chat with the helper's card, or (for a level-2 helper
+          // steered from the sidebar/panel) in the bot's visible parent conversation thread.
           ...(run.trigger === BACKGROUND_HELPER_TRIGGER && run.sourceMessage
-            ? { threadId: run.sourceMessage.threadId, replyToMessageId: run.sourceMessage.id }
+            ? {
+                OR: [{ threadId: run.sourceMessage.threadId }, { thread: { helperBotId: null } }],
+                replyToMessageId: run.sourceMessage.id,
+              }
             : { threadId: input.threadId }),
           // Private follow-ups remain unclaimed for the existing private continuation.
           ...(channelId

@@ -11,6 +11,7 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   containsSecret,
   displayName,
+  HELPER_RESULT_TRIGGER,
   MISSING_TOOL_FINAL_RESPONSE_ERROR,
   normalizeRunError,
   parseModelFallbackFailure,
@@ -29,7 +30,10 @@ import { deleteEndedRoutine } from "../../routines/routine-end.js";
 import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { rejectedRequestsOf } from "../../runtime/provider-request-shape.js";
-import { returnHelperOutcome } from "../../tasks/background-helpers.js";
+import {
+  returnHelperOutcome,
+  returnParentHelperOutcomeForResultWake,
+} from "../../tasks/background-helpers.js";
 import { BrowserEgressUnavailableError } from "../assembly/run-browser-routing.js";
 import {
   computerNeedsRecovery,
@@ -242,6 +246,12 @@ export async function failRun(
     await returnHelperOutcome(deps, run, { status: "failed", text: message }).catch((returnError) =>
       getLogger().error("background helper failure return", returnError),
     );
+  }
+  if (run.trigger === HELPER_RESULT_TRIGGER) {
+    await returnParentHelperOutcomeForResultWake(deps, run, {
+      status: "failed",
+      text: message,
+    }).catch((returnError) => getLogger().error("parent helper failure return", returnError));
   }
   // A refusal of the deployment's own key is the operator's problem, not the user's.
   const refusal =

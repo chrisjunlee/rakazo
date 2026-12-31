@@ -805,18 +805,4 @@ export function conversationGroupId(ctx: Pick<RunContext, "fleetRun" | "thread">
  * The pages and files a bot reaches in a chat: its own, and its group's when the chat has one.
  * One made in a member's private chat is reached only from that private chat.
  */
-export function chatResourceScope(owner: {
-  spaceId: string;
-  userId: string;
-  botId: string;
-  groupId: string | null;
-  memberUserId: string | null;
-}) {
-  const { spaceId, userId, botId, groupId, memberUserId } = owner;
-  return {
-    spaceId,
-    userId,
-    OR: groupId ? [{ botId }, { groupId }] : [{ botId }],
-    AND: [{ OR: [{ memberUserId: null }, ...(memberUserId ? [{ memberUserId }] : [])] }],
-  };
-}
+export { chatResourceScope } from "./chat-resource-scope.js";

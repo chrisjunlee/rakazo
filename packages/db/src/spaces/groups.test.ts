@@ -245,6 +245,17 @@ describe("archiveGroup", () => {
           OR: [
             { threadId: "thread-1" },
             { trigger: "helper", sourceMessage: { threadId: "thread-1" } },
+            {
+              trigger: "helper",
+              sourceMessage: {
+                thread: {
+                  helperBotId: { not: null },
+                  runs: {
+                    some: { trigger: "helper", sourceMessage: { threadId: "thread-1" } },
+                  },
+                },
+              },
+            },
           ],
         }),
       }),
@@ -328,6 +339,17 @@ describe("archiveGroup", () => {
         OR: [
           { threadId: "thread-1" },
           { trigger: "helper", sourceMessage: { threadId: "thread-1" } },
+          {
+            trigger: "helper",
+            sourceMessage: {
+              thread: {
+                helperBotId: { not: null },
+                runs: {
+                  some: { trigger: "helper", sourceMessage: { threadId: "thread-1" } },
+                },
+              },
+            },
+          },
         ],
         status: "cancelled",
       },

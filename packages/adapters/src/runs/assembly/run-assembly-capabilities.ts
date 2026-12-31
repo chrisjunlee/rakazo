@@ -78,7 +78,7 @@ import {
   currentTurnFilesInstruction,
   recentThreadFilesInstruction,
 } from "../../storage/thread-artifacts.prompt.js";
-import { helperToolAllowed } from "../../tasks/background-helpers.js";
+import { helperToolAllowed, resolveHelperDepth } from "../../tasks/background-helpers.js";
 import { TASK_CATALOG_GUIDANCE } from "../../tasks/task-catalog.prompt.js";
 import { agentConnectionTools } from "../../tools/builtin.tool-definition.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
@@ -808,6 +808,8 @@ export async function selectRunTools(
   const sandbox = computerAvailable
     ? await devSandboxAvailability(deps.sandbox, run.userId, parts.capabilities.computerKind)
     : undefined;
+  const helperDepth =
+    run.trigger === BACKGROUND_HELPER_TRIGGER ? await resolveHelperDepth(deps.prisma, run) : 0;
   const helperReadOnly =
     run.trigger === BACKGROUND_HELPER_TRIGGER &&
     sourceMessage !== null &&
@@ -817,6 +819,7 @@ export async function selectRunTools(
   const builtins = [
     ...selectBuiltinToolsForRun({
       helperReadOnly,
+      helperDepth,
       ticketBoardEnabled,
       macApps: await macAppsAvailable(deps.prisma, run, sourceMessage?.nativeCalendarDeviceDigest),
       calendarEnabled,
@@ -872,7 +875,7 @@ export async function selectRunTools(
       emailInbox,
       emailClaimable: Boolean(deps.inboundEmailDomain) && !emailName && run.userId === bot.userId,
       emailSend: Boolean(deps.email),
-    }).filter((tool) => helperToolAllowed(tool.name, run.trigger)),
+    }).filter((tool) => helperToolAllowed(tool.name, run.trigger, helperDepth)),
     // Cross-owner agent connections only exist for chat-linked bots. The chat link is its
     // creator's, and a connected agent's messages run as them, so only their runs may
     // open, approve or use one.
@@ -976,6 +979,7 @@ export async function selectRunTools(
   });
   const approvedEffectReplays = createApprovedEffectReplayQueue(approvedEffects);
   return {
+    helperDepth,
     teammates,
     myChatsAllowed,
     strategicBuiltins,

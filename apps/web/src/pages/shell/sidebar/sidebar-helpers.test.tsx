@@ -120,4 +120,100 @@ describe("SidebarHelpers", () => {
     expect(wrapper?.getAttribute("data-sidebar-helpers-expanded")).toBe("false");
     expect(container.querySelector('[data-sidebar-helper-id="run-1"]')).toBeNull();
   });
+
+  it("renders nested level-2 helpers under their parent level-1 helper and supports clicking/collapsing", () => {
+    const onOpenHelper = vi.fn();
+    const childA = helper({
+      runId: "l2-a",
+      parentRunId: "l1",
+      depth: 2,
+      name: "leaf-makati",
+      status: "done",
+      completedAt: new Date("2026-12-28T08:00:30.000Z").toISOString(),
+      unseen: true,
+    });
+    const childB = helper({
+      runId: "l2-b",
+      parentRunId: "l1",
+      depth: 2,
+      name: "leaf-bgc",
+      status: "running",
+    });
+    const parent = helper({
+      runId: "l1",
+      depth: 1,
+      name: "lead-search",
+      status: "running",
+      children: [childA, childB],
+    });
+    renderHelpers([parent], onOpenHelper);
+
+    const nestedGroup = container.querySelector('[data-sidebar-helpers="l1"]');
+    expect(nestedGroup?.getAttribute("data-sidebar-helpers-depth")).toBe("2");
+    expect(nestedGroup?.getAttribute("data-sidebar-helpers-expanded")).toBe("true");
+    expect(nestedGroup?.textContent).toContain("1 running");
+
+    const leafBtn = container.querySelector(
+      '[data-sidebar-helper-id="l2-a"]',
+    ) as HTMLButtonElement | null;
+    expect(leafBtn?.getAttribute("data-sidebar-helper-depth")).toBe("2");
+    expect(leafBtn?.textContent).toContain("leaf-makati");
+    expect(leafBtn?.querySelector("[data-sidebar-helper-unseen]")).not.toBeNull();
+
+    act(() => leafBtn?.click());
+    expect(onOpenHelper).toHaveBeenCalledExactlyOnceWith(childA);
+
+    const nestedToggle = container.querySelector(
+      '[data-sidebar-helpers-toggle="l1"]',
+    ) as HTMLButtonElement;
+    act(() => nestedToggle.click());
+    expect(nestedGroup?.getAttribute("data-sidebar-helpers-expanded")).toBe("false");
+    expect(container.querySelector('[data-sidebar-helper-id="l2-a"]')).toBeNull();
+    // Parent level-1 group remains expanded.
+    expect(
+      container
+        .querySelector('[data-sidebar-helpers="bot-1"]')
+        ?.getAttribute("data-sidebar-helpers-expanded"),
+    ).toBe("true");
+  });
+
+  it("forces both level-2 and parent level-1 groups open when a level-2 helper is blocked", () => {
+    const blockedChild = helper({
+      runId: "l2-blocked",
+      parentRunId: "l1",
+      depth: 2,
+      name: "leaf-approval",
+      status: "blocked",
+    });
+    const doneParent = helper({
+      runId: "l1",
+      depth: 1,
+      name: "lead-done",
+      status: "done",
+      completedAt: new Date("2026-12-28T07:30:00.000Z").toISOString(),
+      children: [blockedChild],
+    });
+    renderHelpers([doneParent]);
+
+    const outer = container.querySelector('[data-sidebar-helpers="bot-1"]');
+    const inner = container.querySelector('[data-sidebar-helpers="l1"]');
+    expect(outer?.getAttribute("data-sidebar-helpers-expanded")).toBe("true");
+    expect(outer?.getAttribute("data-sidebar-helpers-blocked")).toBe("true");
+    expect(inner?.getAttribute("data-sidebar-helpers-expanded")).toBe("true");
+    expect(inner?.getAttribute("data-sidebar-helpers-blocked")).toBe("true");
+
+    const outerToggle = container.querySelector(
+      '[data-sidebar-helpers-toggle="bot-1"]',
+    ) as HTMLButtonElement;
+    const innerToggle = container.querySelector(
+      '[data-sidebar-helpers-toggle="l1"]',
+    ) as HTMLButtonElement;
+    expect(outerToggle.getAttribute("aria-disabled")).toBe("true");
+    expect(innerToggle.getAttribute("aria-disabled")).toBe("true");
+    act(() => outerToggle.click());
+    act(() => innerToggle.click());
+    expect(outer?.getAttribute("data-sidebar-helpers-expanded")).toBe("true");
+    expect(inner?.getAttribute("data-sidebar-helpers-expanded")).toBe("true");
+    expect(container.querySelector('[data-sidebar-helper-id="l2-blocked"]')).not.toBeNull();
+  });
 });

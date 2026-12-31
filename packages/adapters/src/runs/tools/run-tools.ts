@@ -51,6 +51,7 @@ import {
   COMPUTER_TOOL_NAMES,
   PAGE_BROWSER_TOOL_NAMES,
   PRIVATE_CHAT_HIDDEN_TOOLS,
+  SUBAGENT_DELEGATION_TOOLS,
   SUBAGENT_HIDDEN_TOOLS,
 } from "./run-tool-selection.js";
 import { computerUnavailableToolReason } from "./run-tool-selection.prompt.js";
@@ -338,7 +339,8 @@ async function dispatchTool(
   if (
     ctx.run.trigger === BACKGROUND_HELPER_TRIGGER &&
     (BUILTIN_AGENT_TOOL_NAMES.has(name) || TOOL_HANDLERS.has(name)) &&
-    (SUBAGENT_HIDDEN_TOOLS.has(name) || !ctx.tools.builtins.some((tool) => tool.name === name))
+    ((SUBAGENT_HIDDEN_TOOLS.has(name) && !SUBAGENT_DELEGATION_TOOLS.has(name)) ||
+      !ctx.tools.builtins.some((tool) => tool.name === name))
   ) {
     return refuse(
       refusal(

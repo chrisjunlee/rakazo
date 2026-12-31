@@ -6176,6 +6176,17 @@ describe("clearThread", () => {
           OR: [
             { threadId: "thread-group" },
             { trigger: "helper", sourceMessage: { threadId: "thread-group" } },
+            {
+              trigger: "helper",
+              sourceMessage: {
+                thread: {
+                  helperBotId: { not: null },
+                  runs: {
+                    some: { trigger: "helper", sourceMessage: { threadId: "thread-group" } },
+                  },
+                },
+              },
+            },
           ],
           spaceId: "workspace-1",
         }),

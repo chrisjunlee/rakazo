@@ -1,15 +1,13 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { canonicalPiProviderId, MCP_APP_MIME_TYPE } from "@rakazo/contracts";
+import { canonicalPiProviderId } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   HELPER_RESULT_TRIGGER,
   isApprovalAskBlock,
-  isConversationalRun,
   MODEL_CONTEXT_TOO_SMALL_ERROR,
   QUEUE_HOLDING_RUN_STATUSES,
   STOPPED_HELPER_RESULT,
 } from "@rakazo/core";
-import type { Prisma } from "@rakazo/db";
 import {
   appendEventInTransaction,
   assertRunCanWriteHistory,
@@ -30,7 +28,6 @@ import {
 } from "../models/model-selection.js";
 import { connectionModelSettings } from "../models/model-settings.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
-import { chatResourceScope } from "../runs/assembly/run-context.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { fleetPrepareDeps } from "../runs/turn/run-model.js";
@@ -43,7 +40,6 @@ import {
 } from "../runtime/pi/pi-runtime-limits.js";
 import { resolveRuntimeModel } from "../runtime/pi/pi-runtime-models.js";
 import { helperResultText, maxParallelSubagents } from "../runtime/pi/tools/pi-runtime-subagent.js";
-import { resolveHelperBatchWakeup, resolveSubagentTemplate } from "./background-helpers-batch.js";
 import {
   backgroundHelperLimitNote,
   HELPER_MODEL_DECLINED,
@@ -52,6 +48,23 @@ import {
   SUBAGENT_DELEGATION_UNAVAILABLE,
   startedNote,
 } from "./background-helpers.prompt.js";
+import { resolveHelperBatchWakeup, resolveSubagentTemplate } from "./background-helpers-batch.js";
+import {
+  backgroundHelpersAllowed,
+  hasPendingHelperChildren,
+  helperToolAllowed,
+  MAX_HELPER_DEPTH,
+  resolveHelperConversationThreadId,
+  resolveHelperDepth,
+} from "./background-helpers-depth.js";
+import { shownInParentChat } from "./background-helpers-shown.js";
+
+export {
+  backgroundHelpersAllowed,
+  helperToolAllowed,
+  resolveHelperConversationThreadId,
+  resolveHelperDepth,
+};
 
 const RESULT_LIMIT = 12_000;
 /**
@@ -96,17 +109,6 @@ function nonNegativeInt(value: number | null | undefined): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0
     ? Math.round(value)
     : undefined;
-}
-
-/** Delegation has one behavior in every conversation, without recursive result chains. */
-export function backgroundHelpersAllowed(turn: { trigger: string }): boolean {
-  return turn.trigger !== HELPER_RESULT_TRIGGER && isConversationalRun(turn.trigger);
-}
-
-/** A run that cannot start helpers is not offered them, and only one that talks can stop them. */
-export function helperToolAllowed(tool: string, trigger: string): boolean {
-  if (tool === "run_subagent") return backgroundHelpersAllowed({ trigger });
-  return tool !== "stop_subagent" || isConversationalRun(trigger);
 }
 
 /** A catalog provider id, including the stored Azure alias. Display labels are not ids. */
@@ -263,11 +265,13 @@ export async function startBackgroundHelper(
   },
 ) {
   const { deps, run, runId, bot, thread } = ctx;
-  if (!backgroundHelpersAllowed(run)) {
+  const callerDepth = await resolveHelperDepth(deps.prisma, run);
+  if (!backgroundHelpersAllowed({ trigger: run.trigger, helperDepth: callerDepth })) {
     return {
       error: SUBAGENT_DELEGATION_UNAVAILABLE,
     };
   }
+  const childDepth = callerDepth + 1;
   if (
     input.waitMode !== undefined &&
     input.waitMode !== "all" &&
@@ -320,6 +324,7 @@ export async function startBackgroundHelper(
     name: input.name,
     task: input.task,
     instructions: effectiveInstructions,
+    canDelegate: childDepth < MAX_HELPER_DEPTH,
   });
   const batchId = input.batchId?.trim() || `run:${runId}`;
   const waitMode = input.waitMode ?? "all";
@@ -328,7 +333,8 @@ export async function startBackgroundHelper(
     (input.attachmentIds !== undefined && input.attachmentIds.length > 0);
   if (input.includeAttachments === false && hasAttachmentFilter) {
     return {
-      error: "Cannot set include_attachments to false when attachment_indices or attachment_ids is provided.",
+      error:
+        "Cannot set include_attachments to false when attachment_indices or attachment_ids is provided.",
     };
   }
   const attachmentIndexSet = input.attachmentIndices?.length
@@ -424,6 +430,21 @@ export async function startBackgroundHelper(
         },
       });
       if (running >= maxParallelSubagents()) return { status: "full" as const };
+      // Re-verify the depth-2 cap under the lock so a concurrent/forged chain can never hit depth 3.
+      if (run.trigger === BACKGROUND_HELPER_TRIGGER) {
+        const currentParent = await tx.run.findUnique({
+          where: { id: runId },
+          select: { delegatedFromRunId: true },
+        });
+        if (!currentParent?.delegatedFromRunId) return { status: "depth_exceeded" as const };
+        const grandParent = await tx.run.findUnique({
+          where: { id: currentParent.delegatedFromRunId },
+          select: { trigger: true },
+        });
+        if (!grandParent || grandParent.trigger === BACKGROUND_HELPER_TRIGGER) {
+          return { status: "depth_exceeded" as const };
+        }
+      }
       // Load source attachments before committing any rows so preflight can reject or fall back cleanly.
       const attachmentMessages: MessageBlock[][] = [];
       let fileCount = 0;
@@ -583,6 +604,11 @@ export async function startBackgroundHelper(
         : {};
     committed = await commitHelper();
   }
+  if (committed.status === "depth_exceeded") {
+    return {
+      error: SUBAGENT_DELEGATION_UNAVAILABLE,
+    };
+  }
   if (committed.status === "full") {
     return {
       error: backgroundHelperLimitNote(maxParallelSubagents()),
@@ -609,9 +635,11 @@ export async function returnHelperOutcome(
     spaceId: string;
     botId: string;
     userId: string;
+    threadId?: string | null;
     sourceMessageId?: string | null;
   },
   outcome: { status: "completed" | "failed" | "stopped"; text: string },
+  options?: { ignoreWakeRunId?: string; deferIfPendingChildren?: boolean },
 ) {
   // The card's chat, read first so the lock below can come before any other row.
   const source = run.sourceMessageId
@@ -623,6 +651,22 @@ export async function returnHelperOutcome(
   const committed = await deps.prisma.$transaction(async (tx) => {
     // Same lock order as clearing chat (and the cloud-agent wake): thread first.
     if (source) await tx.$queryRaw`SELECT id FROM threads WHERE id = ${source.threadId} FOR UPDATE`;
+    if (outcome.status !== "stopped" && options?.deferIfPendingChildren !== false) {
+      const runRow =
+        run.threadId !== undefined
+          ? { threadId: run.threadId }
+          : await tx.run.findUnique({ where: { id: run.id }, select: { threadId: true } });
+      if (
+        await hasPendingHelperChildren(
+          tx,
+          run.id,
+          runRow?.threadId ?? null,
+          options?.ignoreWakeRunId,
+        )
+      ) {
+        return null;
+      }
+    }
     const claimed = await tx.run.updateMany({
       where: {
         id: run.id,
@@ -888,73 +932,43 @@ export async function returnHelperOutcome(
   if (committed.wakeRunId && deps.jobs) await wakeRun(deps.jobs, committed.wakeRunId);
 }
 
-type ShownBlock = Extract<
-  MessageBlock,
-  { kind: "file" | "image" | "app" | "products" | "chart" | "page" }
->;
-const SHOWN_KINDS = new Set<MessageBlock["kind"]>([
-  "file",
-  "image",
-  "app",
-  "products",
-  "chart",
-  "page",
-]);
-
 /**
- * What a helper showed that its parent chat shows too: files, images, widgets, product cards,
- * charts and the latest card of each page, never its private text or steps. A widget or page is
- * forwarded only when this bot made it for this chat's group (or no group), in this Space, and a
- * page from a member's private chat only into that chat.
+ * When a level-2 helper result wakeup finishes inside a level-1 helper's thread, propagate the
+ * synthesized result back to the level-1 helper's parent chat once no child helpers or other
+ * result wakes remain pending.
  */
-async function shownInParentChat(
-  tx: Prisma.TransactionClient,
-  run: { spaceId: string; botId: string; userId: string },
-  chat: { groupId: string | null; memberUserId: string | null },
-  blocks: MessageBlock[],
-): Promise<ShownBlock[]> {
-  const { groupId, memberUserId } = chat;
-  const kept = blocks.filter((block): block is ShownBlock => SHOWN_KINDS.has(block.kind));
-  // Each page keeps only its newest version's card, where that card came.
-  const latest = new Map<string, ShownBlock & { kind: "page" }>();
-  for (const block of kept) {
-    if (block.kind !== "page") continue;
-    const shown = latest.get(block.pageId);
-    if (!shown || block.version >= shown.version) latest.set(block.pageId, block);
-  }
-  const candidates = kept.filter(
-    (block) => block.kind !== "page" || latest.get(block.pageId) === block,
-  );
-  const appIds = candidates.flatMap((block) => (block.kind === "app" ? [block.artifactId] : []));
-  const pageIds = candidates.flatMap((block) => (block.kind === "page" ? [block.pageId] : []));
-  // Not by run: identical widget HTML is stored once and reused by later runs.
-  const apps = appIds.length
-    ? await tx.artifact.findMany({
-        where: {
-          id: { in: appIds },
-          spaceId: run.spaceId,
-          botId: run.botId,
-          groupId,
-          memberUserId,
-          mimeType: MCP_APP_MIME_TYPE,
-        },
-        select: { id: true },
-      })
-    : [];
-  const ownPages = pageIds.length
-    ? await tx.page.findMany({
-        where: {
-          id: { in: pageIds },
-          ...chatResourceScope({ ...run, groupId, memberUserId }),
-        },
-        select: { id: true },
-      })
-    : [];
-  const appOk = new Set(apps.map(({ id }) => id));
-  const pageOk = new Set(ownPages.map(({ id }) => id));
-  return candidates.filter(
-    (block) =>
-      (block.kind !== "app" || appOk.has(block.artifactId)) &&
-      (block.kind !== "page" || pageOk.has(block.pageId)),
-  );
+export async function returnParentHelperOutcomeForResultWake(
+  deps: HelperDeps,
+  wakeRun: {
+    id: string;
+    spaceId: string;
+    botId: string;
+    userId: string;
+    threadId: string;
+    trigger: string;
+  },
+  outcome: { status: "completed" | "failed"; text: string },
+) {
+  if (wakeRun.trigger !== HELPER_RESULT_TRIGGER) return;
+  const parentHelper = await deps.prisma.run.findFirst({
+    where: {
+      spaceId: wakeRun.spaceId,
+      botId: wakeRun.botId,
+      threadId: wakeRun.threadId,
+      trigger: BACKGROUND_HELPER_TRIGGER,
+      status: { in: ["completed", "failed", "cancelled"] },
+      botOutcomeReturnedAt: null,
+    },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      spaceId: true,
+      botId: true,
+      userId: true,
+      threadId: true,
+      sourceMessageId: true,
+    },
+  });
+  if (!parentHelper) return;
+  await returnHelperOutcome(deps, parentHelper, outcome, { ignoreWakeRunId: wakeRun.id });
 }

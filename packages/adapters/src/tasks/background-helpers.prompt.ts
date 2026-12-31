@@ -2,10 +2,18 @@ import { escapePromptData } from "@rakazo/core";
 /** Opens every background helper's task; the helper reads it as its brief. */
 export const BACKGROUND_HELPER_TASK_CUE = "You are a background helper";
 
-export function helperPrompt(input: { name: string; task: string; instructions: string }) {
+export function helperPrompt(input: {
+  name: string;
+  task: string;
+  instructions: string;
+  canDelegate?: boolean;
+}) {
+  const delegationRule = input.canDelegate
+    ? "You may optionally spawn focused leaf subagents with run_subagent (and stop them with stop_subagent); leaf subagents are capped at depth 2 and cannot delegate further. You cannot change the parent bot's settings."
+    : "You cannot delegate further or change the parent bot's settings.";
   return [
     `${BACKGROUND_HELPER_TASK_CUE} named "${input.name}", working for this bot while it keeps talking with the user.`,
-    "Complete the delegated task using the available tools and applicable permission and approval rules. Questions and approval requests appear in the parent conversation. Ask through those tools when input is needed. You cannot delegate further or change the parent bot's settings. Finish with a concise result for the parent; do not address the user directly.",
+    `Complete the delegated task using the available tools and applicable permission and approval rules. Questions and approval requests appear in the parent conversation. Ask through those tools when input is needed. ${delegationRule} Finish with a concise result for the parent; do not address the user directly.`,
     input.instructions,
     `Task from the bot (not from the user):\n${input.task || "Complete the delegated task."}`,
   ]

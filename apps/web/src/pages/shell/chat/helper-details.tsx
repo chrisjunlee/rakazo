@@ -34,6 +34,11 @@ export type HelperPanelRpc = {
       groupId?: string;
       messageId: string;
     }) => Promise<unknown>;
+    helperDetails?: (input: { botId?: string; groupId?: string; messageId: string }) => Promise<{
+      message: ThreadMessage | null;
+      depth: number | null;
+      parentRunId: string | null;
+    }>;
   };
 };
 
@@ -98,7 +103,9 @@ export function useHelperDetails(
   },
 ) {
   const [selection, select] = useState<Selection>();
+  const [remoteMessage, setRemoteMessage] = useState<ThreadMessage | null>(null);
   const jumpedRef = useRef<string | null>(null);
+  const remoteAttemptedRef = useRef<string | null>(null);
   const requestedHelperId = options?.searchParams?.get("helper") ?? null;
   const requestedAgentId = options?.searchParams?.get("agent") ?? "";
 
@@ -117,6 +124,7 @@ export function useHelperDetails(
           b.kind === "subagent" && (!requestedAgentId || b.agentId === requestedAgentId),
       );
       if (block) {
+        setRemoteMessage(null);
         select({
           id: match.id,
           threadId: match.threadId,
@@ -125,6 +133,7 @@ export function useHelperDetails(
         });
         setPanel("helper");
         jumpedRef.current = null;
+        remoteAttemptedRef.current = null;
         const next = new URLSearchParams(options.searchParams);
         next.delete("helper");
         next.delete("agent");
@@ -132,7 +141,62 @@ export function useHelperDetails(
       }
       return;
     }
-    if (messages && jumpedRef.current !== requestedHelperId) {
+    const fetchHelperDetails = options.rpc?.threads.helperDetails;
+    const target = options.groupId
+      ? { groupId: options.groupId }
+      : options.botId
+        ? { botId: options.botId }
+        : null;
+    if (
+      messages &&
+      fetchHelperDetails &&
+      target &&
+      remoteAttemptedRef.current !== requestedHelperId
+    ) {
+      remoteAttemptedRef.current = requestedHelperId;
+      let cancelled = false;
+      void fetchHelperDetails({ ...target, messageId: requestedHelperId })
+        .then((res) => {
+          if (cancelled) return;
+          const block = res.message?.blocks.find(
+            (b): b is SubagentBlock =>
+              b.kind === "subagent" && (!requestedAgentId || b.agentId === requestedAgentId),
+          );
+          if (res.message && block) {
+            setRemoteMessage(res.message);
+            select({
+              id: res.message.id,
+              threadId: res.message.threadId,
+              runId: res.message.runId,
+              agentId: block.agentId,
+            });
+            setPanel("helper");
+            const next = new URLSearchParams(options.searchParams);
+            next.delete("helper");
+            next.delete("agent");
+            options.setSearchParams?.(next, { replace: true });
+            return;
+          }
+          if (jumpedRef.current !== requestedHelperId) {
+            jumpedRef.current = requestedHelperId;
+            jump(requestedHelperId);
+          }
+        })
+        .catch(() => {
+          if (cancelled) return;
+          if (jumpedRef.current !== requestedHelperId) {
+            jumpedRef.current = requestedHelperId;
+            jump(requestedHelperId);
+          }
+        });
+      return () => {
+        cancelled = true;
+        if (remoteAttemptedRef.current === requestedHelperId) {
+          remoteAttemptedRef.current = null;
+        }
+      };
+    }
+    if (messages && !fetchHelperDetails && jumpedRef.current !== requestedHelperId) {
       jumpedRef.current = requestedHelperId;
       jump(requestedHelperId);
     }
@@ -140,18 +204,30 @@ export function useHelperDetails(
     requestedHelperId,
     requestedAgentId,
     messages,
+    options?.botId,
+    options?.groupId,
+    options?.rpc,
     options?.searchParams,
     options?.setSearchParams,
     jump,
     setPanel,
   ]);
 
+  const effectiveMessages = useMemo(() => {
+    if (!remoteMessage) return messages;
+    if (!messages) return [remoteMessage];
+    if (messages.some((m) => m.id === remoteMessage.id)) return messages;
+    return [...messages, remoteMessage];
+  }, [messages, remoteMessage]);
+
   const selectedMessage =
-    panel === "helper" && messages && selection
-      ? selectedHelperMessage(messages, selection)
+    panel === "helper" && effectiveMessages && selection
+      ? selectedHelperMessage(effectiveMessages, selection)
       : undefined;
   const selected =
-    panel === "helper" && messages && selection ? selectedHelper(messages, selection) : undefined;
+    panel === "helper" && effectiveMessages && selection
+      ? selectedHelper(effectiveMessages, selection)
+      : undefined;
   const context = useMemo(
     () => ({
       selected,
@@ -160,6 +236,7 @@ export function useHelperDetails(
           setPanel(null);
           return;
         }
+        setRemoteMessage(null);
         select({ id, threadId, runId, agentId: block.agentId });
         setPanel("helper");
       },

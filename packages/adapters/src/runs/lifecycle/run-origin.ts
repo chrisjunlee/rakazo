@@ -52,7 +52,7 @@ async function hasBotReplyBlock(
 export async function loadRunOrigin(prisma: PrismaClient, run: RunOrigin) {
   if (!isDelegatedRun(run.trigger)) return null;
   let id = run.delegatedFromRunId;
-  for (let depth = 0; id && depth < 2; depth++) {
+  for (let depth = 0; id && depth < 4; depth++) {
     const origin = await prisma.run.findFirst({
       where: { id, botId: run.botId, spaceId: run.spaceId, userId: run.userId },
       include: {

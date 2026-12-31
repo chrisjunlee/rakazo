@@ -27,7 +27,8 @@ import {
   ThreadMessagePageSchema,
   ThreadSnapshotSchema,
 } from "./thread.js";
-import { CartItemSchema, PinnedMessageSchema } from "./thread-message.js";
+import type { ThreadMessage } from "./thread-message.js";
+import { CartItemSchema, PinnedMessageSchema, ThreadMessageSchema } from "./thread-message.js";
 import {
   chatTarget,
   threadSendInput,
@@ -73,6 +74,18 @@ const ANSWERS_OR_DISMISSES = "Send either an answer or a dismissal";
 
 const externalConversationTarget = z.object({ externalConversationId: Id });
 const cartTarget = chatTarget.safeExtend({ expectedThreadId: Id });
+
+export interface HelperDetailsOutput {
+  message: ThreadMessage | null;
+  depth: number | null;
+  parentRunId: string | null;
+}
+
+const HelperDetailsOutputSchema: z.ZodType<HelperDetailsOutput> = z.object({
+  message: ThreadMessageSchema.nullable(),
+  depth: z.number().int().min(1).max(2).nullable(),
+  parentRunId: Id.nullable(),
+});
 
 export const threadsRpc = {
   threads: {
@@ -184,6 +197,10 @@ export const threadsRpc = {
     stopHelper: oc
       .input(chatTarget.safeExtend({ messageId: Id }))
       .output(z.object({ ok: z.literal(true) })),
+    /** Fetches a level-1 or level-2 helper card message (including cards in a hidden parent helper thread). */
+    helperDetails: oc
+      .input(chatTarget.safeExtend({ messageId: Id }))
+      .output(HelperDetailsOutputSchema),
     followUp: oc
       .input(
         threadTarget.safeExtend({

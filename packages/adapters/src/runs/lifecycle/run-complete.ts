@@ -9,6 +9,7 @@ import {
   containsSecret,
   displayName,
   foldedPeerUpdateBlocks,
+  HELPER_RESULT_TRIGGER,
   isBackgroundRunTrigger,
   isQuietPeerUpdate,
   quietDelegatedReplyBlocks,
@@ -35,7 +36,10 @@ import {
   HISTORY_WINDOW_SIZE,
   shouldEnqueueCompaction,
 } from "../../runtime/context/history-compaction.js";
-import { returnHelperOutcome } from "../../tasks/background-helpers.js";
+import {
+  returnHelperOutcome,
+  returnParentHelperOutcomeForResultWake,
+} from "../../tasks/background-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { redactBlocks } from "../assembly/run-messages.js";
 import {
@@ -237,6 +241,11 @@ export async function completeRun(ctx: RunContext) {
   if (run.trigger === BACKGROUND_HELPER_TRIGGER) {
     await returnHelperOutcome(deps, run, { status: "completed", text }).catch((error) =>
       getLogger().error("background helper result return", error),
+    );
+  }
+  if (run.trigger === HELPER_RESULT_TRIGGER) {
+    await returnParentHelperOutcomeForResultWake(deps, run, { status: "completed", text }).catch(
+      (error) => getLogger().error("parent helper result return", error),
     );
   }
   const notifyBody = completionNotificationPreview(text);

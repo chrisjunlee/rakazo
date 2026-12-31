@@ -16,7 +16,7 @@ const FleetVpnStateSchema = z.enum(["off", "vpn", "blocked", "fallback"]);
 const FleetHelperStatusSchema = z.enum(["running", "blocked", "done", "failed", "stopped"]);
 export type FleetHelperStatus = z.infer<typeof FleetHelperStatusSchema>;
 
-export const FleetHelperSummarySchema = z.object({
+const FleetHelperBaseSummarySchema = z.object({
   runId: Id,
   botId: Id,
   spaceId: Id,
@@ -29,8 +29,18 @@ export const FleetHelperSummarySchema = z.object({
   startedAt: z.string().nullable(),
   completedAt: z.string().nullable(),
   unseen: z.boolean(),
+  parentRunId: Id.nullable().optional(),
+  depth: z.number().int().min(1).max(2).optional(),
 });
-export type FleetHelperSummary = z.infer<typeof FleetHelperSummarySchema>;
+
+export type FleetHelperSummary = z.infer<typeof FleetHelperBaseSummarySchema> & {
+  children?: FleetHelperSummary[];
+};
+
+export const FleetHelperSummarySchema: z.ZodType<FleetHelperSummary> =
+  FleetHelperBaseSummarySchema.extend({
+    children: z.lazy(() => z.array(FleetHelperSummarySchema)).optional(),
+  });
 export type SidebarHelperSummary = FleetHelperSummary;
 
 const FleetBotSummarySchema = z.object({
