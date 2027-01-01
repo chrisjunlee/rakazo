@@ -29,7 +29,7 @@ const LOOP_GUARD_REASON_LABELS: Record<NonNullable<LoopGuard>["reason"], string>
   distinct_call_fan_out: "Call fan-out limit",
 };
 
-function formatRunMetaLine(runMeta: NonNullable<RunMeta>): string {
+function runMetaParts(runMeta: NonNullable<RunMeta>): string[] {
   const parts: string[] = [];
   if (runMeta.modelId) parts.push(runMeta.modelId);
   if (runMeta.thinkingLevel) parts.push(`thinking: ${runMeta.thinkingLevel}`);
@@ -41,7 +41,7 @@ function formatRunMetaLine(runMeta: NonNullable<RunMeta>): string {
   if (runMeta.errorCount !== undefined && runMeta.errorCount > 0) {
     parts.push(`${runMeta.errorCount} ${runMeta.errorCount === 1 ? "error" : "errors"}`);
   }
-  return parts.join(" · ");
+  return parts;
 }
 
 /** While a run is live, only the most recent steps are listed so a long run does not push the chat down. */
@@ -125,7 +125,7 @@ export function ToolActivityDisclosure({
   const duration = formatCompactDuration(durationMs);
   const toolCount = stepCount;
   const stoppedByGuard = !live && loopGuard !== undefined;
-  const metaLine = runMeta ? formatRunMetaLine(runMeta) : "";
+  const metaParts = runMeta ? runMetaParts(runMeta) : [];
   return (
     <Collapsible
       key={live ? "working" : "actions"}
@@ -150,7 +150,12 @@ export function ToolActivityDisclosure({
           {stoppedByGuard ? (
             <span className="inline-flex items-center gap-1">
               <AlertTriangle aria-hidden size={13} strokeWidth={2} />
-              <Trans>Stopped · {LOOP_GUARD_REASON_LABELS[loopGuard.reason]}</Trans>
+              <span>
+                <Trans>Stopped</Trans>
+              </span>
+              <span className="text-muted-foreground">
+                {LOOP_GUARD_REASON_LABELS[loopGuard.reason]}
+              </span>
             </span>
           ) : (
             <span>{live ? <Trans>Working…</Trans> : <Trans>Done</Trans>}</span>
@@ -163,9 +168,15 @@ export function ToolActivityDisclosure({
       </CollapsibleTrigger>
       <CollapsibleContent hiddenUntilFound>
         <div className="ms-[7px] mt-0.5 space-y-1.5 border-s border-border ps-3">
-          {metaLine ? (
-            <div className="text-label text-muted-foreground" data-testid="tool-run-meta" dir="ltr">
-              {metaLine}
+          {metaParts.length > 0 ? (
+            <div
+              className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-label text-muted-foreground"
+              data-testid="tool-run-meta"
+              dir="ltr"
+            >
+              {metaParts.map((part, index) => (
+                <span key={index}>{part}</span>
+              ))}
             </div>
           ) : null}
           {loopGuard ? (
@@ -174,12 +185,15 @@ export function ToolActivityDisclosure({
               data-testid="loop-guard-diagnostics"
               dir="ltr"
             >
-              <div className="font-medium text-warning">
-                {LOOP_GUARD_REASON_LABELS[loopGuard.reason]} · {loopGuard.tool} ({loopGuard.count}
-                {loopGuard.failures > 0
-                  ? `, ${loopGuard.failures} ${loopGuard.failures === 1 ? "failure" : "failures"}`
-                  : ""}
-                )
+              <div className="flex flex-wrap items-center gap-x-2 font-medium text-warning">
+                <span>{LOOP_GUARD_REASON_LABELS[loopGuard.reason]}</span>
+                <span className="text-muted-foreground">
+                  {loopGuard.tool} ({loopGuard.count}
+                  {loopGuard.failures > 0
+                    ? `, ${loopGuard.failures} ${loopGuard.failures === 1 ? "failure" : "failures"}`
+                    : ""}
+                  )
+                </span>
               </div>
               {loopGuard.errorSummary?.length ? (
                 <ul className="space-y-0.5 text-muted-foreground">

@@ -670,8 +670,6 @@ describe("fanOutStopText", () => {
 
 describe("soft warnings and diagnostic stop messages", () => {
   it("formats fan-out and shell error warnings with thresholds", () => {
-    expect(FAN_OUT_WARNING_AT).toBe(45);
-    expect(SHELL_ERROR_WARNING_AT).toBe(5);
     expect(fanOutWarningText("Shell", FAN_OUT_WARNING_AT)).toContain("45 distinct Shell calls");
     expect(fanOutWarningText("Shell", FAN_OUT_WARNING_AT)).toContain("limit: 60");
     expect(shellErrorWarningText(SHELL_ERROR_WARNING_AT)).toContain("5 errors or safety refusals");

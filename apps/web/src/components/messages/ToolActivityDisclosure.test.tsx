@@ -164,11 +164,11 @@ describe("ToolActivityDisclosure", () => {
       </ToolActivityDisclosure>,
     );
     expect(html).toContain('data-loop-guard="distinct_call_fan_out"');
-    expect(visibleText(html)).toContain("Stopped · Call fan-out limit 61 tools");
+    expect(visibleText(html)).toContain("Stopped Call fan-out limit 61 tools");
     expect(visibleText(html)).not.toContain("Done 61 tools");
     expect(html).toContain('data-testid="tool-run-meta"');
-    expect(visibleText(html)).toContain("claude-sonnet-4-5 · thinking: high · Daily check");
-    expect(visibleText(html)).toContain("61 calls · 6 errors");
+    expect(visibleText(html)).toContain("claude-sonnet-4-5 thinking: high Daily check");
+    expect(visibleText(html)).toContain("61 calls 6 errors");
     expect(html).toContain('data-testid="loop-guard-diagnostics"');
     expect(visibleText(html)).toContain("shell: exit code 1");
     expect(visibleText(html)).toContain("$ ls -la");
@@ -191,7 +191,7 @@ describe("ToolActivityDisclosure", () => {
       </ToolActivityDisclosure>,
     );
     expect(html).toContain('data-testid="tool-run-meta"');
-    expect(visibleText(html)).toContain("gpt-5 · user · 2 calls");
+    expect(visibleText(html)).toContain("gpt-5 user 2 calls");
     expect(visibleText(html)).not.toContain("thinking:");
     expect(visibleText(html)).not.toContain("0 errors");
   });

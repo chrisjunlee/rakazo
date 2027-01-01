@@ -22,7 +22,7 @@ export type LoopGuardReason =
   | "over_limit_actions"
   | "distinct_call_fan_out";
 
-export type LoopGuardDiagnostic = {
+type LoopGuardDiagnostic = {
   modelId?: string;
   thinkingLevel?: string | null;
   trigger: string;
