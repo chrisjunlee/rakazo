@@ -108,9 +108,9 @@ it("gives the extension its own Info.plist reference and a bundle name", () => {
       group.children?.some((child) => child.value === plist.value),
     );
     expect(members).toHaveLength(1);
-    expect(readFileSync(join(directory, "AgentNotifications/Info.plist"), "utf8")).toContain(
-      "<key>CFBundleName</key>",
-    );
+    const infoPlist = readFileSync(join(directory, "AgentNotifications/Info.plist"), "utf8");
+    expect(infoPlist).toContain("<key>CFBundleDisplayName</key><string>RockHyraxo</string>");
+    expect(infoPlist).toContain("<key>CFBundleName</key>");
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
