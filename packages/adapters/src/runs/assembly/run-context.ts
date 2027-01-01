@@ -234,6 +234,21 @@ export interface RunState {
   overLimitActionCalls: number;
   /** Distinct call digests per tool across the turn, regardless of narration or interleaving. */
   toolFanOut: ToolFanOutState;
+  /** Actual model ID and thinking level used by this run attempt (updated on model change). */
+  runModel?: { id: string; thinkingLevel: string | null };
+  /** Tools that already received a soft fan-out warning in this turn. */
+  fanOutWarnedTools?: Set<string>;
+  /** Whether the soft shell error/refusal warning was already appended in this turn. */
+  shellErrorWarned?: boolean;
+  /** Bounded diagnostics across this turn for loop-guard reporting and steps metadata. */
+  runToolDiagnostics?: {
+    total: number;
+    errors: number;
+    refused: number;
+    shellErrors?: number;
+    errorSummary: string[];
+    recentShellCommands: string[];
+  };
   /**
    * Whether outside content has entered the run. A run someone else started begins tainted,
    * and so does a later attempt, including one with restored untrusted tool results. It only
@@ -794,6 +809,46 @@ export function restoreTurnCheckpointEffects(
     // Decryption happens earlier and must still fail closed.
     return undefined;
   }
+}
+
+/** Resolve actual execution metadata to attach to finalized or loop-stopped `steps` blocks. */
+export async function resolveRunMeta(
+  ctx: RunContext,
+): Promise<NonNullable<Extract<MessageBlock, { kind: "steps" }>["runMeta"]>> {
+  const { run, state, deps } = ctx;
+  const diag = state.runToolDiagnostics;
+  const modelId = state.runModel?.id ?? run.modelId ?? undefined;
+  const thinkingLevel = state.runModel?.thinkingLevel ?? null;
+  let routineName: string | undefined;
+  if (run.trigger === "routine" && run.routineId) {
+    const routine = await Promise.resolve()
+      .then(() =>
+        deps.prisma.routine.findUnique({
+          where: { id: run.routineId! },
+          select: { name: true },
+        }),
+      )
+      .catch((error: unknown) => {
+        getLogger().warn("run.routine_name_lookup_failed", { error });
+        return null;
+      });
+    routineName = routine?.name ?? undefined;
+  }
+  const toolCount =
+    diag?.total ?? (state.reply.toolCalls.length > 0 ? state.reply.toolCalls.length : undefined);
+  const errorCount =
+    diag?.errors ??
+    (state.reply.toolOutcomes.size > 0
+      ? [...state.reply.toolOutcomes.values()].filter((outcome) => outcome === "failed").length
+      : undefined);
+  return {
+    ...(modelId ? { modelId } : {}),
+    thinkingLevel,
+    ...(run.trigger ? { trigger: run.trigger } : {}),
+    ...(routineName ? { routineName } : {}),
+    ...(toolCount !== undefined ? { toolCount } : {}),
+    ...(errorCount !== undefined ? { errorCount } : {}),
+  };
 }
 
 /** The group of the chat the run works for, which a helper's own thread does not carry. */

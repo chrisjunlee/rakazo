@@ -624,7 +624,7 @@ it("finishes the reply it had written before an approval, showing the approved s
     expect.objectContaining({
       outcome: "completed",
       blocks: [
-        {
+        expect.objectContaining({
           kind: "steps",
           steps: [
             expect.objectContaining({
@@ -634,7 +634,7 @@ it("finishes the reply it had written before an approval, showing the approved s
               outcomes: { succeeded: 1 },
             }),
           ],
-        },
+        }),
         { kind: "text", text: "Done" },
       ],
     }),
@@ -671,13 +671,13 @@ it("finishes the reply it had written before a takeover, showing the takeover st
     expect.objectContaining({
       outcome: "completed",
       blocks: [
-        {
+        expect.objectContaining({
           kind: "steps",
           steps: [
             expect.objectContaining({ label: "Browser act", count: 1 }),
             expect.objectContaining({ label: "Request takeover", count: 1 }),
           ],
-        },
+        }),
         { kind: "text", text: "Done" },
       ],
     }),

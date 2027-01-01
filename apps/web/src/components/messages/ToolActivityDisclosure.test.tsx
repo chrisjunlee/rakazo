@@ -136,6 +136,65 @@ describe("ToolActivityDisclosure", () => {
     expect(card.details()?.getAttribute("aria-expanded")).toBe("true");
     card.unmount();
   });
+
+  it("shows a warning badge and diagnostics block when stopped by loop guard", () => {
+    const html = renderToStaticMarkup(
+      <ToolActivityDisclosure
+        live={false}
+        stepCount={61}
+        durationMs={95_000}
+        runMeta={{
+          modelId: "claude-sonnet-4-5",
+          thinkingLevel: "high",
+          trigger: "routine",
+          routineName: "Daily check",
+          toolCount: 61,
+          errorCount: 6,
+        }}
+        loopGuard={{
+          reason: "distinct_call_fan_out",
+          tool: "shell",
+          count: 61,
+          failures: 6,
+          errorSummary: ["shell: exit code 1"],
+          recentCommands: ["ls -la"],
+        }}
+      >
+        <ToolSteps steps={[{ label: "Shell", count: 61 }]} />
+      </ToolActivityDisclosure>,
+    );
+    expect(html).toContain('data-loop-guard="distinct_call_fan_out"');
+    expect(visibleText(html)).toContain("Stopped · Call fan-out limit 61 tools");
+    expect(visibleText(html)).not.toContain("Done 61 tools");
+    expect(html).toContain('data-testid="tool-run-meta"');
+    expect(visibleText(html)).toContain("claude-sonnet-4-5 · thinking: high · Daily check");
+    expect(visibleText(html)).toContain("61 calls · 6 errors");
+    expect(html).toContain('data-testid="loop-guard-diagnostics"');
+    expect(visibleText(html)).toContain("shell: exit code 1");
+    expect(visibleText(html)).toContain("$ ls -la");
+  });
+
+  it("omits thinking level and zero error count from run metadata line", () => {
+    const html = renderToStaticMarkup(
+      <ToolActivityDisclosure
+        live={false}
+        stepCount={2}
+        runMeta={{
+          modelId: "gpt-5",
+          thinkingLevel: null,
+          trigger: "user",
+          toolCount: 2,
+          errorCount: 0,
+        }}
+      >
+        <ToolSteps steps={[{ label: "Shell", count: 2 }]} />
+      </ToolActivityDisclosure>,
+    );
+    expect(html).toContain('data-testid="tool-run-meta"');
+    expect(visibleText(html)).toContain("gpt-5 · user · 2 calls");
+    expect(visibleText(html)).not.toContain("thinking:");
+    expect(visibleText(html)).not.toContain("0 errors");
+  });
 });
 
 describe("ToolSteps", () => {

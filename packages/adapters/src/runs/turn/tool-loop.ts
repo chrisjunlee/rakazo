@@ -13,8 +13,33 @@ const FAN_OUT_STOP_PREFIX = "I stopped after reaching ";
 const FAN_OUT_STOP_SUFFIX =
   " in one turn so I don't run indefinitely. Reply to continue if you want me to keep going, or narrow the request.";
 const LOOP_GUARD_STOP_PATTERN = new RegExp(
-  `^(?:${LOOP_GUARD_STOP_PREFIX}.+${LOOP_GUARD_STOP_COUNT_PATTERN}\\d+${LOOP_GUARD_STOP_SUFFIX.replaceAll(".", "\\.")}|${FAN_OUT_STOP_PREFIX}\\d+ distinct .+ calls${FAN_OUT_STOP_SUFFIX.replaceAll(".", "\\.")})$`,
+  `^(?:${LOOP_GUARD_STOP_PREFIX}.+${LOOP_GUARD_STOP_COUNT_PATTERN}\\d+${LOOP_GUARD_STOP_SUFFIX.replaceAll(".", "\\.")}|${FAN_OUT_STOP_PREFIX}\\d+ distinct .+ calls${FAN_OUT_STOP_SUFFIX.replaceAll(".", "\\.")})(?:\\n\\nDiagnostics:\\n[\\s\\S]*)?$`,
 );
+
+export type LoopGuardReason =
+  | "repeated_calls"
+  | "repeated_results"
+  | "over_limit_actions"
+  | "distinct_call_fan_out";
+
+export type LoopGuardDiagnostic = {
+  modelId?: string;
+  thinkingLevel?: string | null;
+  trigger: string;
+  routineName?: string;
+  reason: LoopGuardReason;
+  toolCount: number;
+  errorCount: number;
+  errorSummary?: string[];
+  recentCommands?: string[];
+};
+
+const LOOP_GUARD_REASON_LABELS: Record<LoopGuardReason, string> = {
+  repeated_calls: "repeated identical/similar calls",
+  repeated_results: "repeated identical results",
+  over_limit_actions: "consecutive over-limit action batches",
+  distinct_call_fan_out: "distinct call fan-out limit",
+};
 
 /**
  * Which run stopped the loop and the count its stop message gives: one call repeated exactly,
@@ -54,6 +79,39 @@ export function fanOutStopText(toolName: string, count: number): string {
   return `${FAN_OUT_STOP_PREFIX}${count} distinct ${toolName} calls${FAN_OUT_STOP_SUFFIX}`;
 }
 
+export function fanOutWarningText(
+  toolName: string,
+  count: number,
+  limit = MAX_DISTINCT_CALLS_PER_TOOL,
+): string {
+  return `Warning: You have made ${count} distinct ${toolName} calls in this turn (limit: ${limit}). Start wrapping up now: summarize your progress, report any blockers or errors, avoid making further distinct ${toolName} calls, and stop cleanly.`;
+}
+
+export function shellErrorWarningText(errorCount: number): string {
+  return `Warning: Shell commands have hit ${errorCount} errors or safety refusals in this turn. Avoid retrying failing commands; summarize what failed, note any blockers, and wrap up cleanly.`;
+}
+
+export function formatLoopGuardStopMessage(baseText: string, diag: LoopGuardDiagnostic): string {
+  const runParts = [
+    diag.routineName ? `${diag.trigger} (${diag.routineName})` : diag.trigger,
+    diag.modelId ? `model: ${diag.modelId}` : undefined,
+    diag.thinkingLevel ? `thinking: ${diag.thinkingLevel}` : undefined,
+  ].filter(Boolean);
+  const lines = [
+    "Diagnostics:",
+    `- Run: ${runParts.join(" · ")}`,
+    `- Reason: ${LOOP_GUARD_REASON_LABELS[diag.reason]} (${diag.reason})`,
+    `- Calls: ${diag.toolCount} total, ${diag.errorCount} ${diag.errorCount === 1 ? "error" : "errors"}`,
+  ];
+  if (diag.errorSummary?.length) {
+    lines.push(`- Errors: ${diag.errorSummary.join(" | ")}`);
+  }
+  if (diag.recentCommands?.length) {
+    lines.push(`- Recent commands: ${diag.recentCommands.join(" | ")}`);
+  }
+  return `${baseText}\n\n${lines.join("\n")}`;
+}
+
 export function isLoopGuardStopText(text: string): boolean {
   return LOOP_GUARD_STOP_PATTERN.test(text);
 }
@@ -74,6 +132,10 @@ export const MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS = 4;
 export const MAX_ACTIONS_PER_CALL = 24;
 /** Distinct calls allowed for any single tool within one turn before stopping early. */
 export const MAX_DISTINCT_CALLS_PER_TOOL = 60;
+/** Distinct calls per tool in one turn that trigger a soft wrap-up warning to the model. */
+export const FAN_OUT_WARNING_AT = 45;
+/** Shell errors or safety refusals in one turn that trigger a soft wrap-up warning to the model. */
+export const SHELL_ERROR_WARNING_AT = 5;
 
 /**
  * Distinct canonical call digests seen per tool in one turn, kept independent of narration text

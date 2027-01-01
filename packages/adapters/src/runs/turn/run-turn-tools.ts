@@ -1,3 +1,4 @@
+import type { MessageBlock } from "@rakazo/contracts";
 import { humanizeToolName, isBackgroundRunTrigger } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { isToolPauseResult } from "../../approvals/approval-effect.js";
@@ -5,6 +6,7 @@ import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
 import { clearRoutineBackoff } from "../../routines/routine-backoff.js";
 import { connectorStepNames } from "../../runtime/pi/tools/tool-activity.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { resolveRunMeta } from "../assembly/run-context.js";
 import { publishMessage, redactBlocks } from "../assembly/run-messages.js";
 import {
   conversationRetentionMessages,
@@ -27,11 +29,13 @@ import {
   toolCompletionFromResult,
   toolCompletionOutcome,
 } from "./tool-completion-audit.js";
+import type { LoopGuardReason } from "./tool-loop.js";
 import {
   advanceOverLimitActionCalls,
   advanceToolCallLoopGuard,
   advanceToolFanOut,
   fanOutStopText,
+  formatLoopGuardStopMessage,
   loopGuardStop,
   loopGuardStopText,
   MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS,
@@ -205,18 +209,63 @@ async function stopStuckToolLoop(ctx: RunContext, toolName: string, reason: Loop
   // Calls that had not finished when the loop was stopped never ran to the end.
   reply.messageSegments = withReplyToolOutcomes(reply, "stopped");
   if (!(await renewRunLease(deps, runId, workerId, fence))) return;
-  if (reply.messageSegments.length > 0) {
-    await publishMessage(deps, run, "bot", redactBlocks(reply.messageSegments, ctx.secrets));
+  const loop = loopGuardStop(ctx.state.toolCallStreak);
+  const loopReason: LoopGuardReason =
+    reason.kind === "over_limit_actions"
+      ? "over_limit_actions"
+      : reason.kind === "fan_out"
+        ? "distinct_call_fan_out"
+        : loop.kind === "same_result"
+          ? "repeated_results"
+          : "repeated_calls";
+  const loopCount = reason.kind === "streak" ? loop.count : reason.count;
+  const loopFailures = reason.kind === "fan_out" ? 0 : (ctx.state.toolCallStreak.failures ?? 0);
+  const runMeta = await resolveRunMeta(ctx);
+  const diag = ctx.state.runToolDiagnostics;
+  const loopGuard: NonNullable<Extract<MessageBlock, { kind: "steps" }>["loopGuard"]> = {
+    reason: loopReason,
+    tool: toolName,
+    count: loopCount,
+    failures: loopFailures,
+    ...(diag?.errorSummary.length ? { errorSummary: diag.errorSummary } : {}),
+    ...(diag?.recentShellCommands.length ? { recentCommands: diag.recentShellCommands } : {}),
+  };
+  const humanName = humanizeToolName(toolName);
+  const lastStepsIndex = reply.messageSegments.findLastIndex((block) => block.kind === "steps");
+  if (lastStepsIndex >= 0) {
+    const stepBlock = reply.messageSegments[lastStepsIndex] as Extract<
+      MessageBlock,
+      { kind: "steps" }
+    >;
+    reply.messageSegments[lastStepsIndex] = { ...stepBlock, runMeta, loopGuard };
+  } else {
+    reply.messageSegments.push({
+      kind: "steps",
+      steps: [{ label: humanName, count: Math.max(1, loopCount) }],
+      runMeta,
+      loopGuard,
+    });
   }
+  await publishMessage(deps, run, "bot", redactBlocks(reply.messageSegments, ctx.secrets));
   await ctx.computer.checkpoint.flush();
   ctx.state.terminalCheckpointComplete = true;
-  const humanName = humanizeToolName(toolName);
-  const stuckText =
+  const baseStuckText =
     reason.kind === "over_limit_actions"
       ? overLimitStopText(humanName, reason.count)
       : reason.kind === "fan_out"
         ? fanOutStopText(humanName, MAX_DISTINCT_CALLS_PER_TOOL)
         : loopGuardStopText(humanName, ctx.state.toolCallStreak);
+  const stuckText = formatLoopGuardStopMessage(baseStuckText, {
+    modelId: runMeta.modelId,
+    thinkingLevel: runMeta.thinkingLevel,
+    trigger: run.trigger,
+    routineName: runMeta.routineName,
+    reason: loopReason,
+    toolCount: runMeta.toolCount ?? loopCount,
+    errorCount: runMeta.errorCount ?? loopFailures,
+    errorSummary: diag?.errorSummary,
+    recentCommands: diag?.recentShellCommands,
+  });
   await ctx.settleRunningHelpers();
   const answeredMessageIds = await conversationRetentionMessages(ctx);
   const stopped = await deps.events.finalizeRun({
@@ -233,7 +282,6 @@ async function stopStuckToolLoop(ctx: RunContext, toolName: string, reason: Loop
   });
   if (!stopped) return;
   await enqueueConversationRetention(ctx, answeredMessageIds);
-  const loop = loopGuardStop(ctx.state.toolCallStreak);
   logLoopGuardStop(
     {
       spaceId: run.spaceId,
@@ -244,17 +292,16 @@ async function stopStuckToolLoop(ctx: RunContext, toolName: string, reason: Loop
     },
     {
       tool: toolName,
-      reason:
-        reason.kind === "over_limit_actions"
-          ? "over_limit_actions"
-          : reason.kind === "fan_out"
-            ? "distinct_call_fan_out"
-            : loop.kind === "same_result"
-              ? "repeated_results"
-              : "repeated_calls",
-      count: reason.kind === "streak" ? loop.count : reason.count,
-      failures: reason.kind === "fan_out" ? 0 : (ctx.state.toolCallStreak.failures ?? 0),
+      reason: loopReason,
+      count: loopCount,
+      failures: loopFailures,
       ...(reason.kind === "streak" && reason.refusal ? { refusal: reason.refusal } : {}),
+      ...(runMeta.modelId ? { modelId: runMeta.modelId } : {}),
+      ...(runMeta.thinkingLevel !== undefined ? { thinkingLevel: runMeta.thinkingLevel } : {}),
+      ...(run.routineId ? { routineId: run.routineId } : {}),
+      ...(diag
+        ? { toolTotal: diag.total, toolErrors: diag.errors, toolRefused: diag.refused }
+        : {}),
     },
     ctx.secrets,
   );

@@ -366,6 +366,33 @@ export const MessageBlock = z.discriminatedUnion("kind", [
       }),
     ),
     durationMs: z.number().int().nonnegative().optional(),
+    /** Execution metadata recorded when finalizing a tool-using run. */
+    runMeta: z
+      .object({
+        modelId: z.string().optional(),
+        thinkingLevel: z.string().nullable().optional(),
+        trigger: z.string().optional(),
+        routineName: z.string().optional(),
+        toolCount: z.number().int().nonnegative().optional(),
+        errorCount: z.number().int().nonnegative().optional(),
+      })
+      .optional(),
+    /** Diagnostics attached when the loop guard stops a run early. */
+    loopGuard: z
+      .object({
+        reason: z.enum([
+          "repeated_calls",
+          "repeated_results",
+          "over_limit_actions",
+          "distinct_call_fan_out",
+        ]),
+        tool: z.string(),
+        count: z.number().int().nonnegative(),
+        failures: z.number().int().nonnegative(),
+        errorSummary: z.array(z.string()).optional(),
+        recentCommands: z.array(z.string()).optional(),
+      })
+      .optional(),
     /** A quiet peer turn's collapsed work, kept in the transcript. */
     peerInline: z.literal(true).optional(),
     /** The final peer reply for conversation retention, separate from working notes. */

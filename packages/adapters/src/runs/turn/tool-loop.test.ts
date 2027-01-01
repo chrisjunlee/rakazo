@@ -5,13 +5,18 @@ import {
   advanceOverLimitActionCalls,
   advanceToolCallLoopGuard,
   advanceToolFanOut,
+  FAN_OUT_WARNING_AT,
   fanOutStopText,
+  fanOutWarningText,
+  formatLoopGuardStopMessage,
   isLoopGuardStopText,
   loopGuardStop,
   loopGuardStopText,
   MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS,
   MAX_DISTINCT_CALLS_PER_TOOL,
   overLimitStopText,
+  SHELL_ERROR_WARNING_AT,
+  shellErrorWarningText,
   toolCallStreakLength,
   toolResultFingerprint,
 } from "./tool-loop.js";
@@ -660,5 +665,38 @@ describe("fanOutStopText", () => {
     expect(text).toContain("Reply to continue");
     expect(isLoopGuardStopText(text)).toBe(true);
     expect(isLoopGuardStopText("An ordinary reply")).toBe(false);
+  });
+});
+
+describe("soft warnings and diagnostic stop messages", () => {
+  it("formats fan-out and shell error warnings with thresholds", () => {
+    expect(FAN_OUT_WARNING_AT).toBe(45);
+    expect(SHELL_ERROR_WARNING_AT).toBe(5);
+    expect(fanOutWarningText("Shell", FAN_OUT_WARNING_AT)).toContain("45 distinct Shell calls");
+    expect(fanOutWarningText("Shell", FAN_OUT_WARNING_AT)).toContain("limit: 60");
+    expect(shellErrorWarningText(SHELL_ERROR_WARNING_AT)).toContain("5 errors or safety refusals");
+  });
+
+  it("appends concise diagnostics while staying recognized by isLoopGuardStopText", () => {
+    const base = fanOutStopText("Shell", MAX_DISTINCT_CALLS_PER_TOOL);
+    const formatted = formatLoopGuardStopMessage(base, {
+      modelId: "claude-sonnet-4-5",
+      thinkingLevel: "high",
+      trigger: "routine",
+      routineName: "Daily check",
+      reason: "distinct_call_fan_out",
+      toolCount: 61,
+      errorCount: 6,
+      errorSummary: ["shell: exit code 1"],
+      recentCommands: ["ls -la"],
+    });
+    expect(formatted).toContain("Diagnostics:");
+    expect(formatted).toContain("routine (Daily check)");
+    expect(formatted).toContain("model: claude-sonnet-4-5");
+    expect(formatted).toContain("thinking: high");
+    expect(formatted).toContain("61 total, 6 errors");
+    expect(formatted).toContain("shell: exit code 1");
+    expect(formatted).toContain("ls -la");
+    expect(isLoopGuardStopText(formatted)).toBe(true);
   });
 });

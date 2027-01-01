@@ -3,6 +3,7 @@ import { isModelImageBlock, modelRoleConnectionId } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   containsMeetingTranscript,
+  humanizeToolName,
   isAppConnectionFollowUp,
   redactSecrets,
 } from "@rakazo/core";
@@ -14,6 +15,7 @@ import {
   storedMessageBlocks,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { isTerminatingReplyResult, isToolPauseResult } from "../../approvals/approval-effect.js";
 import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
 import { prepareRoutineScript } from "../../routines/routine-script.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
@@ -49,8 +51,21 @@ import {
 import { applyTool } from "../tools/run-tools.js";
 import { consumeRunEvents, handbackSaveTarget } from "./run-turn.js";
 import { claimRunSteering } from "./run-turn-images.js";
-import { appendToolCompletionAudit, toolCompletionOutcome } from "./tool-completion-audit.js";
-import { toolResultFingerprint } from "./tool-loop.js";
+import {
+  appendToolCompletionAudit,
+  SECRET_TOOL,
+  toolCompletionOutcome,
+} from "./tool-completion-audit.js";
+import {
+  FAN_OUT_WARNING_AT,
+  fanOutWarningText,
+  MAX_DISTINCT_CALLS_PER_TOOL,
+  SHELL_ERROR_WARNING_AT,
+  shellErrorWarningText,
+  toolResultFingerprint,
+} from "./tool-loop.js";
+import { refusalCode } from "./tool-refusal.js";
+import { toolResultError } from "./tool-result-error.js";
 import { keepToolStepResult } from "./tool-step-calls.js";
 
 export async function runModelTurn(
@@ -398,6 +413,17 @@ function modelTurnRequest(
       }
       activeModel["model.provider"] = provider;
       activeModel["model.id"] = modelId;
+      if (!computerMode) {
+        const matchedFallback = fallbackModels.find(
+          (candidate) => candidate.provider === provider && candidate.modelId === modelId,
+        );
+        state.runModel = {
+          id: modelId,
+          thinkingLevel: matchedFallback
+            ? (matchedFallback.thinkingLevel ?? null)
+            : (state.runModel?.thinkingLevel ?? null),
+        };
+      }
     },
     resumeFromCheckpoint: takeoverResume?.checkpoint,
     turnCheckpoint,
@@ -417,8 +443,32 @@ function modelTurnRequest(
     executeTool: scripted
       ? undefined
       : async (name, args, executionId, route, observer) => {
+          state.runToolDiagnostics ??= {
+            total: 0,
+            errors: 0,
+            refused: 0,
+            shellErrors: 0,
+            errorSummary: [],
+            recentShellCommands: [],
+          };
+          const diag = state.runToolDiagnostics;
+          diag.total += 1;
+          if (name === "shell") {
+            const command = (args as { command?: unknown } | null)?.command;
+            if (typeof command === "string" && command.trim()) {
+              pushBoundedDiagnostic(
+                diag.recentShellCommands,
+                redactSecrets(command.trim().slice(0, 120), runSecrets),
+              );
+            }
+          }
           try {
-            return await applyTool(ctx, name, args, executionId, route, observer);
+            const result = await applyTool(ctx, name, args, executionId, route, observer);
+            recordToolResultDiagnostics(diag, name, result, runSecrets);
+            return appendToolSoftWarnings(ctx, name, result, diag);
+          } catch (error) {
+            recordToolErrorDiagnostics(diag, name, error, runSecrets);
+            throw error;
           } finally {
             await keepTurnForComputerRetry(ctx, executionId);
           }
@@ -492,6 +542,112 @@ function modelTurnRequest(
  * call, so the next attempt resumes here instead of asking the model for the whole turn again,
  * whose new wording would repeat what earlier calls already did under new effect keys.
  */
+const MAX_DIAGNOSTIC_ITEMS = 5;
+
+function pushBoundedDiagnostic(items: string[], entry: string) {
+  const cleaned = entry.replace(/\s+/g, " ").trim().slice(0, 160);
+  if (!cleaned) return;
+  items.push(cleaned);
+  if (items.length > MAX_DIAGNOSTIC_ITEMS) items.splice(0, items.length - MAX_DIAGNOSTIC_ITEMS);
+}
+
+function shellExitCode(result: unknown): number | undefined {
+  for (const value of [result, (result as { details?: unknown } | null)?.details]) {
+    if (!value || typeof value !== "object") continue;
+    const { code, exitCode } = value as { code?: unknown; exitCode?: unknown };
+    if (typeof code === "number") return code;
+    if (typeof exitCode === "number") return exitCode;
+  }
+  return undefined;
+}
+
+function recordToolErrorDiagnostics(
+  diag: NonNullable<RunContext["state"]["runToolDiagnostics"]>,
+  name: string,
+  error: unknown,
+  secrets: string[],
+  refused = false,
+) {
+  diag.errors += 1;
+  if (refused) diag.refused += 1;
+  if (name === "shell") diag.shellErrors = (diag.shellErrors ?? 0) + 1;
+  if (SECRET_TOOL.test(name)) return;
+  const text =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : JSON.stringify(error);
+  if (text) pushBoundedDiagnostic(diag.errorSummary, `${name}: ${redactSecrets(text, secrets)}`);
+}
+
+function recordToolResultDiagnostics(
+  diag: NonNullable<RunContext["state"]["runToolDiagnostics"]>,
+  name: string,
+  result: unknown,
+  secrets: string[],
+) {
+  const refused = refusalCode(result) !== undefined;
+  const err = toolResultError(result);
+  if (refused || err !== undefined) {
+    recordToolErrorDiagnostics(
+      diag,
+      name,
+      refused ? `refused (${refusalCode(result)})` : err,
+      secrets,
+      refused,
+    );
+    return;
+  }
+  if (name === "shell") {
+    const code = shellExitCode(result);
+    if (code !== undefined && code !== 0) {
+      recordToolErrorDiagnostics(diag, name, `exit code ${code}`, secrets);
+    }
+  }
+}
+
+function appendToolSoftWarnings<T>(
+  ctx: RunContext,
+  name: string,
+  result: T,
+  diag: NonNullable<RunContext["state"]["runToolDiagnostics"]>,
+): T {
+  if (
+    ctx.state.approval.pausePending ||
+    !result ||
+    typeof result !== "object" ||
+    isToolPauseResult(result) ||
+    isTerminatingReplyResult(result)
+  ) {
+    return result;
+  }
+  const content = (result as { content?: unknown }).content;
+  if (!Array.isArray(content)) return result;
+  const warnings: string[] = [];
+  const fanOutCount = ctx.state.toolFanOut.get(name)?.size ?? 0;
+  if (fanOutCount >= FAN_OUT_WARNING_AT && fanOutCount <= MAX_DISTINCT_CALLS_PER_TOOL) {
+    ctx.state.fanOutWarnedTools ??= new Set();
+    const warned = ctx.state.fanOutWarnedTools;
+    if (!warned.has(name)) {
+      warned.add(name);
+      warnings.push(fanOutWarningText(humanizeToolName(name), fanOutCount));
+    }
+  }
+  if (name === "shell" && !ctx.state.shellErrorWarned) {
+    const shellErrors = diag.shellErrors ?? 0;
+    if (shellErrors >= SHELL_ERROR_WARNING_AT) {
+      ctx.state.shellErrorWarned = true;
+      warnings.push(shellErrorWarningText(shellErrors));
+    }
+  }
+  if (warnings.length === 0) return result;
+  return {
+    ...result,
+    content: [...content, { type: "text", text: warnings.join("\n\n") }],
+  } as T;
+}
+
 async function keepTurnForComputerRetry(ctx: RunContext, executionId: string) {
   const pending = ctx.state.effects.pendingTurnCheckpoints;
   const capture = pending.get(executionId);

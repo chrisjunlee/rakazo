@@ -1043,15 +1043,17 @@ describe("notes that can't be posted as messages", () => {
       },
     });
     const blocks = finalizeRun.mock.calls[0]![0].blocks;
-    expect(blocks).toContainEqual({
-      kind: "steps",
-      steps: [
-        expect.objectContaining({
-          count: 2,
-          calls: [{ viaCodeMode: true }, { viaCodeMode: true }],
-        }),
-      ],
-    });
+    expect(blocks).toContainEqual(
+      expect.objectContaining({
+        kind: "steps",
+        steps: [
+          expect.objectContaining({
+            count: 2,
+            calls: [{ viaCodeMode: true }, { viaCodeMode: true }],
+          }),
+        ],
+      }),
+    );
   });
 
   it("keeps an answer written before the last step and replies with what follows it", async () => {
@@ -1064,19 +1066,21 @@ describe("notes that can't be posted as messages", () => {
       ],
     });
     expect(finalText(finalizeRun)).toBe("Saved.");
-    expect(finalizeRun.mock.calls[0]![0].blocks).toContainEqual({
-      kind: "steps",
-      steps: [
-        {
-          label: "Save event",
-          tool: "save_event",
-          count: 1,
-          note: "The meeting is with Anna.",
-          // What the call was made with, for a later turn to replay.
-          calls: [{ arguments: "{}" }],
-        },
-      ],
-    });
+    expect(finalizeRun.mock.calls[0]![0].blocks).toContainEqual(
+      expect.objectContaining({
+        kind: "steps",
+        steps: [
+          {
+            label: "Save event",
+            tool: "save_event",
+            count: 1,
+            note: "The meeting is with Anna.",
+            // What the call was made with, for a later turn to replay.
+            calls: [{ arguments: "{}" }],
+          },
+        ],
+      }),
+    );
   });
 
   it("brings every working-line note back, in order, when nothing follows the last step", async () => {

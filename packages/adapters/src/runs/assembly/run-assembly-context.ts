@@ -192,6 +192,9 @@ export async function createRunContext(
     toolCallStreak: { key: undefined, count: 0 },
     overLimitActionCalls: 0,
     toolFanOut: new Map(),
+    runModel: parts.model.runModelId
+      ? { id: parts.model.runModelId, thinkingLevel: parts.model.thinkingLevel ?? null }
+      : undefined,
     toolResults: new Map(),
     tainted: initiallyTainted,
     taintedBeyondOwnComputer: initiallyTainted,

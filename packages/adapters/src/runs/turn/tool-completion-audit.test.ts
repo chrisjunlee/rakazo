@@ -72,6 +72,12 @@ describe("loop guard stop log", () => {
       reason: "distinct_call_fan_out",
       count: 61,
       failures: 0,
+      modelId: "claude-sonnet-4-5",
+      thinkingLevel: null,
+      routineId: "routine-1",
+      toolTotal: 61,
+      toolErrors: 4,
+      toolRefused: 2,
     });
     expect(sink.events).toEqual([
       expect.objectContaining({
@@ -91,6 +97,12 @@ describe("loop guard stop log", () => {
         "loop.reason": "distinct_call_fan_out",
         "loop.count": 61,
         "loop.failures": 0,
+        "model.id": "claude-sonnet-4-5",
+        "model.thinking_level": null,
+        "routine.id": "routine-1",
+        "tool.total": 61,
+        "tool.errors": 4,
+        "tool.refused": 2,
       }),
     ]);
   });

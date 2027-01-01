@@ -437,6 +437,8 @@ export const MessageView = memo(function MessageView({
                         live={false}
                         stepCount={toolStepCount(block.steps)}
                         durationMs={block.durationMs}
+                        runMeta={block.runMeta}
+                        loopGuard={block.loopGuard}
                       >
                         <ToolSteps steps={block.steps} />
                       </ToolActivityDisclosure>
@@ -491,6 +493,8 @@ export const MessageView = memo(function MessageView({
                 steps={block.steps}
                 stepCount={toolStepCount(block.steps)}
                 durationMs={block.durationMs}
+                runMeta={block.runMeta}
+                loopGuard={block.loopGuard}
               />
             );
           }

@@ -7,7 +7,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@rakazo/ui-web/components/ui/collapsible";
-import { ChevronRight } from "lucide-react";
+import { AlertTriangle, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Fragment, useState } from "react";
 import {
@@ -17,7 +17,32 @@ import {
   toolStepCount,
 } from "../../lib/chat/tool-activity-view";
 
-type ToolStep = Extract<ThreadMessage["blocks"][number], { kind: "steps" }>["steps"][number];
+type StepsBlock = Extract<ThreadMessage["blocks"][number], { kind: "steps" }>;
+type ToolStep = StepsBlock["steps"][number];
+type RunMeta = StepsBlock["runMeta"];
+type LoopGuard = StepsBlock["loopGuard"];
+
+const LOOP_GUARD_REASON_LABELS: Record<NonNullable<LoopGuard>["reason"], string> = {
+  repeated_calls: "Repeated calls",
+  repeated_results: "Repeated results",
+  over_limit_actions: "Over action limit",
+  distinct_call_fan_out: "Call fan-out limit",
+};
+
+function formatRunMetaLine(runMeta: NonNullable<RunMeta>): string {
+  const parts: string[] = [];
+  if (runMeta.modelId) parts.push(runMeta.modelId);
+  if (runMeta.thinkingLevel) parts.push(`thinking: ${runMeta.thinkingLevel}`);
+  if (runMeta.routineName) parts.push(runMeta.routineName);
+  else if (runMeta.trigger) parts.push(runMeta.trigger);
+  if (runMeta.toolCount !== undefined) {
+    parts.push(`${runMeta.toolCount} ${runMeta.toolCount === 1 ? "call" : "calls"}`);
+  }
+  if (runMeta.errorCount !== undefined && runMeta.errorCount > 0) {
+    parts.push(`${runMeta.errorCount} ${runMeta.errorCount === 1 ? "error" : "errors"}`);
+  }
+  return parts.join(" · ");
+}
 
 /** While a run is live, only the most recent steps are listed so a long run does not push the chat down. */
 export const LIVE_TOOL_STEP_WINDOW = 6;
@@ -86,26 +111,33 @@ export function ToolActivityDisclosure({
   live,
   stepCount,
   durationMs,
+  runMeta,
+  loopGuard,
   children,
 }: {
   live: boolean;
   stepCount: number;
   durationMs?: number;
+  runMeta?: RunMeta;
+  loopGuard?: LoopGuard;
   children: ReactNode;
 }) {
   const duration = formatCompactDuration(durationMs);
   const toolCount = stepCount;
+  const stoppedByGuard = !live && loopGuard !== undefined;
+  const metaLine = runMeta ? formatRunMetaLine(runMeta) : "";
   return (
     <Collapsible
       key={live ? "working" : "actions"}
       defaultOpen={live}
       data-testid="tool-activity"
       data-live={live || undefined}
+      data-loop-guard={stoppedByGuard ? loopGuard.reason : undefined}
       className="group"
     >
       <CollapsibleTrigger
         className={`flex min-h-6 w-fit cursor-pointer list-none items-center gap-1 rounded-md py-0.5 pe-1.5 text-body-sm font-medium outline-none hover:text-foreground/75 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
-          live ? "text-foreground/75" : "text-muted-foreground"
+          stoppedByGuard ? "text-warning" : live ? "text-foreground/75" : "text-muted-foreground"
         }`}
       >
         <ChevronRight
@@ -115,7 +147,14 @@ export function ToolActivityDisclosure({
           className="transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
         />
         <span className="flex items-center gap-2">
-          <span>{live ? <Trans>Working…</Trans> : <Trans>Done</Trans>}</span>
+          {stoppedByGuard ? (
+            <span className="inline-flex items-center gap-1">
+              <AlertTriangle aria-hidden size={13} strokeWidth={2} />
+              <Trans>Stopped · {LOOP_GUARD_REASON_LABELS[loopGuard.reason]}</Trans>
+            </span>
+          ) : (
+            <span>{live ? <Trans>Working…</Trans> : <Trans>Done</Trans>}</span>
+          )}
           <span>
             <Plural value={toolCount} one="# tool" other="# tools" />
           </span>
@@ -123,7 +162,47 @@ export function ToolActivityDisclosure({
         </span>
       </CollapsibleTrigger>
       <CollapsibleContent hiddenUntilFound>
-        <div className="ms-[7px] mt-0.5 border-s border-border ps-3">{children}</div>
+        <div className="ms-[7px] mt-0.5 space-y-1.5 border-s border-border ps-3">
+          {metaLine ? (
+            <div className="text-label text-muted-foreground" data-testid="tool-run-meta" dir="ltr">
+              {metaLine}
+            </div>
+          ) : null}
+          {loopGuard ? (
+            <div
+              className="space-y-1 rounded-md border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-label text-foreground/85"
+              data-testid="loop-guard-diagnostics"
+              dir="ltr"
+            >
+              <div className="font-medium text-warning">
+                {LOOP_GUARD_REASON_LABELS[loopGuard.reason]} · {loopGuard.tool} ({loopGuard.count}
+                {loopGuard.failures > 0
+                  ? `, ${loopGuard.failures} ${loopGuard.failures === 1 ? "failure" : "failures"}`
+                  : ""}
+                )
+              </div>
+              {loopGuard.errorSummary?.length ? (
+                <ul className="space-y-0.5 text-muted-foreground">
+                  {loopGuard.errorSummary.map((line, index) => (
+                    <li key={index} className="truncate" title={line}>
+                      {line}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {loopGuard.recentCommands?.length ? (
+                <div className="space-y-0.5 font-mono text-caption text-muted-foreground">
+                  {loopGuard.recentCommands.map((cmd, index) => (
+                    <div key={index} className="truncate" title={cmd}>
+                      $ {cmd}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {children}
+        </div>
       </CollapsibleContent>
     </Collapsible>
   );
@@ -137,16 +216,26 @@ export function StandaloneToolActivity({
   steps,
   stepCount,
   durationMs,
+  runMeta,
+  loopGuard,
 }: {
   live: boolean;
   steps: readonly ToolStep[];
   stepCount: number;
   durationMs?: number;
+  runMeta?: RunMeta;
+  loopGuard?: LoopGuard;
 }) {
   return (
     <div className="flex justify-start" dir="ltr" data-testid="tool-activity-line">
       <div className="max-w-full min-w-0 ps-1">
-        <ToolActivityDisclosure live={live} stepCount={stepCount} durationMs={durationMs}>
+        <ToolActivityDisclosure
+          live={live}
+          stepCount={stepCount}
+          durationMs={durationMs}
+          runMeta={runMeta}
+          loopGuard={loopGuard}
+        >
           <ToolSteps
             steps={steps}
             currentIndex={live ? steps.length - 1 : undefined}
@@ -311,6 +400,8 @@ export function ToolOnlyNarration({
             steps={block.steps}
             stepCount={toolStepCount(block.steps)}
             durationMs={block.durationMs}
+            runMeta={block.runMeta}
+            loopGuard={block.loopGuard}
           />
         ) : block.kind === "thinking" ? (
           <StandaloneThinkingActivity key={i} text={block.text} live={false} />

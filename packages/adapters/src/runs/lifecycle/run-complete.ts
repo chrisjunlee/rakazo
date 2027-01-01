@@ -41,6 +41,7 @@ import {
   returnParentHelperOutcomeForResultWake,
 } from "../../tasks/background-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { resolveRunMeta } from "../assembly/run-context.js";
 import { redactBlocks } from "../assembly/run-messages.js";
 import {
   completionMessageSegments,
@@ -172,12 +173,21 @@ export async function completeRun(ctx: RunContext) {
     quietBlocks && quietReturn === "sent"
       ? quietBlocks
       : await quietPeerUpdateBlocks(ctx, replyBlocks);
-  const visibleBlocks =
+  const rawVisibleBlocks =
     quietReturn === "undelivered"
       ? blocks.map((block) =>
           block.kind === "text" ? { ...block, peerInline: true as const } : block,
         )
       : blocks;
+  const lastStepsIndex = rawVisibleBlocks.findLastIndex((block) => block.kind === "steps");
+  const visibleBlocks =
+    lastStepsIndex >= 0
+      ? await resolveRunMeta(ctx).then((runMeta) =>
+          rawVisibleBlocks.map((block, index) =>
+            index === lastStepsIndex && block.kind === "steps" ? { ...block, runMeta } : block,
+          ),
+        )
+      : rawVisibleBlocks;
   // An answer that could not reach its requester is the only copy, so the user hears of it.
   const marksUnread =
     !silentEnd &&

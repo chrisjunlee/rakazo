@@ -5,6 +5,7 @@ import { RunHistoryWriteError } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { isToolPauseResult } from "../../approvals/approval-effect.js";
 import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
+import type { LoopGuardReason } from "./tool-loop.js";
 import type { ToolRefusal } from "./tool-refusal.js";
 import { refusalCode } from "./tool-refusal.js";
 import { isFailedToolResult, toolResultError } from "./tool-result-error.js";
@@ -214,11 +215,17 @@ export function logLoopGuardStop(
   target: RunLogTarget,
   stop: {
     tool: string;
-    reason: "repeated_calls" | "repeated_results" | "over_limit_actions" | "distinct_call_fan_out";
+    reason: LoopGuardReason;
     count: number;
     /** How many of the repeated calls in a row came back failed. */
     failures: number;
     refusal?: ToolRefusal;
+    modelId?: string;
+    thinkingLevel?: string | null;
+    routineId?: string | null;
+    toolTotal?: number;
+    toolErrors?: number;
+    toolRefused?: number;
   },
   secrets: string[] = [],
 ): void {
@@ -230,5 +237,11 @@ export function logLoopGuardStop(
     "loop.failures": stop.failures,
     ...(stop.refusal?.target ? { "tool.target": stop.refusal.target } : {}),
     ...(stop.refusal ? { "tool.refusal": stop.refusal.code } : {}),
+    ...(stop.modelId ? { "model.id": stop.modelId } : {}),
+    ...(stop.thinkingLevel !== undefined ? { "model.thinking_level": stop.thinkingLevel } : {}),
+    ...(stop.routineId ? { "routine.id": stop.routineId } : {}),
+    ...(stop.toolTotal !== undefined ? { "tool.total": stop.toolTotal } : {}),
+    ...(stop.toolErrors !== undefined ? { "tool.errors": stop.toolErrors } : {}),
+    ...(stop.toolRefused !== undefined ? { "tool.refused": stop.toolRefused } : {}),
   });
 }
