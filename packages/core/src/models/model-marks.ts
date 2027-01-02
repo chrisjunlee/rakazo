@@ -13,6 +13,8 @@ export type ModelMark = {
   color?: string;
   /** The product word the maker puts before every model's name ("Claude"), left off beside the mark. */
   family?: string;
+  /** Drawn in the theme's destructive red instead of the maker's brand or text color. */
+  uncensored?: boolean;
 };
 
 const MARKS: Record<string, ModelMark> = {
@@ -110,6 +112,26 @@ const tokensOf = (text?: string | null) => text?.split(/[-_.\s/:]+/) ?? [];
 const leadingToken = (text?: string | null) => tokensOf(text)[0];
 const leadingWord = (text?: string | null) => text?.match(/^([a-zA-Z]+)/)?.[1];
 
+const UNCENSORED_ID_RE =
+  /(?:^|[-_./\s])(?:open)?uncensored(?:$|[-_./\s])|(?:^|[-_./\s])heretic(?:$|[-_./\s])|-xxx$/i;
+const UNCENSORED_LABEL_RE = /-xxx(?:\s*\([^)]*\))?$/i;
+const UNCENSORED_MARKS = new WeakMap<ModelMark, ModelMark>();
+
+function isUncensoredModel(model: { modelId?: string | null; modelLabel?: string | null }) {
+  return Boolean(
+    (model.modelId && UNCENSORED_ID_RE.test(model.modelId.trim())) ||
+      (model.modelLabel && UNCENSORED_LABEL_RE.test(model.modelLabel.trim())),
+  );
+}
+
+function asUncensoredMark(mark: ModelMark): ModelMark {
+  const cached = UNCENSORED_MARKS.get(mark);
+  if (cached) return cached;
+  const transformed: ModelMark = { ...mark, uncensored: true };
+  UNCENSORED_MARKS.set(mark, transformed);
+  return transformed;
+}
+
 /**
  * The mark of the company that made a model: named by its id's prefix ("anthropic/…" through a
  * router), then its catalog label's ("Anthropic: …"), then its model name's family prefix
@@ -136,7 +158,10 @@ export function modelMark(model: {
   ];
   for (const name of names) {
     const maker = name ? MAKERS[fold(name)] : undefined;
-    if (maker) return MARKS[maker];
+    if (maker) {
+      const mark = MARKS[maker];
+      return mark && isUncensoredModel(model) ? asUncensoredMark(mark) : mark;
+    }
   }
   return undefined;
 }
