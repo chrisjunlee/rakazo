@@ -44,7 +44,10 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { CliConnectionSection } from "../../components/models/cli-connection-section";
-import { CompatibleEndpointForm } from "../../components/models/compatible-endpoint-form";
+import {
+  CompatibleEndpointForm,
+  CompatibleKeyField,
+} from "../../components/models/compatible-endpoint-form";
 import { ConnectionModelList } from "../../components/models/connection-model-list";
 import { DisclosureRow } from "../../components/models/model-connection-fields";
 import { createModelsStyles } from "../../components/models/model-connection-styles";
@@ -571,43 +574,15 @@ export default function ModelConnection() {
 
   const compatKeySection =
     isOpenAiCompatible && acceptsKey ? (
-      <View style={styles.keySection}>
-        {compatibleKeyRequired ? (
-          <Text style={styles.sectionTitle}>{t`API key`}</Text>
-        ) : (
-          <DisclosureRow
-            label={t`API key`}
-            expanded={showApiKey}
-            onPress={() => setShowApiKey((visible) => !visible)}
-          />
-        )}
-        {showApiKey || compatibleKeyRequired ? (
-          <TextInput
-            accessibilityLabel={t`API key`}
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete="off"
-            editable={!busy}
-            importantForAutofill="no"
-            onChangeText={updateApiKey}
-            placeholder={
-              credential?.hasKey
-                ? t`Paste a replacement key`
-                : compatibleKeyRequired
-                  ? undefined
-                  : t`Optional`
-            }
-            placeholderTextColor={native.tertiaryLabel}
-            secureTextEntry
-            style={styles.keyInput}
-            textContentType="none"
-            value={apiKey}
-          />
-        ) : null}
-        {compatibleKeyRequired || (showApiKey && apiKey.trim()) ? (
-          <Text style={styles.secondary}>{modelApiKeyAdvice()}</Text>
-        ) : null}
-      </View>
+      <CompatibleKeyField
+        busy={busy}
+        required={compatibleKeyRequired}
+        expanded={showApiKey}
+        onToggle={() => setShowApiKey((visible) => !visible)}
+        hasSavedKey={Boolean(credential?.hasKey)}
+        value={apiKey}
+        onChangeText={updateApiKey}
+      />
     ) : null;
 
   const compatConfig = isOpenAiCompatible ? (

@@ -8,15 +8,13 @@ import {
   sameCompatibleModelEndpoint,
   toggleEnabledModelId,
 } from "@rakazo/core";
+import { modelApiKeyAdvice } from "@rakazo/i18n/model-provider";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { MODEL_CONNECT_TIMEOUT_MS } from "../../lib/models/model-connection-request";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
-
-type RefreshTarget = NonNullable<Parameters<typeof useSave>[0]["target"]>;
-
 import { HeaderRowsEditor } from "../integrations/header-rows-editor";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSwitch } from "../native/native-switch";
@@ -26,6 +24,61 @@ import { MenuPickerMenu } from "../ui/menu-picker";
 import { Checkmark } from "../ui/row-accessories";
 import { DisclosureRow } from "./model-connection-fields";
 import { createModelsStyles } from "./model-connection-styles";
+
+type RefreshTarget = NonNullable<Parameters<typeof useSave>[0]["target"]>;
+
+/** API key input for OpenAI-compatible connections. */
+export function CompatibleKeyField({
+  busy,
+  required,
+  expanded,
+  onToggle,
+  hasSavedKey,
+  value,
+  onChangeText,
+}: {
+  busy: boolean;
+  required: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+  hasSavedKey: boolean;
+  value: string;
+  onChangeText: (text: string) => void;
+}) {
+  const styles = useThemedStyles(createModelsStyles);
+  const { t } = useLingui();
+  return (
+    <View style={styles.keySection}>
+      {required ? (
+        <Text style={styles.sectionTitle}>{t`API key`}</Text>
+      ) : (
+        <DisclosureRow label={t`API key`} expanded={expanded} onPress={onToggle} />
+      )}
+      {expanded || required ? (
+        <TextInput
+          accessibilityLabel={t`API key`}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="off"
+          editable={!busy}
+          importantForAutofill="no"
+          onChangeText={onChangeText}
+          placeholder={
+            hasSavedKey ? t`Paste a replacement key` : required ? undefined : t`Optional`
+          }
+          placeholderTextColor={native.tertiaryLabel}
+          secureTextEntry
+          style={styles.keyInput}
+          textContentType="none"
+          value={value}
+        />
+      ) : null}
+      {required || (expanded && value.trim()) ? (
+        <Text style={styles.secondary}>{modelApiKeyAdvice()}</Text>
+      ) : null}
+    </View>
+  );
+}
 
 type CompatibleEndpointFormProps = {
   busy: boolean;
