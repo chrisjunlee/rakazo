@@ -423,6 +423,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["models/backups"],
       ["models/setBackups"],
       ["models/probeOpenAiCompatible"],
+      ["models/refreshModels", { credentialId: "missing-credential" }],
       ["models/probeCatalog"],
       ["models/probeCli"],
       ["models/rename"],
