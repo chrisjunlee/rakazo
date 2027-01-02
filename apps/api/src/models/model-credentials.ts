@@ -27,6 +27,7 @@ import {
   readModelCredential,
   releaseRoutineBackoffs,
   resolveCodexOAuthDefaultModel,
+  serializeModelSecret,
   updateStoredModelSecret,
   validateModelAuthAvailability,
   verifyCatalogProviderApiKey,
@@ -455,6 +456,175 @@ export async function saveConnectionModelSettings(
     },
   );
   if (!saved) throw new ORPCError("NOT_FOUND", { message: "Connection not found" });
+}
+
+type ListedModelMap = Awaited<ReturnType<typeof probeOpenAiCompatibleModelDetails>>;
+
+function canonicalListedEntry(entry: ListedModelMap[string] | undefined): string {
+  if (!entry) return "";
+  const sorted = Object.fromEntries(
+    Object.entries(entry)
+      .filter(([, value]) => value !== undefined)
+      .sort(([a], [b]) => a.localeCompare(b)),
+  );
+  return JSON.stringify(sorted);
+}
+
+function changedListedModelIds(
+  previous: ListedModelMap | undefined,
+  next: ListedModelMap | undefined,
+): string[] {
+  const ids = new Set([...Object.keys(previous ?? {}), ...Object.keys(next ?? {})]);
+  return [...ids]
+    .filter((id) => canonicalListedEntry(previous?.[id]) !== canonicalListedEntry(next?.[id]))
+    .sort((a, b) => a.localeCompare(b));
+}
+
+function sameHeaderEntries(
+  left: Record<string, string> | undefined,
+  right: Record<string, string> | undefined,
+): boolean {
+  return JSON.stringify([...new Headers(left)]) === JSON.stringify([...new Headers(right)]);
+}
+
+export type RefreshOpenAiCompatibleResult = {
+  credentialId: string;
+  provider: string;
+  label: string;
+  enabledModelIds: string[];
+  listedModels: ListedModelMap;
+  updated: boolean;
+  changedCount: number;
+  changedModelIds: string[];
+  probedCount: number;
+};
+
+/**
+ * Re-probes an OpenAI-compatible connection's model list metadata and atomically updates
+ * `listedModels` and `secrets.modelDisplay` while preserving unrelated fields, enabled models,
+ * and per-model overrides. Throws without mutating cached metadata if the endpoint fails.
+ */
+export async function refreshOpenAiCompatibleCredential(
+  deps: Pick<RouterDeps, "prisma" | "secrets" | "modelConnectionFetch" | "providerCatalog"> & {
+    env: Pick<RouterDeps["env"], "mcpAllowPrivateEndpoint">;
+  },
+  actor: Pick<Actor, "userId" | "spaceId">,
+  credentialId: string,
+  options?: {
+    signal?: AbortSignal;
+    allowPrivateEndpoint?: boolean;
+  },
+): Promise<RefreshOpenAiCompatibleResult> {
+  const credential = await deps.prisma.userModelCredential.findFirst({
+    where: { id: credentialId, userId: actor.userId },
+    include: { userPreferences: { where: { userId: actor.userId } } },
+  });
+  if (!credential) throw new ORPCError("NOT_FOUND", { message: "Connection not found" });
+  if (credential.provider !== OPENAI_COMPATIBLE_PROVIDER_ID) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Only OpenAI-compatible connections support model refresh.",
+    });
+  }
+  const secretRow = await deps.prisma.secret.findFirst({
+    where: { id: credential.secretId, userId: actor.userId, spaceId: null },
+    select: { ciphertext: true },
+  });
+  if (!secretRow) throw new ORPCError("NOT_FOUND", { message: "Connection not found" });
+  const saved = parseModelSecret(
+    await readModelCredential(
+      deps.secrets,
+      secretRow.ciphertext,
+      credential.secretId,
+      "connection",
+    ),
+  );
+  if (saved.kind !== "openai_compatible") {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Only OpenAI-compatible connections support model refresh.",
+    });
+  }
+  const allowPrivate = options?.allowPrivateEndpoint ?? deps.env.mcpAllowPrivateEndpoint === true;
+  let probed: ListedModelMap;
+  try {
+    await verifyOpenAiCompatibleApiKey(saved, deps.modelConnectionFetch, options?.signal);
+    const preset = compatibleEndpointPreset(saved.baseUrl);
+    probed = await probeOpenAiCompatibleModelDetails(
+      saved,
+      preset ? deps.modelConnectionFetch : undefined,
+      options?.signal,
+      { allowPrivate, catalogProbe: preset !== undefined },
+    );
+  } catch (error) {
+    throw modelConnectionRefusal(error, saved);
+  }
+  const probedCount = Object.keys(probed).length;
+  const defaultModel = credential.userPreferences[0]?.modelId;
+  let enabledModelIds = enabledOpenAiCompatibleModelIds(saved, defaultModel);
+  let nextListedModels: ListedModelMap = saved.listedModels ?? {};
+  let changedModelIds: string[] = [];
+
+  if (probedCount > 0) {
+    const exists = await updateStoredModelSecret(
+      deps.prisma,
+      deps.secrets,
+      actor,
+      credential.secretId,
+      (current) => {
+        if (current.kind !== "openai_compatible") {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "Only OpenAI-compatible connections support model refresh.",
+          });
+        }
+        if (
+          current.baseUrl !== saved.baseUrl ||
+          current.apiKey !== saved.apiKey ||
+          current.apiProtocol !== saved.apiProtocol ||
+          !sameHeaderEntries(current.headers, saved.headers)
+        ) {
+          throw new ORPCError("CONFLICT", { message: "Model credentials changed; retry." });
+        }
+        const anchorModelId =
+          defaultModel ?? current.enabledModelIds?.[0] ?? Object.keys(probed)[0];
+        if (!anchorModelId) return null;
+        const nextSecret = parseModelSecret(
+          buildModelConnectPlaintext(
+            {
+              provider: OPENAI_COMPATIBLE_PROVIDER_ID,
+              baseUrl: current.baseUrl,
+              modelId: anchorModelId,
+              enabledModelIds: current.enabledModelIds,
+            },
+            serializeModelSecret(current),
+            { allowPrivateEndpoint: allowPrivate, listedModels: probed },
+          ),
+        );
+        if (nextSecret.kind !== "openai_compatible") return null;
+        enabledModelIds = enabledOpenAiCompatibleModelIds(nextSecret, defaultModel);
+        nextListedModels = nextSecret.listedModels ?? {};
+        changedModelIds = changedListedModelIds(current.listedModels, nextSecret.listedModels);
+        return changedModelIds.length > 0 ? nextSecret : null;
+      },
+    );
+    if (!exists) throw new ORPCError("NOT_FOUND", { message: "Connection not found" });
+  }
+
+  const updated = changedModelIds.length > 0;
+  if (updated) {
+    (deps.providerCatalog ?? providerCatalogCache).invalidate(
+      canonicalPiProviderId(credential.provider),
+    );
+  }
+  return {
+    credentialId: credential.id,
+    provider: credential.provider,
+    label: credential.label,
+    enabledModelIds,
+    listedModels: nextListedModels,
+    updated,
+    changedCount: changedModelIds.length,
+    changedModelIds,
+    probedCount,
+  };
 }
 
 /** Keep settings and their source together so a reconnect cannot overwrite a newer save. */

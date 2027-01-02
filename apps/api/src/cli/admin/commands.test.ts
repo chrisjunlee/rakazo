@@ -66,6 +66,18 @@ describe("parseAdminArgs", () => {
     });
   });
 
+  it("reads model-credentials refresh with a credential id or --all", () => {
+    expect(parseAdminArgs(["model-credentials", "refresh", "cred_1"])).toMatchObject({
+      json: false,
+    });
+    expect(parseAdminArgs(["model-credentials", "refresh", "cred_1", "--json"])).toMatchObject({
+      json: true,
+    });
+    expect(parseAdminArgs(["model-credentials", "refresh", "--all", "--json"])).toMatchObject({
+      json: true,
+    });
+  });
+
   it("reads plugin review with optional --no-notify on reject only", () => {
     expect(parseAdminArgs(["plugin", "review", "sub_1", "approve"])).toMatchObject({ json: false });
     expect(
@@ -100,6 +112,10 @@ describe("parseAdminArgs", () => {
     [["model-settings", "set", "cred_1", "qwen3", "{}", "extra"]],
     [["model-settings", "reset", "cred_1"]],
     [["model-settings", "reset", "cred_1", "qwen3", "--replace"]],
+    [["model-credentials", "refresh"]],
+    [["model-credentials", "refresh", "cred 1"]],
+    [["model-credentials", "refresh", "cred_1", "--all"]],
+    [["model-credentials", "refresh", "cred_1", "extra"]],
   ])("refuses %j", (argv) => {
     expect(parseAdminArgs(argv)).toBeNull();
   });
@@ -107,6 +123,7 @@ describe("parseAdminArgs", () => {
   it("lists every command in the usage text", () => {
     expect(ADMIN_USAGE).toContain("bot webhook-key <bot-id> [--rotate]");
     expect(ADMIN_USAGE).toContain("account password-reset <email|userId> [--stdin | --generate]");
+    expect(ADMIN_USAGE).toContain("model-credentials refresh <credential-id> | --all");
     expect(ADMIN_USAGE).toContain("model-settings get <credential-id> [model-id]");
     expect(ADMIN_USAGE).toContain("model-settings reset <credential-id> <model-id>");
   });

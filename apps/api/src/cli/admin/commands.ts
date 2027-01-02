@@ -15,6 +15,7 @@ import {
   messagingSetCommand,
   messagingStatusCommand,
 } from "./messaging-commands.js";
+import { modelCredentialsRefreshCommand } from "./model-credentials.js";
 import { modelCreditRequeueCommand } from "./model-credit-requeue.js";
 import {
   modelSettingsGetCommand,
@@ -45,6 +46,7 @@ export const ADMIN_COMMANDS: readonly AdminCommand[] = [
   messagingRemoveCommand,
   messagingSetCommand,
   messagingStatusCommand,
+  modelCredentialsRefreshCommand,
   modelCreditRequeueCommand,
   modelSettingsGetCommand,
   modelSettingsResetCommand,
