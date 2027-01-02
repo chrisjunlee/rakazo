@@ -17,6 +17,16 @@ describe("modelMark", () => {
     expect(modelMark({ provider: "openai-compatible", modelId: "gpt-5.4" })).toBe(
       modelMark({ provider: "openai" }),
     );
+    expect(
+      modelMark({
+        provider: "openai-compatible",
+        modelId: "M4-qwen4-35b-a3b-heretic-v3-gsq-rco-q2-k-xl",
+        modelLabel: "Qwen4-M4-Q2-Uncensored",
+      }),
+    ).toBe(modelMark({ provider: "qwen" }));
+    expect(modelMark({ provider: "openai-compatible", modelId: "my-org/qwen4-35b" })).toBe(
+      modelMark({ provider: "qwen" }),
+    );
   });
 
   it("does not infer the maker from a custom server display name", () => {

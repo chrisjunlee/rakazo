@@ -579,6 +579,15 @@ describe("ChatModelPicker", () => {
           preserveModelOrder: true,
         },
         {
+          key: "openai-compatible::M4-qwen4-35b-a3b-heretic-v3-gsq-rco-q2-k-xl",
+          label: "Qwen4-M4-Q2-Uncensored (LiteLLM)",
+          provider: "openai-compatible",
+          providerLabel: "LiteLLM",
+          modelLabel: "Qwen4-M4-Q2-Uncensored",
+          modelId: "M4-qwen4-35b-a3b-heretic-v3-gsq-rco-q2-k-xl",
+          preserveModelOrder: true,
+        },
+        {
           key: "openai-compatible::gemini-helium",
           label: "gem-helium (LiteLLM)",
           provider: "openai-compatible",
@@ -619,8 +628,10 @@ describe("ChatModelPicker", () => {
       const markSvg = (el: Element) => el.querySelectorAll("svg")[1]; // [0] is GripVerticalIcon
 
       // Brand-colored marks use their maker color; dsFlash-Direct resolves via modelId.
+      // Host-prefixed modelIds (e.g. M4-qwen4-...) also resolve via a later id token.
       expect(markSvg(row("dsFlash-Direct"))?.getAttribute("fill")).toBe("#5786FE");
       expect(markSvg(row("Qwen4-M5-Q4-MTP"))?.getAttribute("fill")).toBe("#6950EF");
+      expect(markSvg(row("Qwen4-M4-Q2-Uncensored"))?.getAttribute("fill")).toBe("#6950EF");
       expect(markSvg(row("gem-helium"))?.getAttribute("fill")).toBe("#8E75B2");
 
       // Monochrome marks use currentColor with the maker's SVG path.

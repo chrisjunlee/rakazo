@@ -106,13 +106,15 @@ const MAKERS: Record<string, string> = {
 };
 
 const fold = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
-const leadingToken = (text?: string | null) => text?.split(/[-_.\s/:]/)[0];
+const tokensOf = (text?: string | null) => text?.split(/[-_.\s/:]+/) ?? [];
+const leadingToken = (text?: string | null) => tokensOf(text)[0];
 const leadingWord = (text?: string | null) => text?.match(/^([a-zA-Z]+)/)?.[1];
 
 /**
  * The mark of the company that made a model: named by its id's prefix ("anthropic/…" through a
  * router), then its catalog label's ("Anthropic: …"), then its model name's family prefix
- * ("deepseek-…", "gpt-…"), then the provider that runs it.
+ * ("deepseek-…", "gpt-…"), then a later token in its id ("M4-qwen4-…"), then the provider that
+ * runs it.
  */
 export function modelMark(model: {
   provider?: string | null;
@@ -127,6 +129,9 @@ export function modelMark(model: {
     leadingWord(model.modelId),
     leadingToken(label),
     leadingWord(label),
+    ...tokensOf(model.modelId)
+      .slice(1)
+      .flatMap((token) => [token, leadingWord(token)]),
     model.provider,
   ];
   for (const name of names) {
