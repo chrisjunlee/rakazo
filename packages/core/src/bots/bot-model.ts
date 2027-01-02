@@ -4,6 +4,7 @@ import { modelMark } from "../models/model-marks.js";
 import type { ChatModelChoice, ConnectedModelChoice } from "../models/model-providers.js";
 import {
   chatModelChoices,
+  clampCatalogThinkingLevel,
   connectedModelChoices,
   connectionForModelChoice,
   modelOptionKey,
@@ -341,15 +342,31 @@ function shortModelName(label: string | undefined) {
 }
 
 /**
- * The bot update for picking a model from a chat picker (`key` "" is the Space default): a new
- * model starts on its own default thinking level, as it does from the bot's settings.
+ * The bot update for picking a model from a chat picker (`key` "" is the Space default).
+ * Preserves an explicit `thinkingLevel` when the target model supports it, clamps to the nearest
+ * supported level when it offers reasoning, and resets to null otherwise.
  */
-export function botModelPick(key: string) {
+export function botModelPick(
+  key: string,
+  options?: {
+    thinkingLevel?: ThinkingLevel | null;
+    supportedThinkingLevels?: readonly ThinkingLevel[];
+  },
+) {
   const model = key ? parseModelOptionKey(key) : null;
+  const requested = options?.thinkingLevel ?? null;
+  const supported = options?.supportedThinkingLevels;
+  const thinkingLevel: ThinkingLevel | null = !requested
+    ? null
+    : !supported
+      ? requested
+      : supported.includes(requested)
+        ? requested
+        : ((clampCatalogThinkingLevel(requested, supported) as ThinkingLevel | null) ?? null);
   return {
     modelProvider: model?.provider ?? null,
     modelId: model?.modelId ?? null,
     modelCredentialId: model?.credentialId ?? null,
-    thinkingLevel: null,
+    thinkingLevel,
   };
 }

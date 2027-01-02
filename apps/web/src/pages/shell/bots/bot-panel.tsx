@@ -10,7 +10,7 @@ import {
   isBuiltinToolName,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
-import { botModelKey, botModelState, composerDraftKey } from "@rakazo/core";
+import { botModelKey, botModelPick, botModelState, composerDraftKey } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import {
   Button,
@@ -786,8 +786,18 @@ export function BotSettings({
                 onModelChange={(key) => {
                   const picked = pickedModelKey(key);
                   if (picked === undefined) return;
+                  const targetLevels = botModelState({
+                    credentials,
+                    catalog: catalog.map(localizeModelEntry),
+                    me,
+                    modelKey: picked,
+                  }).thinkingLevels;
+                  const nextThinking = botModelPick(picked, {
+                    thinkingLevel: (thinkingLevel || null) as ThinkingLevel | null,
+                    supportedThinkingLevels: targetLevels,
+                  }).thinkingLevel;
                   setModelKey(picked);
-                  setThinkingLevel("");
+                  setThinkingLevel(nextThinking ?? "");
                 }}
                 thinkingOptions={thinkingOptions}
                 thinkingLevel={(thinkingLevel || defaultThinkingLevel) as ThinkingLevel}

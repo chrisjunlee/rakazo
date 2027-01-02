@@ -220,7 +220,7 @@ describe("ComposerModelPicker", () => {
           modelProvider: expected ? "acme" : null,
           modelId: expected ? "fast" : null,
           modelCredentialId: expected,
-          thinkingLevel: null,
+          thinkingLevel: "low",
         }),
       );
     },
@@ -365,6 +365,113 @@ describe("ComposerModelPicker", () => {
     vi.mocked(rpc.bots.update).mockClear();
     expect(registered.keys?.stepThinking()).toBe(false);
     expect(rpc.bots.update).not.toHaveBeenCalled();
+  });
+
+  it("preserves reasoning effort when switching providers that support it", async () => {
+    const update = vi.mocked(rpc.bots.update);
+    update.mockClear();
+    vi.mocked(rpc.models.credentials).mockResolvedValueOnce([
+      { id: "cred-ds", provider: "deepseek", label: "DeepSeek", hasKey: true },
+      { id: "cred-oa", provider: "openai", label: "OpenAI", hasKey: true },
+    ] as never);
+    vi.mocked(rpc.models.list).mockResolvedValueOnce([
+      {
+        provider: "deepseek",
+        providerName: "DeepSeek",
+        id: "deepseek-flash",
+        label: "DeepSeek Flash",
+        thinkingLevels: ["low", "medium", "high"],
+      },
+      {
+        provider: "openai",
+        providerName: "OpenAI",
+        id: "gpt-5",
+        label: "GPT-5",
+        thinkingLevels: ["low", "medium", "high"],
+      },
+    ] as never);
+    const onSaved = vi.fn();
+    const current = {
+      ...bot,
+      modelProvider: "deepseek",
+      modelId: "deepseek-flash",
+      thinkingLevel: "high",
+    } as Bot;
+    const updated = {
+      ...current,
+      modelProvider: "openai",
+      modelId: "gpt-5",
+      thinkingLevel: "high",
+    } as Bot;
+    update.mockResolvedValueOnce(updated as never);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ComposerModelPicker bot={current} onSaved={onSaved} onConnect={vi.fn()} open />
+        </QueryClientProvider>,
+      ),
+    );
+    const gpt5 = await vi.waitFor(() => {
+      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((row) =>
+        row.textContent?.includes("GPT-5"),
+      );
+      if (!option) throw new Error("GPT-5 not shown");
+      return option;
+    });
+    act(() => gpt5.click());
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(update).toHaveBeenCalledExactlyOnceWith({
+      botId: "bot-1",
+      modelProvider: "openai",
+      modelId: "gpt-5",
+      modelCredentialId: null,
+      thinkingLevel: "high",
+    });
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label^="Model"]');
+    expect(trigger?.textContent).toContain("High");
+  });
+
+  it("resets reasoning effort to null when switching to a model without thinking levels", async () => {
+    const update = vi.mocked(rpc.bots.update);
+    update.mockClear();
+    const current = {
+      ...bot,
+      modelProvider: "acme",
+      modelId: "deep",
+      thinkingLevel: "high",
+    } as Bot;
+    update.mockResolvedValueOnce({
+      ...current,
+      modelProvider: "acme",
+      modelId: "smart",
+      thinkingLevel: null,
+    } as never);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const onSaved = vi.fn();
+    act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ComposerModelPicker bot={current} onSaved={onSaved} onConnect={vi.fn()} open />
+        </QueryClientProvider>,
+      ),
+    );
+    const smart = await vi.waitFor(() => {
+      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((row) =>
+        row.textContent?.includes("Smart"),
+      );
+      if (!option) throw new Error("Smart not shown");
+      return option;
+    });
+    act(() => smart.click());
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(update).toHaveBeenCalledExactlyOnceWith({
+      botId: "bot-1",
+      modelProvider: "acme",
+      modelId: "smart",
+      modelCredentialId: null,
+      thinkingLevel: null,
+    });
   });
 
   it("saves a thinking level from beside the model list", async () => {

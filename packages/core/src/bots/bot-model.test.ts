@@ -195,6 +195,39 @@ describe("botModelState", () => {
     });
   });
 
+  it("preserves or clamps an explicit thinking level when switching models", () => {
+    expect(
+      botModelPick("acme::deep", {
+        thinkingLevel: "high",
+        supportedThinkingLevels: ["low", "medium", "high"],
+      }),
+    ).toMatchObject({ modelProvider: "acme", modelId: "deep", thinkingLevel: "high" });
+    expect(
+      botModelPick("acme::fast", {
+        thinkingLevel: "off",
+        supportedThinkingLevels: ["off", "low", "high"],
+      }),
+    ).toMatchObject({ modelProvider: "acme", modelId: "fast", thinkingLevel: "off" });
+    expect(
+      botModelPick("acme::fast", {
+        thinkingLevel: "xhigh",
+        supportedThinkingLevels: ["low", "medium", "high"],
+      }),
+    ).toMatchObject({ modelProvider: "acme", modelId: "fast", thinkingLevel: "high" });
+    expect(
+      botModelPick("acme::plain", {
+        thinkingLevel: "high",
+        supportedThinkingLevels: [],
+      }),
+    ).toMatchObject({ modelProvider: "acme", modelId: "plain", thinkingLevel: null });
+    expect(
+      botModelPick("acme::deep", {
+        thinkingLevel: null,
+        supportedThinkingLevels: ["low", "medium", "high"],
+      }),
+    ).toMatchObject({ modelProvider: "acme", modelId: "deep", thinkingLevel: null });
+  });
+
   it("lists a provider's models once per connection and shows a model saved without one on the connection that runs it", () => {
     const state = botModelState({
       credentials: [

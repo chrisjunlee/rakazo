@@ -756,6 +756,48 @@ describe("BotSettings model autosave", () => {
     expect(onSave).toHaveBeenCalledTimes(2);
   });
 
+  it("preserves reasoning effort when switching to another provider that supports it", async () => {
+    vi.mocked(rpc.models.list).mockResolvedValue([
+      {
+        provider: "deepseek",
+        providerName: "DeepSeek",
+        id: "deepseek-flash",
+        label: "DeepSeek Flash",
+        billing: "",
+        thinkingLevels: ["low", "medium", "high"],
+      },
+      {
+        provider: "openai",
+        providerName: "OpenAI",
+        id: "gpt-5",
+        label: "GPT-5",
+        billing: "",
+        thinkingLevels: ["low", "medium", "high"],
+      },
+    ]);
+    vi.mocked(rpc.models.credentials).mockResolvedValue([
+      { id: "cred-ds", provider: "deepseek", label: "DeepSeek", hasKey: true, isDefault: true },
+      { id: "cred-oa", provider: "openai", label: "OpenAI", hasKey: true, isDefault: false },
+    ]);
+    await render("Billing", {
+      modelProvider: "deepseek",
+      modelId: "deepseek-flash",
+      thinkingLevel: "high",
+    });
+    await act(() => flush());
+    const gpt5 = (await openModelPicker()).find(
+      (option) => option.dataset.value === "openai::gpt-5",
+    );
+    await act(async () => gpt5!.click());
+    expect(onSave.mock.lastCall?.[0]).toEqual({
+      modelProvider: "openai",
+      modelId: "gpt-5",
+      modelCredentialId: null,
+      thinkingLevel: "high",
+    });
+    expect(thinkingField().textContent).toBe("High");
+  });
+
   it("saves Own computer at once and puts back a refused change", async () => {
     await render();
     const toggle = () => container.querySelector<HTMLButtonElement>('button[id$="-own-computer"]')!;

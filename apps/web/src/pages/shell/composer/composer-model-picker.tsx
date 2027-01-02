@@ -57,7 +57,17 @@ export function ComposerModelPicker({
   const locked = Boolean(useMemberLimits().model);
   const onFailed = (error: Error) => toast.error(errorText(error, t`Could not change the model`));
   const saveModel = useSave({
-    save: (key: string, client) => client.bots.update({ botId: bot.id, ...botModelPick(key) }),
+    save: (key: string, client) => {
+      const ctx = modelContextRef.current;
+      const pick = botModelPick(
+        key,
+        ctx
+          ? { thinkingLevel: ctx.thinkingLevel, supportedThinkingLevels: ctx.targetLevels(key) }
+          : undefined,
+      );
+      pendingThinking.current = pick.thinkingLevel;
+      return client.bots.update({ botId: bot.id, ...pick });
+    },
     stale: [queries.bots.list.key()],
     onSaved,
     onFailed,
@@ -72,6 +82,11 @@ export function ComposerModelPicker({
 
   // The shell's key press calls the latest step, which reads this render's levels.
   const thinkingStep = useRef<(() => boolean) | null>(null);
+  const modelContextRef = useRef<{
+    thinkingLevel: ThinkingLevel | null;
+    targetLevels: (key: string) => readonly ThinkingLevel[];
+  } | null>(null);
+  const pendingThinking = useRef<ThinkingLevel | null>(null);
   const saving = useRef(false);
   const ready = Boolean(credentials && catalog && me) && !disabled && !locked;
   useEffect(() => {
@@ -85,8 +100,18 @@ export function ComposerModelPicker({
 
   if (!credentials || !catalog || !me || locked) {
     thinkingStep.current = null;
+    modelContextRef.current = null;
     return null;
   }
+  const localizedCatalog = catalog.map(localizeModelEntry);
+  const targetLevels = (key: string) =>
+    botModelState({
+      credentials,
+      catalog: localizedCatalog,
+      me,
+      modelKey: key,
+    }).thinkingLevels;
+  modelContextRef.current = { thinkingLevel: bot.thinkingLevel, targetLevels };
   const savedKey = botModelKey(bot);
   const pendingModel = saveModel.pending ? saveModel.input : undefined;
   const modelPending = pendingModel !== undefined;
@@ -103,13 +128,13 @@ export function ComposerModelPicker({
     nothingConnected,
   } = botModelState({
     credentials,
-    catalog: catalog.map(localizeModelEntry),
+    catalog: localizedCatalog,
     me,
     modelKey: pendingModel ?? savedKey,
   });
-  // A new model starts on its default level, so the saved one shows only while the model stays.
+  // Keep the explicit level when the target model supports it (or clamps to the nearest level).
   const thinking: ThinkingLevel | null = modelPending
-    ? null
+    ? pendingThinking.current
     : saveThinking.pending
       ? (saveThinking.input ?? null)
       : bot.thinkingLevel;
@@ -171,14 +196,7 @@ export function ComposerModelPicker({
       onConnect={nothingConnected ? onConnect : undefined}
       connectProviders={connectableCliProviders}
       onConnectProvider={onConnectProvider}
-      staysOpen={(key) =>
-        botModelState({
-          credentials,
-          catalog: catalog.map(localizeModelEntry),
-          me,
-          modelKey: key,
-        }).thinkingLevels.length > 0
-      }
+      staysOpen={(key) => targetLevels(key).length > 0}
       aside={
         thinkingLevels.length
           ? (close) => (
