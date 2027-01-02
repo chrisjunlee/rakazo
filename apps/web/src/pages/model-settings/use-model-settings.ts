@@ -121,7 +121,9 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
       queryClient.getQueryData(credentialsQuery.queryKey) === undefined ||
       queryClient.getQueryData(meQuery.queryKey) === undefined,
   );
-  const [pending, setPending] = useState<"connect" | "settings" | "disconnect" | null>(null);
+  const [pending, setPending] = useState<"connect" | "settings" | "disconnect" | "refresh" | null>(
+    null,
+  );
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const refreshRevisionRef = useRef(0);
   const selectionRevisionRef = useRef(0);
@@ -479,6 +481,25 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     });
   }
 
+  async function refreshModels() {
+    if (!credential) return;
+    const leftAt = leftFormRef.current;
+    setError(null);
+    setPending("refresh");
+    try {
+      await rpc.models.refreshModels({ credentialId: credential.id });
+      await refresh({ keepForm: true });
+      resetOpenAiCompatibleProbe();
+      if (leftAt === leftFormRef.current) toast.success(t`Models refreshed`);
+    } catch (err) {
+      if (leftAt === leftFormRef.current) {
+        setError(connectionErrorText(err, t`Could not refresh models`));
+      }
+    } finally {
+      setPending(null);
+    }
+  }
+
   /** Drops the form's failure as the user leaves it, including one a running save has yet to report. */
   function leaveForm() {
     leftFormRef.current += 1;
@@ -522,6 +543,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     openAiCompatibleReady,
     pasteCode,
     pending,
+    refreshModels,
     selectedConnectionName,
     selectedProviderName,
     selectionRevisionRef,

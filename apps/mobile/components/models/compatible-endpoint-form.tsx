@@ -11,7 +11,12 @@ import {
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
+import { MODEL_CONNECT_TIMEOUT_MS } from "../../lib/models/model-connection-request";
 import { native, useThemedStyles } from "../../lib/native/native";
+import { useSave } from "../../lib/query/query";
+
+type RefreshTarget = NonNullable<Parameters<typeof useSave>[0]["target"]>;
+
 import { HeaderRowsEditor } from "../integrations/header-rows-editor";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSwitch } from "../native/native-switch";
@@ -36,6 +41,12 @@ type CompatibleEndpointFormProps = {
   onChangeProtocol: (next: ModelApiProtocol) => void;
   probeError: string | null;
   onRetryProbe: () => void;
+  refresh?: {
+    target: RefreshTarget;
+    credentialId: string;
+    onRefreshed: () => unknown;
+    onFailed: (error: Error) => unknown;
+  };
   search: ReturnType<typeof useListSearch<string>>;
   compatibleRows: string[];
   modelId: string;
@@ -66,6 +77,7 @@ export function CompatibleEndpointForm({
   onChangeProtocol,
   probeError,
   onRetryProbe,
+  refresh,
   search,
   compatibleRows,
   modelId,
@@ -89,6 +101,14 @@ export function CompatibleEndpointForm({
     { key: "anthropic-messages", label: t`Anthropic Messages` },
   ];
   const apiProtocolLabel = protocolChoices.find((choice) => choice.key === apiProtocol)?.label;
+  const refreshSave = useSave({
+    target: refresh?.target,
+    save: (credentialId: string, send) =>
+      send("models/refreshModels", { credentialId }, { timeoutMs: MODEL_CONNECT_TIMEOUT_MS }),
+    onSaved: () => refresh?.onRefreshed(),
+    onFailed: (err) => refresh?.onFailed(err),
+  });
+  const refreshingModels = refreshSave.pending;
   // Typing an id belongs to the server it was chosen for.
   const [typingAt, setTypingAt] = useState<string | null>(null);
   const listed = offersFoundModels(
@@ -235,6 +255,15 @@ export function CompatibleEndpointForm({
             onPress={onRetryProbe}
           />
         </>
+      ) : null}
+      {refresh ? (
+        <NativeActionButton
+          disabled={busy || probing || refreshingModels}
+          label={refreshingModels ? t`Checking…` : t`Refresh models`}
+          prominence="secondary"
+          onPress={() => void refreshSave.run(refresh.credentialId)}
+          style={{ marginTop: 12 }}
+        />
       ) : null}
       {showConnectionOptions ? (
         <>

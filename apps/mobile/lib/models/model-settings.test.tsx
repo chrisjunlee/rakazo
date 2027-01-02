@@ -54,6 +54,8 @@ const { push, back, replace, params, rpcCalls, saved, pinnedTo, focus } = vi.hoi
     failMe: false,
     failConnect: false as boolean | string,
     failProbe: undefined as string | undefined,
+    failRefresh: undefined as string | undefined,
+    modelLabels: undefined as Record<string, string> | undefined,
     showServerMessages: false,
     apiProtocol: undefined as string | undefined,
     reasoning: false,
@@ -120,7 +122,14 @@ vi.mock("../api/api", () => ({
     if (procedure === "models/probeOpenAiCompatible" && saved.failProbe)
       throw new Error(saved.failProbe);
     if (procedure === "models/probeOpenAiCompatible")
-      return { models: Array.from({ length: 11 }, (_, index) => `found-${index}`) };
+      return {
+        models: Array.from({ length: 11 }, (_, index) => `found-${index}`),
+        ...(saved.modelLabels ? { modelLabels: saved.modelLabels } : {}),
+      };
+    if (procedure === "models/refreshModels") {
+      if (saved.failRefresh) throw new Error(saved.failRefresh);
+      return { credentialId: "credential-fixture", updated: true, changedCount: 1, probedCount: 1 };
+    }
     if (procedure === "models/role") return saved.roleSettings;
     if (procedure === "models/media") return saved.media;
     if (procedure === "models/setMedia") {
@@ -228,6 +237,7 @@ vi.mock("../api/api", () => ({
           ...(saved.thinkingLevel ? { thinkingLevel: saved.thinkingLevel } : {}),
           ...(saved.modelSettings ? { modelSettings: saved.modelSettings } : {}),
           ...(saved.enabledModelIds ? { enabledModelIds: saved.enabledModelIds } : {}),
+          ...(saved.modelLabels ? { modelLabels: saved.modelLabels } : {}),
         },
       ];
     return [];
@@ -1484,4 +1494,34 @@ it("leaves organization models out of the account's list while the Space keeps i
     await act(async () => root.render(createElement(Models)));
   });
   expect(container.textContent).not.toContain("Shared");
+});
+
+it("refreshes models for a saved openai-compatible connection on mobile", async () => {
+  saved.showServerMessages = true;
+  saved.modelLabels = { "model-fixture": "Old Mobile Label" };
+  await remount(() => renderConnection({ credentialId: "credential-fixture" }));
+  const findRefresh = () =>
+    Array.from(container.querySelectorAll("button")).find(
+      (entry) => entry.textContent === "Refresh models" || entry.textContent === "Checking…",
+    );
+  expect(findRefresh()?.textContent).toBe("Refresh models");
+  expect(container.textContent).toContain("Old Mobile Label");
+
+  saved.modelLabels = { "model-fixture": "Updated Mobile Label" };
+  await act(async () => {
+    findRefresh()?.click();
+  });
+  expect(rpcCalls).toContainEqual([
+    "models/refreshModels",
+    { credentialId: "credential-fixture" },
+    expect.any(Object),
+  ]);
+  expect(container.textContent).toContain("Updated Mobile Label");
+  expect(container.textContent).toContain("Models refreshed");
+
+  saved.failRefresh = "endpoint unavailable";
+  await act(async () => {
+    findRefresh()?.click();
+  });
+  expect(container.textContent).toContain("endpoint unavailable");
 });

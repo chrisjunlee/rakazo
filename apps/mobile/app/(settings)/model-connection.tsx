@@ -621,6 +621,23 @@ export default function ModelConnection() {
       onChangeProtocol={updateApiProtocol}
       probeError={probeError}
       onRetryProbe={discoverModels}
+      refresh={
+        credential
+          ? {
+              target,
+              credentialId: credential.id,
+              onRefreshed: () => {
+                void load({ modelId });
+                resetOpenAiCompatibleProbe();
+                publishFeedback("connection", { notice: t`Models refreshed` });
+              },
+              onFailed: (err) =>
+                publishFeedback("connection", {
+                  error: connectionErrorText(err, t`Could not refresh models`),
+                }),
+            }
+          : undefined
+      }
       keyField={compatKeySection}
       showModelPicker={showModelPicker}
       onToggleModelPicker={() => setShowModelPicker((visible) => !visible)}

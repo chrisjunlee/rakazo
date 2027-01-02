@@ -218,6 +218,15 @@ export const modelsRpc = {
       .input(z.object({ credentialId: Id, label: ModelConnectionLabelSchema }))
       .output(z.object({ ok: z.literal(true) })),
     saveModelSettings: oc.input(ModelSettingsSaveSchema).output(z.object({ ok: z.literal(true) })),
+    /** Re-probes a saved OpenAI-compatible connection's listed model metadata. */
+    refreshModels: oc.input(z.object({ credentialId: Id })).output(
+      z.object({
+        credentialId: z.string(),
+        updated: z.boolean(),
+        changedCount: z.number().int().min(0),
+        probedCount: z.number().int().min(0),
+      }),
+    ),
     /** What disconnecting this connection takes with it, for the question that asks first. */
     disconnectPreview: oc
       .input(z.object({ provider: z.string().trim().min(1), credentialId: Id }))

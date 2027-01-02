@@ -81,6 +81,7 @@ import {
   persistModelCredential,
   prepareAllowedThinkingLevels,
   prepareModelReconnectSettings,
+  refreshOpenAiCompatibleCredential,
   requirePersonalModels,
   saveConnectionModelSettings,
   throwIfAborted,
@@ -772,6 +773,29 @@ export function modelsRoutes(ctx: RouterContext) {
           "preferences",
         );
         return { ok: true as const };
+      }),
+      refreshModels: authed.models.refreshModels.handler(async ({ context, input }) => {
+        await requirePersonalModels(deps, context.actor);
+        const result = await refreshOpenAiCompatibleCredential(
+          deps,
+          context.actor,
+          input.credentialId,
+          { signal: context.signal },
+        ).catch((error: unknown) => {
+          throw secretStoreOutage(error);
+        });
+        if (result.updated) {
+          await deps.events?.publishSpaceChange?.(
+            accountPreferencesChangesScope(context.actor.userId),
+            "preferences",
+          );
+        }
+        return {
+          credentialId: result.credentialId,
+          updated: result.updated,
+          changedCount: result.changedCount,
+          probedCount: result.probedCount,
+        };
       }),
       rename: authed.models.rename.handler(async ({ context, input }) => {
         const renamed = await deps.prisma.userModelCredential.updateMany({

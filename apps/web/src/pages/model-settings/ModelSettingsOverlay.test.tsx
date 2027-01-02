@@ -30,6 +30,7 @@ const models = vi.hoisted(() => ({
   disconnectPreview: vi.fn(),
   rename: vi.fn(),
   saveModelSettings: vi.fn(),
+  refreshModels: vi.fn(),
   setDefault: vi.fn(),
   probeOpenAiCompatible: vi.fn(),
   probeCli: vi.fn(),
@@ -2289,6 +2290,70 @@ it("ModelSettingsOverlay opens directly on an initial local CLI provider", async
       'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
     );
     expect(onClearInitialProvider).toHaveBeenCalledOnce();
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("refreshes models for a saved openai-compatible connection with loading, error, and updated labels", async () => {
+  vi.mocked(rpc.me).mockResolvedValue(account("openai-compatible", "model-a"));
+  models.list.mockResolvedValue([compatibleEntry]);
+  models.credentials.mockResolvedValue([
+    { ...compatibleCredential, modelLabels: { "model-a": "Old Label" } },
+  ]);
+  models.probeOpenAiCompatible.mockResolvedValue({
+    models: ["model-a"],
+    modelLabels: { "model-a": "Old Label" },
+  });
+  const pendingRefresh = deferred<{
+    credentialId: string;
+    updated: boolean;
+    changedCount: number;
+    probedCount: number;
+  }>();
+  models.refreshModels.mockReturnValueOnce(pendingRefresh.promise);
+
+  const view = await renderSettings();
+  try {
+    await manage();
+    const refreshButton = () =>
+      Array.from(view.container.querySelectorAll("button")).find(
+        (entry) => entry.textContent === "Refresh models" || entry.textContent === "Checking…",
+      );
+    expect(refreshButton()?.textContent).toBe("Refresh models");
+    expect(view.container.textContent).toContain("Old Label");
+
+    await click(refreshButton());
+    expect(models.refreshModels).toHaveBeenCalledWith({ credentialId: compatibleCredential.id });
+    expect(refreshButton()?.textContent).toBe("Checking…");
+    expect(refreshButton()?.disabled).toBe(true);
+
+    models.credentials.mockResolvedValue([
+      { ...compatibleCredential, modelLabels: { "model-a": "Updated Label" } },
+    ]);
+    models.probeOpenAiCompatible.mockResolvedValue({
+      models: ["model-a"],
+      modelLabels: { "model-a": "Updated Label" },
+    });
+    pendingRefresh.resolve({
+      credentialId: compatibleCredential.id,
+      updated: true,
+      changedCount: 1,
+      probedCount: 1,
+    });
+    await act(flush);
+
+    await vi.waitFor(() => {
+      expect(view.container.textContent).toContain("Updated Label");
+      expect(refreshButton()?.textContent).toBe("Refresh models");
+    });
+
+    models.refreshModels.mockRejectedValueOnce(new Error("endpoint unavailable"));
+    await click(refreshButton());
+    await vi.waitFor(() => {
+      expect(view.container.textContent).toContain("endpoint unavailable");
+      expect(refreshButton()?.disabled).toBe(false);
+    });
   } finally {
     await view.unmount();
   }

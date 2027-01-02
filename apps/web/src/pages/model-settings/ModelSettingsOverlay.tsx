@@ -323,6 +323,17 @@ export function ModelSettingsOverlay({
           keyField={<CompatibleKeyInput {...model} />}
         />
         <FormActions className="mt-3">
+          {credential ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={busy || model.probing}
+              onClick={() => void model.refreshModels()}
+            >
+              {pending === "refresh" ? <Trans>Checking…</Trans> : <Trans>Refresh models</Trans>}
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="secondary"
