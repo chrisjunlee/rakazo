@@ -295,6 +295,7 @@ export function ChatModelPicker({
                   >
                     {section.data.map((choice) => {
                       const canDrag = canReorderSection && Boolean(choice.key);
+                      const choiceMark = modelMark(choice);
                       const isDragging =
                         drag?.sectionKey === section.key && drag.key === choice.key;
                       const activeDropEdge =
@@ -411,6 +412,10 @@ export function ChatModelPicker({
                               className="size-3.5 shrink-0 cursor-grab text-muted-foreground/40 transition-opacity group-hover/command-item:text-muted-foreground group-data-selected/command-item:text-muted-foreground active:cursor-grabbing"
                             />
                           ) : null}
+                          <ModelMarkIcon
+                            mark={choiceMark}
+                            className={`size-3.5 shrink-0 ${choiceMark ? "text-foreground" : "text-muted-foreground"}`}
+                          />
                           <span className="min-w-0 flex-1 wrap-anywhere">
                             {choice.title ?? choice.label}
                           </span>

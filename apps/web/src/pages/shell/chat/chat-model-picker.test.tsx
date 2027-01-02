@@ -556,4 +556,114 @@ describe("ChatModelPicker", () => {
       expect(options().map((o) => o.textContent)).toEqual(["Beta 2", "Alpha 4", "Alpha 5"]);
     });
   });
+
+  describe("per-row provider icons", () => {
+    it("renders each model's maker icon in mixed-maker sections while omitting the heading icon", () => {
+      const mixed: ChatModelChoice[] = [
+        {
+          key: "openai-compatible::deepseek-direct-flash",
+          label: "dsFlash-Direct (LiteLLM)",
+          provider: "openai-compatible",
+          providerLabel: "LiteLLM",
+          modelLabel: "dsFlash-Direct",
+          modelId: "deepseek-direct-flash",
+          preserveModelOrder: true,
+        },
+        {
+          key: "openai-compatible::Qwen4-M5-Q4-MTP",
+          label: "Qwen4-M5-Q4-MTP (LiteLLM)",
+          provider: "openai-compatible",
+          providerLabel: "LiteLLM",
+          modelLabel: "Qwen4-M5-Q4-MTP",
+          modelId: "Qwen4-M5-Q4-MTP",
+          preserveModelOrder: true,
+        },
+        {
+          key: "openai-compatible::gemini-helium",
+          label: "gem-helium (LiteLLM)",
+          provider: "openai-compatible",
+          providerLabel: "LiteLLM",
+          modelLabel: "gem-helium",
+          modelId: "gemini-helium",
+          preserveModelOrder: true,
+        },
+        {
+          key: "openai-compatible::grok-4.7",
+          label: "grok-4.7 (LiteLLM)",
+          provider: "openai-compatible",
+          providerLabel: "LiteLLM",
+          modelLabel: "grok-4.7",
+          modelId: "grok-4.7",
+          preserveModelOrder: true,
+        },
+        {
+          key: "openai-compatible::custom-local",
+          label: "Local Custom (LiteLLM)",
+          provider: "openai-compatible",
+          providerLabel: "LiteLLM",
+          modelLabel: "Local Custom",
+          modelId: "custom-local",
+          images: false,
+          preserveModelOrder: true,
+        },
+      ];
+      render(mixed, "openai-compatible::deepseek-direct-flash");
+      act(() => container.querySelector<HTMLButtonElement>("button#model")!.click());
+
+      // Mixed-maker heading omits the provider icon.
+      const heading = document.querySelector("[cmdk-group-heading]");
+      expect(heading?.textContent).toBe("LiteLLM");
+      expect(heading?.querySelector("svg")).toBeNull();
+
+      const row = (text: string) => options().find((option) => option.textContent === text)!;
+      const markSvg = (el: Element) => el.querySelectorAll("svg")[1]; // [0] is GripVerticalIcon
+
+      // Brand-colored marks use their maker color; dsFlash-Direct resolves via modelId.
+      expect(markSvg(row("dsFlash-Direct"))?.getAttribute("fill")).toBe("#5786FE");
+      expect(markSvg(row("Qwen4-M5-Q4-MTP"))?.getAttribute("fill")).toBe("#6950EF");
+      expect(markSvg(row("gem-helium"))?.getAttribute("fill")).toBe("#8E75B2");
+
+      // Monochrome marks use currentColor with the maker's SVG path.
+      const grokSvg = markSvg(row("grok-4.7"));
+      expect(grokSvg?.getAttribute("fill")).toBe("currentColor");
+      expect(grokSvg?.getAttribute("viewBox")).toBe("0 0 24 24");
+      expect(grokSvg?.getAttribute("aria-hidden")).toBe("true");
+
+      // Unknown maker keeps the fallback icon (no brand fill) alongside GripVerticalIcon and TextOnlyMark.
+      const localRow = row("Local Custom");
+      const localMark = markSvg(localRow);
+      expect(localMark?.getAttribute("aria-hidden")).toBe("true");
+      expect(localMark?.getAttribute("fill")).toBe("none");
+      expect(localRow.querySelector('[title="Can\'t read images"]')).not.toBeNull();
+    });
+
+    it("renders both the section heading mark and per-row marks for a single-maker section", () => {
+      const anthropic: ChatModelChoice[] = [
+        {
+          key: "anthropic::claude-sonnet-4-5",
+          label: "Claude Sonnet 4.5 (Anthropic)",
+          provider: "anthropic",
+          providerLabel: "Anthropic",
+          modelLabel: "Claude Sonnet 4.5",
+          modelId: "claude-sonnet-4-5",
+        },
+        {
+          key: "anthropic::claude-opus-4-1",
+          label: "Claude Opus 4.1 (Anthropic)",
+          provider: "anthropic",
+          providerLabel: "Anthropic",
+          modelLabel: "Claude Opus 4.1",
+          modelId: "claude-opus-4-1",
+        },
+      ];
+      render(anthropic, "");
+      act(() => container.querySelector<HTMLButtonElement>("button#model")!.click());
+
+      const headingSvg = document.querySelector("[cmdk-group-heading] svg");
+      expect(headingSvg?.getAttribute("fill")).toBe("#D97757");
+      for (const option of options()) {
+        expect(option.querySelectorAll("svg")[1]?.getAttribute("fill")).toBe("#D97757");
+      }
+    });
+  });
 });
